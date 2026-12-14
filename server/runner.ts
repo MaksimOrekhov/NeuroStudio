@@ -308,7 +308,10 @@ export class AutopilotRunner {
     }
     const env = lib.ok ? await depthEnvironment(this.deps.client, lib.library.adapter.file) : null;
     generation.depth = { mode: "auto", libraryVersion: lib.ok ? lib.library.version : null };
-    const warning = !lib.ok ? lib.error : !env?.nodes ? `ComfyUI has no Anima LLLite nodes${env?.error ? `: ${env.error}` : ""}` : !env.adapter ? adapterInstructions(lib.library) : undefined;
+    const warning = !lib.ok ? lib.error
+      : env?.error ? `Не удалось получить список нод ComfyUI. ${env.error}`
+      : !env?.nodes ? "В ComfyUI нет необходимых нод Anima LLLite."
+      : !env.adapter ? adapterInstructions(lib.library) : undefined;
     batch.depth = {
       mode: "auto",
       library: lib.ok

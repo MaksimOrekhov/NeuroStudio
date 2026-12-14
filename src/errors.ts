@@ -9,7 +9,13 @@ export const ERROR_CODES = [
   "ALREADY_RUNNING", // 409
   "COMFY_UNREACHABLE", // 503 on start; also the run error when ComfyUI disappears
   "PLAN_INVALID", // run failed: Codex output did not pass validation
-  "CODEX_FAILED", // run failed: Codex could not produce a plan (start, timeout, bad output)
+  "CODEX_FAILED", // fallback, including older batch records
+  "CODEX_LAUNCH_FAILED",
+  "CODEX_MODEL_UNAVAILABLE",
+  "CODEX_AUTH_FAILED",
+  "CODEX_TIMEOUT",
+  "CODEX_INVALID_JSON",
+  "CODEX_SCHEMA_ERROR",
   "GENERATION_FAILED", // run failed while generating images (ComfyUI error, timeout, missing dependency)
   "EXPORT_INCOMPLETE", // 409: ZIP not ready
   "COLLECTION_NOT_FOUND", // 404
@@ -31,7 +37,7 @@ export type ErrorCode = (typeof ERROR_CODES)[number];
 /** Code of a failed run. Anything that is not Codex, plan validation or ComfyUI-unreachable is a generation failure. */
 export function runErrorCode(e: unknown): ErrorCode {
   if (e instanceof PlanError) return "PLAN_INVALID";
-  if (e instanceof CodexError) return "CODEX_FAILED";
+  if (e instanceof CodexError) return e.code;
   if (e instanceof ComfyUnavailableError) return "COMFY_UNREACHABLE";
   return "GENERATION_FAILED";
 }

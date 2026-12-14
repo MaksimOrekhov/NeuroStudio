@@ -205,6 +205,7 @@ test("decision: every reason for text-only generation is reachable and reported"
     ["required high angle", decideFrame(frame({ requirements: { viewpoint: "high_angle" } }), lib, ENV_OK), "viewpoint-mismatch"],
     ["left hand", decideFrame(frame({ positive: GOOD.replace("her right hand resting", "her left hand resting").replace("her left arm hanging", "her right arm hanging") }), lib, ENV_OK), "hand-side-conflict"],
     ["both sides", decideFrame(frame({ positive: GOOD.replace("her left arm hanging loosely at her side", "her left hand also resting on her hip") }), lib, ENV_OK), "hand-side-ambiguous"],
+    ["object_info", decideFrame(frame(), lib, { nodes: false, adapter: false, error: "fetch failed" }), "comfy-unavailable"],
     ["nodes", decideFrame(frame(), lib, { nodes: false, adapter: false }), "nodes-unavailable"],
     ["adapter", decideFrame(frame(), lib, { nodes: true, adapter: false }), "adapter-unavailable"],
   ];

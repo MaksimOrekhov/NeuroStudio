@@ -4,7 +4,7 @@ import { AUTO, COMPOSITION_FIELDS, COMPOSITION_OPTIONS, INHERIT, type Compositio
 import { modelById } from "../models";
 import EvolutionBlock from "./EvolutionBlock.vue";
 import { AUTO_RU, effortRu, FIELD_RU, INHERIT_RU, optionRu } from "../ru";
-import { anyComposition, app, assigned, codexEfforts, codexModels, copySceneToAll, depthActive, depthStatus, depthWarning, form, guided, loadDepthStatus, resetComposition, resetScene, resolved, sceneOverrides, ui } from "../store";
+import { anyComposition, app, assigned, codexEfforts, codexModels, copySceneToAll, depthActive, depthStatus, depthWarning, form, guided, loadDepthStatus, missingCodexModel, resetComposition, resetScene, resolved, sceneOverrides, ui } from "../store";
 
 onMounted(() => {
   if (depthActive.value && !depthStatus.data && !depthStatus.loading) void loadDepthStatus();
@@ -15,7 +15,7 @@ const toggleDepth = (e: Event) => {
 
 const globalLabel = (f: CompositionField) => (form.global[f] === AUTO ? AUTO_RU : optionRu(f, form.global[f]));
 const codexSummary = computed(() => {
-  const m = codexModels.value.find((x) => x.id === form.codexModel)?.name ?? "по умолчанию";
+  const m = codexModels.value.find((x) => x.id === form.codexModel)?.name ?? (form.codexModel || "по умолчанию");
   return form.codexEffort ? `${m} · ${effortRu(form.codexEffort).toLowerCase()}` : m;
 });
 const compSummary = computed(() => (guided.value ? `задана для ${guided.value} из ${form.frames}` : "всё авто"));
@@ -57,20 +57,22 @@ const ownText = (n: number) => (n === 1 ? "1 своя настройка" : `${n
         <div class="row2">
           <label class="field">
             <span>Модель Codex</span>
-            <select v-model="form.codexModel" :disabled="!codexModels.length">
+            <select v-model="form.codexModel" :disabled="!codexModels.length && !missingCodexModel">
               <option value="">По умолчанию (настройки Codex)</option>
+              <option v-if="missingCodexModel" :value="form.codexModel" disabled>{{ form.codexModel }} (недоступна)</option>
               <option v-for="m in codexModels" :key="m.id" :value="m.id">{{ m.name }}</option>
             </select>
           </label>
           <label class="field">
             <span>Глубина рассуждений</span>
-            <select v-model="form.codexEffort" :disabled="!codexModels.length">
+            <select v-model="form.codexEffort" :disabled="!codexModels.length || missingCodexModel">
               <option value="">По умолчанию</option>
               <option v-for="e in codexEfforts" :key="e" :value="e">{{ effortLabel(e) }}</option>
             </select>
           </label>
         </div>
-        <div v-if="app.codex && !codexModels.length" class="note warn">
+        <p v-if="missingCodexModel" class="note warn">Выбранной модели нет в текущем списке Codex. Обновите страницу или выберите модель вручную.</p>
+        <div v-else-if="app.codex && !codexModels.length" class="note warn">
           Список моделей Codex недоступен — будет использована модель по умолчанию из настроек Codex.
           <details v-if="app.codex.error"><summary>Подробности</summary><pre>{{ app.codex.error }}</pre></details>
         </div>

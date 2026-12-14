@@ -120,7 +120,7 @@ export const app = reactive({
 export const run = computed(() => app.status?.run);
 export const running = computed(() => run.value?.status === "planning" || run.value?.status === "generating");
 export const comfyOk = computed(() => app.status?.comfy.ok === true);
-export const canStart = computed(() => !app.starting && !running.value && comfyOk.value && app.connection === "ok");
+export const canStart = computed(() => !app.starting && !running.value && !missingCodexModel.value && comfyOk.value && app.connection === "ok");
 export const pendingSelection = computed(() => app.collections.filter(needsSelection).length);
 
 /** Library shows what the API returned; the API caps the list, so the UI must not claim it is the whole history. */
@@ -155,8 +155,14 @@ export async function refreshStatus(): Promise<void> {
   try {
     const s = await getStatus();
     if (seq !== statusSeq) return; // an older answer must not overwrite a newer state (e.g. the 202 of a start)
+    const reconnected = app.connection !== "ok" || !comfyOk.value;
     app.status = s;
     app.connection = "ok";
+    // Retry a failed object_info probe even if system_stats never noticed the outage.
+    if (depthActive.value && s.comfy.ok && !depthStatus.loading &&
+        (reconnected || !depthStatus.data || depthStatus.error || depthStatus.data.comfy?.error)) {
+      void loadDepthStatus();
+    }
     const was = before?.status === "planning" || before?.status === "generating";
     const now = s.run.status === "planning" || s.run.status === "generating";
     if (now || was !== now || before?.runId !== s.run.runId || ui.view === "library") void loadCollections();
@@ -337,12 +343,15 @@ watch(depthActive, (on) => {
 /** Why Depth cannot be applied to any frame right now (the run still works, text-only). null = no known problem. */
 export const depthWarning = computed((): string | null => {
   if (!depthActive.value) return null;
+  if (app.connection === "lost") return "Нет связи с NeuroStudio. Статус Depth неизвестен.";
+  if (app.status?.comfy.ok === false) return "ComfyUI недоступен. Проверьте запуск сервера и адрес COMFY_URL.";
   if (depthStatus.error) return `Не удалось проверить Depth: ${depthStatus.error.message}`;
   const d = depthStatus.data;
   if (!d) return null;
   if (!d.library.available) return `Локальная Depth-библиотека недоступна: ${d.library.error}. Кадры будут сгенерированы без карт.`;
   if (!d.library.maps.some((m) => m.status === "verified")) return "В библиотеке нет одобренных карт. Кадры будут сгенерированы без карт.";
-  if (!d.comfy?.nodes) return `В ComfyUI нет нод Anima LLLite${d.comfy?.error ? ` (${d.comfy.error})` : ""}. Кадры будут сгенерированы без карт.`;
+  if (!d.comfy || d.comfy.error) return `Не удалось получить список нод ComfyUI. Проверьте доступность /object_info. ${d.comfy?.error ?? ""}`.trim();
+  if (!d.comfy.nodes) return "В ComfyUI нет необходимых нод Anima LLLite. Кадры будут сгенерированы без карт.";
   if (!d.comfy.adapter) return d.instructions ?? "Адаптер Depth не установлен в ComfyUI. Кадры будут сгенерированы без карт.";
   return null;
 });
@@ -371,6 +380,7 @@ export function toggleEvolutionPreview() {
 }
 
 export const codexModels = computed(() => app.codex?.models ?? []);
+export const missingCodexModel = computed(() => !!app.codex && !!form.codexModel && !codexModels.value.some((m) => m.id === form.codexModel));
 /** With a chosen model: its efforts. With the default model only efforts every listed model supports. */
 export const codexEfforts = computed(() => {
   const m = codexModels.value.find((x) => x.id === form.codexModel);
@@ -379,9 +389,9 @@ export const codexEfforts = computed(() => {
   return first ? first.efforts.map((e) => e.id).filter((id) => rest.every((x) => x.efforts.some((y) => y.id === id))) : [];
 });
 
-/** Anything the catalog no longer offers falls back to Default. */
+/** Keep the explicit model across transient catalog failures. Only the user can change it. */
 function sanitizeCodexChoice() {
-  if (form.codexModel && !codexModels.value.some((m) => m.id === form.codexModel)) form.codexModel = "";
+  if (missingCodexModel.value) return;
   if (form.codexEffort && !codexEfforts.value.includes(form.codexEffort)) form.codexEffort = "";
 }
 watch(

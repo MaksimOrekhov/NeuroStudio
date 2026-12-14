@@ -68,6 +68,6 @@ main().catch((e) => {
   const m = (e as { manifest?: { dir: string } }).manifest;
   console.error(`\nFAILED (${(e as Error).name}): ${(e as Error).message}`);
   if (m) console.error(`Partial results and prompt_ids: ${m.dir}\collection.json`);
-  if (e instanceof CodexError) console.error("No retry was made. Check `codex login status` and CLI version.");
+  if (e instanceof CodexError) console.error(`${e.code}. No retry was made.`);
   process.exit(1);
 });

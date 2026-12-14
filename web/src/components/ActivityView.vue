@@ -22,7 +22,7 @@ const titleFor = (id: string, fallback?: string) => {
 };
 
 type StepState = "done" | "active" | "waiting" | "failed";
-const planFailed = computed(() => state.value === "failed" && (r.value?.errorCode === "CODEX_FAILED" || r.value?.errorCode === "PLAN_INVALID"));
+const planFailed = computed(() => state.value === "failed" && (r.value?.errorCode?.startsWith("CODEX_") || r.value?.errorCode === "PLAN_INVALID"));
 const steps = computed<{ label: string; detail: string; state: StepState }[]>(() => {
   const s = state.value;
   const x = r.value;

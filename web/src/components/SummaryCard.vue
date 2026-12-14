@@ -3,11 +3,11 @@ import { computed } from "vue";
 import { formula, modelUsage, sceneList } from "../models";
 import { effortRu, ruPlural, W } from "../ru";
 import ErrorNote from "./ErrorNote.vue";
-import { app, assigned, canStart, codexModels, comfyOk, depthActive, depthWarning, form, go, guided, run, running, startGeneration, total } from "../store";
+import { app, assigned, canStart, codexModels, comfyOk, depthActive, depthWarning, form, go, guided, missingCodexModel, run, running, startGeneration, total } from "../store";
 
 const usage = computed(() => modelUsage(assigned.value));
 const codex = computed(() => {
-  const m = codexModels.value.find((x) => x.id === form.codexModel)?.name ?? "Модель по умолчанию";
+  const m = codexModels.value.find((x) => x.id === form.codexModel)?.name ?? (form.codexModel || "Модель по умолчанию");
   return `${m} · ${form.codexEffort ? `глубина: ${effortRu(form.codexEffort).toLowerCase()}` : "глубина по умолчанию"}`;
 });
 const pct = computed(() => (run.value?.total ? Math.round((run.value.done / run.value.total) * 100) : 0));
@@ -47,7 +47,7 @@ async function generate() {
       </div>
       <div>
         <dt>Depth</dt>
-        <dd :class="{ muted: !depthActive }">{{ depthActive ? (depthWarning ? "Включён, но сейчас недоступен — кадры пойдут по тексту" : "Экспериментально — только для совпадающих кадров") : "Выключен" }}</dd>
+        <dd :class="{ muted: !depthActive }">{{ depthActive ? (depthWarning ? "Недоступен · см. дополнительные настройки" : "Экспериментально — только для совпадающих кадров") : "Выключен" }}</dd>
       </div>
       <div>
         <dt>Композиция</dt>
@@ -59,6 +59,7 @@ async function generate() {
     <p class="hintline">Один запрос к Codex на весь запуск; после старта параметры не меняются.</p>
 
     <ErrorNote :error="app.startError" />
+    <p v-if="missingCodexModel" class="note warn">Модель {{ form.codexModel }} недоступна в каталоге. Проверьте дополнительные настройки.</p>
     <p v-if="unreachable" class="note warn">Нет связи с сервером NeuroStudio — запуск недоступен.</p>
     <p v-else-if="comfyDown" class="note bad">ComfyUI недоступен. Сначала запустите ComfyUI — до этого генерация отключена.</p>
     <div v-if="running && run" class="live">
