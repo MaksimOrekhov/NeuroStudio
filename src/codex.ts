@@ -1,15 +1,44 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
+import { resolveCodex, type Launcher } from "./codexLauncher.ts";
+export { resolveCodex } from "./codexLauncher.ts";
 import type { CodexSelection } from "./codexModels.ts";
+import type { ErrorCode } from "./errors.ts";
 import { compositionPrompt, resolveComposition, type Composition } from "./composition.ts";
 import { MAX_FRAMES, MODEL_IDS, autoMix } from "./imageModels.ts";
 import { FREE_POSE, validateBatch, validatePlan, type PromptPlan } from "./promptPlan.ts";
 import { framePoseIds, listedIds, posePrompt, type PoseEntry } from "./poses.ts";
 
-export class CodexError extends Error {}
+type CodexCode = Extract<ErrorCode, `CODEX_${string}`>;
+export class CodexError extends Error {
+  constructor(message: string, readonly code: CodexCode = "CODEX_FAILED") {
+    super(message);
+  }
+}
+
+// --json emits nonfatal item errors (config, MCP) even on successful runs.
+// Prefer the final turn failure. Never include full events, prompts or raw stderr in batch metadata.
+function exitFailure(code: number | null, stdout: string, stderr: string): CodexError {
+  let failure = "", error = "", item = "";
+  for (const line of stdout.split("\n")) {
+    try {
+      const event = JSON.parse(line);
+      if (event.type === "turn.failed" && typeof event.error?.message === "string") failure = event.error.message;
+      if (event.type === "error" && typeof event.message === "string") error = event.message;
+      if (event.item?.type === "error" && typeof event.item.message === "string") item = event.item.message;
+    } catch { /* ignore non-JSON progress lines */ }
+  }
+  const last = stderr.split("\n").reverse().find((line) => /error|not supported|unsupported|auth|login|timed out|timeout/i.test(line) && !/\bmcp\b|rmcp_client|warning:/i.test(line));
+  const detail = (failure || error || last || item).trim();
+  let kind: CodexCode = "CODEX_FAILED";
+  if (/output[-_]schema|response_format|json schema/i.test(detail)) kind = "CODEX_SCHEMA_ERROR";
+  else if (/model_not_found|unsupported model|model.*(?:not supported|unsupported|not available|unavailable|not found|does not exist)|(?:no|not have) access to (?:the |this )?model/i.test(detail)) kind = "CODEX_MODEL_UNAVAILABLE";
+  else if (/\b401\b|unauthorized|not logged in|authentication|not authenticated|auth required|codex login|log in again|sign in|token.*expired/i.test(detail)) kind = "CODEX_AUTH_FAILED";
+  else if (/timed out|timeout/i.test(detail)) kind = "CODEX_TIMEOUT";
+  return new CodexError(`Codex exited with code ${code}. ${detail.slice(0, 600)}`.trim(), kind);
+}
 
 const SCHEMA = resolve(import.meta.dirname, "../schemas/prompt-plan.schema.json");
 
@@ -87,16 +116,6 @@ export async function planSchema(models: readonly string[] = autoMix(MAX_FRAMES)
   return schema;
 }
 
-/** Finds how to launch Codex without a shell. On Windows the PATH shim is a .cmd file, so run its JS entry with node. */
-export function resolveCodex(): { command: string; args: string[] } {
-  if (process.env.CODEX_BIN) return { command: process.env.CODEX_BIN, args: [] };
-  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
-    const entry = join(dir, "node_modules", "@openai", "codex", "bin", "codex.js");
-    if (dir && existsSync(entry)) return { command: process.execPath, args: [entry] };
-  }
-  return { command: "codex", args: [] };
-}
-
 type Tokens = { input?: number; cachedInput?: number; output?: number; total?: number } | null;
 
 export interface CodexResult {
@@ -126,7 +145,7 @@ export interface CodexOptions {
   reasoningEffort?: string;
   timeoutMs?: number;
   /** For tests: override the launcher. */
-  launcher?: { command: string; args: string[] };
+  launcher?: Launcher;
 }
 
 export interface BatchOptions extends CodexOptions {
@@ -157,8 +176,8 @@ export function execArgs(schemaFile: string, outFile: string, sel: CodexSelectio
 }
 
 /** Exactly one Codex process. No retries: any failure throws CodexError. Returns the parsed final message. */
-export async function runCodex(prompt: string, schema: object, timeoutMs: number, launcher = resolveCodex(), sel: CodexSelection = {}) {
-  const { command, args } = launcher;
+export async function runCodex(prompt: string, schema: object, timeoutMs: number, launcher?: Launcher, sel: CodexSelection = {}) {
+  const { command, args } = launcher ?? await resolveCodex();
   const dir = await mkdtemp(join(tmpdir(), "neurostudio-codex-"));
   const outFile = join(dir, "last-message.json");
   const schemaFile = join(dir, "schema.json");
@@ -170,35 +189,36 @@ export async function runCodex(prompt: string, schema: object, timeoutMs: number
       const child = spawn(command, full, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
       let out = "";
       let err = "";
-      child.stdout.on("data", (d) => (out += d));
-      child.stderr.on("data", (d) => (err += d));
+      child.stdout.setEncoding("utf8").on("data", (d) => (out += d));
+      child.stderr.setEncoding("utf8").on("data", (d) => (err += d));
       const timer = setTimeout(() => {
         child.kill();
-        rej(new CodexError(`Codex timed out after ${timeoutMs} ms`));
+        rej(new CodexError(`Codex timed out after ${timeoutMs} ms`, "CODEX_TIMEOUT"));
       }, timeoutMs);
       child.on("error", (e) => {
         clearTimeout(timer);
-        rej(new CodexError(`Cannot start Codex (${command}): ${e.message}. Is Codex CLI installed and logged in?`));
+        rej(new CodexError(`Cannot start Codex (${command}): ${e.message}`, "CODEX_LAUNCH_FAILED"));
       });
       child.on("close", (code) => {
         clearTimeout(timer);
         if (code === 0) return res(out);
-        const detail = [...out.split("\n"), ...err.split("\n")].filter((l) => /error|not supported|login|auth/i.test(l)).slice(0, 3).join(" | ");
-        rej(new CodexError(`Codex exited with code ${code}. ${detail.slice(0, 600)}`));
+        rej(exitFailure(code, out, err));
       });
+      // An early CLI exit may close stdin before the write completes. Keep the final CLI diagnostic.
+      child.stdin.on("error", (e) => { err += `\nstdin error: ${e.message}`; });
       child.stdin.end(prompt);
     });
     let raw: string;
     try {
       raw = await readFile(outFile, "utf8");
     } catch {
-      throw new CodexError("Codex finished but wrote no final message");
+      throw new CodexError("Codex finished but wrote no final message", "CODEX_INVALID_JSON");
     }
     let json: unknown;
     try {
       json = JSON.parse(raw);
     } catch {
-      throw new CodexError("Codex final message is not valid JSON");
+      throw new CodexError("Codex final message is not valid JSON", "CODEX_INVALID_JSON");
     }
     return { json, raw, ms: Date.now() - t0, tokens: parseUsage(stdout) };
   } finally {

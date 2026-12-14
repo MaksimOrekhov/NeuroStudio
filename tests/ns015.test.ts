@@ -407,7 +407,7 @@ test("every API error code has a Russian message; unknown codes and network erro
 
 // ---------- Codex catalog + localStorage ----------
 
-test("Codex catalog comes from the API; the stored choice survives, and anything no longer offered falls back to Default", async () => {
+test("Codex catalog: reset incompatible effort on model change, retain the chosen model if the catalog disappears", async () => {
   await useApp();
   reset();
   mem.set("neurostudio.codex", JSON.stringify({ model: "gpt-test", effort: "xhigh" }));
@@ -421,12 +421,20 @@ test("Codex catalog comes from the API; the stored choice survives, and anything
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(S.form.codexEffort, "");
   assert.deepEqual(JSON.parse(mem.get("neurostudio.codex")!), { model: "gpt-mini", effort: "" });
-  // catalog unavailable: Default only, with the technical reason kept
+  // An unavailable catalog must never turn a user's explicit model into Default.
+  S.form.codexEffort = "low";
   route = null;
   await S.loadCodex();
   assert.equal(S.app.codex?.source, "none");
   assert.deepEqual(S.codexModels.value, []);
   assert.ok(S.app.codex?.error);
+  assert.equal(S.form.codexModel, "gpt-mini");
+  assert.equal(S.form.codexEffort, "low");
+  assert.equal(S.missingCodexModel.value, true);
+  assert.equal(S.canStart.value, false);
+  S.form.codexModel = ""; // only a manual switch to Default clears the unverified effort
+  await Promise.resolve();
+  assert.equal(S.form.codexEffort, "");
 });
 
 // ---------- hash navigation ----------

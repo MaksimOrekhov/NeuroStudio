@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { resolveCodex } from "./codex.ts";
+import { resolveCodex } from "./codexLauncher.ts";
 
 // Local Codex model catalog (NS-012). Source of truth is the installed Codex CLI:
 //   1. <CODEX_HOME or ~/.codex>/models_cache.json  (plain JSON written by the CLI; no secrets, no network from us)
@@ -59,8 +59,8 @@ export interface CatalogDeps {
   runBundled?: () => Promise<string>;
 }
 
-function bundledJson(): Promise<string> {
-  const { command, args } = resolveCodex();
+async function bundledJson(): Promise<string> {
+  const { command, args } = await resolveCodex();
   return new Promise((res, rej) => {
     const child = spawn(command, [...args, "debug", "models", "--bundled"], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
     let out = "";
@@ -80,7 +80,7 @@ function bundledJson(): Promise<string> {
   });
 }
 
-/** Never throws: an unavailable catalog is reported in `error` and the UI falls back to Default. */
+/** Never throws: an unavailable catalog is reported in `error`. */
 export async function loadCatalog(d: CatalogDeps = {}): Promise<Catalog> {
   const home = d.codexHome ?? process.env.CODEX_HOME ?? join(homedir(), ".codex");
   const attempts: [Catalog["source"], () => Promise<string>][] = [

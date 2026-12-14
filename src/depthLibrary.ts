@@ -244,7 +244,8 @@ export function decideFrame(input: FrameInput, lib: LibraryResult, env: DepthEnv
   for (const m of sized) {
     const mm = promptMismatch(specOf(m), input.positive, input.requirements);
     if (!mm) {
-      if (!env || !env.nodes) return no("nodes-unavailable", env?.error);
+      if (!env || env.error) return no("comfy-unavailable", env?.error);
+      if (!env.nodes) return no("nodes-unavailable");
       if (!env.adapter) return no("adapter-unavailable", lib.library.adapter.file);
       return { ok: true, entry: m };
     }
