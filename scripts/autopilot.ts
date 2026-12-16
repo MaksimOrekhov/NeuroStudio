@@ -1,6 +1,8 @@
 import { resolveCollectionFormat } from "../src/collectionFormat.ts";
-import { readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { listCollections } from "../server/collections.ts";
+import { creativeMemory, MEMORY_LIMIT, saveCreativeMemory } from "../src/creativeMemory.ts";
+import { mkdir, mkdtemp, readFile } from "node:fs/promises";
+import { basename, join, resolve } from "node:path";
 import { ComfyClient, loadWorkflow } from "../src/comfy.ts";
 import { CodexError, directorMode, generatePlan } from "../src/codex.ts";
 import { buildJobs, runCollection, slugify } from "../src/collection.ts";
@@ -25,7 +27,8 @@ if (argv.includes("--help")) {
 const execute = argv.includes("--execute");
 const opt = (name: string) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
 const planFile = opt("--plan");
-const theme = opt("--theme");
+const theme = opt("--theme")?.trim() || undefined;
+const collectionsDir = join(root, "output/collections");
 const variations = parseVariations(opt("--variations") ? Number(opt("--variations")) : undefined);
 const frames = parseFrames(opt("--frames") ? Number(opt("--frames")) : undefined);
 
@@ -36,6 +39,7 @@ async function main() {
   const t0 = Date.now();
   let codex: { director: string; seconds: number; tokens: unknown } | undefined;
   let plan;
+  let planningId: string | undefined;
   if (planFile || !execute) {
     const file = resolve(planFile ?? join(root, "docs/examples/prompt-plan.sample.json"));
     const raw = JSON.parse(await readFile(file, "utf8"));
@@ -46,7 +50,19 @@ async function main() {
     console.log("Asking Codex for a plan (1 request)...");
     const director = directorMode();
     const collectionFormat = resolveCollectionFormat(opt("--format"), director);
-    const r = await generatePlan({ director, collectionFormat, theme, models: autoMix(frames) });
+    let history = "";
+    if (director === "freedom") {
+      const recent = theme ? [] : await listCollections(collectionsDir, MEMORY_LIMIT);
+      const memory = await creativeMemory(collectionsDir, recent, theme);
+      const traces = join(root, "output/cli-planning");
+      await mkdir(traces, { recursive: true });
+      const trace = await mkdtemp(join(traces, Date.now().toString(36) + "-"));
+      planningId = basename(trace);
+      await saveCreativeMemory(trace, memory);
+      console.log("Creative memory:", trace);
+      history = memory.text;
+    }
+    const r = await generatePlan({ director, collectionFormat, theme, history, models: autoMix(frames) });
     plan = r.plan;
     codex = { director, seconds: r.ms / 1000, tokens: r.tokens };
     console.log(`Codex: ${(r.ms / 1000).toFixed(1)}s, tokens: ${r.tokens ? JSON.stringify(r.tokens) : "n/a"}`);
@@ -63,7 +79,7 @@ async function main() {
   }
 
   const date = new Date().toISOString().slice(0, 10);
-  const dir = join(root, "output/collections", `${date}-${slug}-${Date.now().toString(36)}`);
+  const dir = join(collectionsDir, `${date}-${slug}-${planningId ?? Date.now().toString(36)}`);
   const client = new ComfyClient(process.env.COMFY_URL ?? "http://127.0.0.1:8188");
   const m = await runCollection({ plan, jobs, dir, client, codex, log: console.log });
   const total = (Date.now() - t0) / 1000;

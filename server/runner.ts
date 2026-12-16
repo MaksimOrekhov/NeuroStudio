@@ -14,6 +14,7 @@ import { MAX_FRAMES, autoMix, type ImageModelAssignment, type ImageModelId } fro
 import { runErrorCode, type ErrorCode } from "../src/errors.ts";
 import { listCollections } from "./collections.ts";
 import { buildPreferenceContext } from "./promptEvolution.ts";
+import { creativeMemory, saveCreativeMemory } from "../src/creativeMemory.ts";
 import { loadVisualHistory } from "../src/visualHistory.ts";
 import { writeAtomic } from "../src/persistence.ts";
 import { RegenError, loadSource, parseFrame, parsePositive, parseVariant, frameCountOf, prepareRegenDepth, reserve, runRegeneration } from "../src/regenerate.ts";
@@ -430,10 +431,15 @@ export class AutopilotRunner {
       await saveBatch();
 
       const recent = await listCollections(collectionsDir, 20);
-      const avoid = recent.map((c) => c.title);
-      const history = director === "freedom"
-        ? await loadVisualHistory(collectionsDir, recent, 2, true)
-        : await loadVisualHistory(collectionsDir, recent);
+      const avoid = director === "classic" ? recent.map((c) => c.title) : [];
+      let history: string;
+      if (director === "freedom") {
+        const memory = await creativeMemory(collectionsDir, recent, theme);
+        await saveCreativeMemory(batchDir, memory);
+        history = memory.text;
+      } else {
+        history = await loadVisualHistory(collectionsDir, recent);
+      }
 
       // NS-026: the pose sample is chosen locally and goes into the SAME single Codex request. Free mode skips all of this.
       let poses: { catalogVersion: number; sample: ReturnType<typeof selectPoses>; note?: string } | undefined;

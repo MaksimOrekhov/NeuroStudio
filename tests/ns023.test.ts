@@ -236,27 +236,28 @@ async function runEnv() {
   return { dir, calls, start };
 }
 
-test("run: one Codex request carries both the titles and the visual history of recent collections", async () => {
+test("run: Freedom carries titles and old visual details in one memory block", async () => {
   const e = await runEnv();
   await saveCollection(e.dir, "a", "2026-02-01T00:00:00Z", housePlan("A", { hair: "long auburn braid" }));
   await saveCollection(e.dir, "b", "2026-02-02T00:00:00Z", housePlan("B", { hair: "tight black coils" }));
   await e.start();
   assert.equal(e.calls.length, 1);
-  assert.deepEqual(e.calls[0].avoid, ["b", "a"]); // titles as before, newest first
+  assert.deepEqual(e.calls[0].avoid, []);
   const history = e.calls[0].history as string;
+  assert.match(history, /"b".*tight black coils.*\n"a".*long auburn braid/);
   assert.ok(history.indexOf("tight black coils") < history.indexOf("long auburn braid")); // newest first
   assert.ok(history.length <= HISTORY_MAX_CHARS);
   assert.equal("preferences" in e.calls[0], false); // Prompt Evolution off: nothing from it
 });
 
-test("run: old collections without a usable plan leave the request exactly as before", async () => {
+test("run: missing plans retain titles and pre-format plans retain descriptions", async () => {
   const e = await runEnv();
   await saveCollection(e.dir, "legacy", "2026-02-01T00:00:00Z", strictPlan("Legacy"));
   await saveCollection(e.dir, "bare", "2026-02-02T00:00:00Z"); // collection.json only
   await e.start();
   assert.equal(e.calls.length, 1);
-  assert.deepEqual(e.calls[0].avoid, ["bare", "legacy"]);
-  assert.equal("history" in e.calls[0], false);
+  assert.deepEqual(e.calls[0].avoid, []);
+  assert.match(String(e.calls[0].history), /"bare"\n"legacy".*quiet test collection/);
   assert.equal("preferences" in e.calls[0], false);
 });
 
