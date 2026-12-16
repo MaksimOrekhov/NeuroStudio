@@ -44,16 +44,28 @@ test("CLI and batch launchers default to freedom; classic stays available for co
     delete process.env.NS_DIRECTOR;
     const one = await generatePlan(opts);
     assert.equal(one.plan.frames[0].positive, positive);
-    assert.match(await readFile(file, "utf8"), /Creative Freedom/);
+    const single = await readFile(file, "utf8");
+    assert.ok(single.includes("The heroine is the artwork."));
+    assert.ok(!single.includes("User composition requirements"));
     const history = formatVisualHistory([{ title: "Sea", look: "dark hair", outfit: "linen", place: "coast" }], 4500, true);
-    const batch = await generateBatch({ ...opts, count: 1, preferences: "PREFERENCES", history });
+    const batch = await generateBatch({
+      ...opts, count: 1, preferences: "PREFERENCES", history,
+      theme: "Moon tide on a crowded pier",
+      composition: { global: { viewpoint: "directly_overhead" } },
+    });
     assert.equal(batch.plans[0].frames[0].positive, positive);
     const sent = await readFile(file, "utf8");
-    for (const fragment of ["Creative Freedom", "Moon tide", "Old waves", "dark hair", "PREFERENCES", "Frame 1: duskrose"]) assert.ok(sent.includes(fragment));
+    for (const fragment of [
+      "Creative Freedom", "The heroine is the artwork.", "theme, setting and composition take priority",
+      "Moon tide on a crowded pier", "View height and direction: directly overhead",
+      "Old waves", "dark hair", "PREFERENCES", "Frame 1: duskrose",
+    ]) assert.ok(sent.includes(fragment), fragment);
     assert.doesNotMatch(sent, /do NOT repeat|90-150|chiaroscuro|house format/i);
     process.env.NS_DIRECTOR = "classic";
     await assert.rejects(generatePlan(opts), /adult age/);
-    assert.match(await readFile(file, "utf8"), /strong chiaroscuro/);
+    const classic = await readFile(file, "utf8");
+    assert.match(classic, /strong chiaroscuro/);
+    assert.ok(!classic.includes("The heroine is the artwork."));
   } finally {
     if (old === undefined) delete process.env.NS_DIRECTOR;
     else process.env.NS_DIRECTOR = old;
