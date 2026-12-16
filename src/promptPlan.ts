@@ -43,6 +43,8 @@ export interface ValidateOptions {
    * Without it a plan is validated the old way: exactly 4 frames, 2 + 2 models, Russian fields optional.
    */
   models?: readonly string[];
+  /** Only classic generation requires a number. */
+  requireAge?: boolean;
   /**
    * NS-026 auto pose mode: the catalog ids actually offered to Codex. Every frame must then carry one of them or FREE_POSE.
    * Without it (free mode) a frame may have no poseId or FREE_POSE only.
@@ -57,7 +59,7 @@ export interface ValidateOptions {
 
 // Adult ages stated as "29 years old" or "25-35 years old"; every stated age must be >= 21.
 function ages(text: string): number[] {
-  return [...text.matchAll(/(\d{1,2})(?:\s*-\s*(\d{1,2}))?\s*years?[ -]old/gi)].flatMap((m) => [Number(m[1])].concat(m[2] ? [Number(m[2])] : []));
+  return [...text.matchAll(/\b(\d+)(?:\s*[-–]\s*(\d+))?[ -]*years?[ -]old\b/gi)].flatMap((m) => [Number(m[1])].concat(m[2] ? [Number(m[2])] : []));
 }
 
 /**
@@ -104,9 +106,10 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
       if (POSE_ID_TEXT.test(`${f.positive} ${f.summary} ${f.summaryRu ?? ""}`)) errs.push(`frames[${i}] must not mention a pose id in its prompt or summary`);
       if (!opts.legacy && str(f.positive)) {
         const pos = f.positive;
-        if (!/adult woman/i.test(pos)) errs.push(`frames[${i}] must say "adult woman"`);
+        if (!/\badult woman\b/i.test(pos)) errs.push(`frames[${i}] must say "adult woman"`);
         const a = ages(pos);
-        if (!a.length || a.some((n) => n < 21)) errs.push(`frames[${i}] must state a concrete adult age (21+) like "29 years old"`);
+        if (opts.requireAge && !a.length) errs.push(`frames[${i}] must state a concrete adult age (21+)`);
+        if (a.some((n) => n < 21)) errs.push(`frames[${i}] any stated adult age must be 21+`);
         const hb = (pos.match(/\bhuge breast\b/gi) ?? []).length;
         if (hb !== 1 || /huge breasts/i.test(pos)) errs.push(`frames[${i}] must contain the exact phrase "huge breast" exactly once (found ${hb})`);
       }
