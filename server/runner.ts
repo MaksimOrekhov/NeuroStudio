@@ -3,7 +3,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { CodexSelection } from "../src/codexModels.ts";
 import { MODELS, applyParams, type ComfyClient, type Graph } from "../src/comfy.ts";
-import type { BatchOptions, BatchResult } from "../src/codex.ts";
+import { directorMode, type BatchOptions, type BatchResult } from "../src/codex.ts";
 import { resolveComposition, type Composition } from "../src/composition.ts";
 import { buildJobs, runCollection, slugify, type FrameDepth, type Generation, type Manifest } from "../src/collection.ts";
 import { parseDepthChoice, type DepthChoice, type DepthMode } from "../src/depth.ts";
@@ -363,6 +363,7 @@ export class AutopilotRunner {
   private async execute(cfg: RunSettings) {
     const { theme, collections: count, frames, variations, imageModels, composition, codex: sel, promptEvolution, poseSelection, depth } = cfg;
     const { collectionsDir, batchesDir, log } = this.deps;
+    const director = directorMode();
     const resolved = composition ? resolveComposition(composition, frames) : null;
     const generation: Generation = { theme: theme ?? null, imageModels, composition: resolved };
     // The run record exists BEFORE Codex is called, so a failed planning step is still in the history.
@@ -374,6 +375,7 @@ export class AutopilotRunner {
       reasoningEffort: sel.reasoningEffort ?? null,
     };
     const batch = {
+      director,
       createdAt: new Date().toISOString(),
       theme: theme ?? null,
       count,
@@ -423,7 +425,9 @@ export class AutopilotRunner {
 
       const recent = await listCollections(collectionsDir, 20);
       const avoid = recent.map((c) => c.title);
-      const history = await loadVisualHistory(collectionsDir, recent); // NS-023: "" when nothing can be extracted reliably
+      const history = director === "freedom"
+        ? await loadVisualHistory(collectionsDir, recent, 2, true)
+        : await loadVisualHistory(collectionsDir, recent);
 
       // NS-026: the pose sample is chosen locally and goes into the SAME single Codex request. Free mode skips all of this.
       let poses: { catalogVersion: number; sample: ReturnType<typeof selectPoses>; note?: string } | undefined;
@@ -460,7 +464,7 @@ export class AutopilotRunner {
       const depthRun = depth === "auto" ? await this.prepareDepth(generation, batch) : undefined;
       if (depthRun) await saveBatch();
 
-      const r = await this.deps.plan({ theme, avoid, count, composition, models: imageModels.models, model: sel.model, reasoningEffort: sel.reasoningEffort, ...(preferences ? { preferences } : {}), ...(history ? { history } : {}), ...(poses ? { poses } : {}) }); // all plans are validated before any GPU work
+      const r = await this.deps.plan({ director, theme, avoid, count, composition, models: imageModels.models, model: sel.model, reasoningEffort: sel.reasoningEffort, ...(preferences ? { preferences } : {}), ...(history ? { history } : {}), ...(poses ? { poses } : {}) }); // all plans are validated before any GPU work
       codexMeta.seconds = r.ms / 1000;
       codexMeta.tokens = r.tokens;
       batch.plans = r.plans;

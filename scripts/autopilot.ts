@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { ComfyClient, loadWorkflow } from "../src/comfy.ts";
-import { CodexError, generatePlan } from "../src/codex.ts";
+import { CodexError, directorMode, generatePlan } from "../src/codex.ts";
 import { buildJobs, runCollection, slugify } from "../src/collection.ts";
 import { autoMix } from "../src/imageModels.ts";
 import { parseFrames, parseVariations, summarize, validatePlan } from "../src/promptPlan.ts";
@@ -29,7 +29,7 @@ const frames = parseFrames(opt("--frames") ? Number(opt("--frames")) : undefined
 
 async function main() {
   const t0 = Date.now();
-  let codex: { seconds: number; tokens: unknown } | undefined;
+  let codex: { director: string; seconds: number; tokens: unknown } | undefined;
   let plan;
   if (planFile || !execute) {
     const file = resolve(planFile ?? join(root, "docs/examples/prompt-plan.sample.json"));
@@ -39,9 +39,10 @@ async function main() {
     console.log(`Plan loaded from ${file}`);
   } else {
     console.log("Asking Codex for a plan (1 request)...");
-    const r = await generatePlan({ theme, models: autoMix(frames) });
+    const director = directorMode();
+    const r = await generatePlan({ director, theme, models: autoMix(frames) });
     plan = r.plan;
-    codex = { seconds: r.ms / 1000, tokens: r.tokens };
+    codex = { director, seconds: r.ms / 1000, tokens: r.tokens };
     console.log(`Codex: ${(r.ms / 1000).toFixed(1)}s, tokens: ${r.tokens ? JSON.stringify(r.tokens) : "n/a"}`);
   }
   console.log("\n" + summarize(plan) + "\n");
