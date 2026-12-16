@@ -119,6 +119,7 @@ export interface Generation {
 }
 
 export interface Manifest {
+  collectionFormat?: PromptPlan["collectionFormat"];
   title: string;
   createdAt: string;
   status: "running" | "done" | "failed";
@@ -161,6 +162,7 @@ export async function runCollection(opts: {
 
   const m: Manifest = {
     title: plan.concept.title,
+    collectionFormat: plan.collectionFormat,
     createdAt: new Date().toISOString(),
     status: "running",
     dir,

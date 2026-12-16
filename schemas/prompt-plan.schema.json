@@ -14,7 +14,7 @@
         "titleRu",
         "description",
         "descriptionRu",
-        "heroine"
+        "shared"
       ],
       "properties": {
         "title": {
@@ -33,9 +33,9 @@
           "type": "string",
           "description": "Natural Russian description for the interface"
         },
-        "heroine": {
+        "shared": {
           "type": "string",
-          "description": "Recognizable visual identity of the adult heroine across the collection"
+          "description": "Collection idea and any shared characteristics, in Russian"
         }
       }
     },
@@ -51,6 +51,7 @@
           "model",
           "summary",
           "summaryRu",
+          "heroine",
           "positive"
         ],
         "properties": {
@@ -75,6 +76,10 @@
           "summaryRu": {
             "type": "string",
             "description": "The same shot brief in natural Russian for the interface"
+          },
+          "heroine": {
+            "type": "string",
+            "description": "Visual identity of the heroine in this image, in Russian"
           },
           "positive": {
             "type": "string",

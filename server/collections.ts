@@ -1,3 +1,4 @@
+import { isCollectionFormat, type CollectionFormat } from "../src/collectionFormat.ts";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import type { Generation, Manifest, RepairSummary } from "../src/collection.ts";
@@ -8,6 +9,7 @@ import { FREE_POSE, poseById, readFramePose, loadPoseCatalog } from "../src/pose
 import { readConditioning, type Conditioning } from "../src/depth.ts";
 
 export interface FrameView {
+  heroine?: string;
   frame: number;
   /** 1 for collections created before seed variations existed. */
   variant: number;
@@ -37,6 +39,8 @@ export interface FrameView {
 }
 
 export interface CollectionView {
+  collectionFormat?: CollectionFormat;
+  shared?: string;
   id: string;
   title: string;
   /** Russian title/description (Plan v3); absent in older collections: show `title`/`description`. */
@@ -261,6 +265,7 @@ export async function readCollection(dir: string, id: string, activeId?: string)
         frame: f.frame,
         variant: f.variant ?? 1,
         model: f.model,
+        heroine: plan?.frames.find((p) => p.frame === f.frame)?.heroine,
         summary: plan?.frames.find((p) => p.frame === f.frame)?.summary,
         summaryRu: plan?.frames.find((p) => p.frame === f.frame)?.summaryRu,
         status: f.status,
@@ -306,6 +311,9 @@ export async function readCollection(dir: string, id: string, activeId?: string)
     const view: CollectionView = {
       id,
       title: m.title,
+      collectionFormat: isCollectionFormat(plan?.collectionFormat) ? plan.collectionFormat
+        : isCollectionFormat(m.collectionFormat) ? m.collectionFormat : undefined,
+      shared: plan?.concept.shared ?? plan?.concept.heroine,
       titleRu: plan?.concept.titleRu,
       description: plan?.concept.description,
       descriptionRu: plan?.concept.descriptionRu,

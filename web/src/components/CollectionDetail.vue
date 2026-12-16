@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formats } from "../formats";
 import { computed, reactive, ref, watch } from "vue";
 import { COMPOSITION_FIELDS } from "../../../src/composition";
 import { exportUrl, imageUrl, type Collection, type Frame } from "../api";
@@ -201,6 +202,7 @@ const date = computed(() => dateFullRu(props.c.createdAt));
           <h3>Параметры генерации</h3>
           <dl>
             <div><dt>Создана</dt><dd>{{ date }}</dd></div>
+            <div v-if="c.collectionFormat"><dt>Формат</dt><dd>{{ formats[c.collectionFormat]?.name }}</dd></div>
             <div><dt>Тема</dt><dd :class="{ muted: !c.generation?.theme }">{{ c.generation ? (c.generation.theme ?? "Не задана — концепцию придумал Codex") : "Нет данных (коллекция создана до учёта настроек)" }}</dd></div>
             <div><dt>Генерация промптов</dt><dd>{{ codex }}</dd></div>
             <div><dt>Модели изображений</dt><dd>{{ modeText || "Нет данных" }}</dd></div>
@@ -217,6 +219,13 @@ const date = computed(() => dateFullRu(props.c.createdAt));
               </dd>
             </div>
           </dl>
+          <details v-if="c.shared || c.frames.some(f => f.heroine)">
+            <summary>Замысел и героини по плану</summary>
+            <p v-if="c.shared">{{ c.shared }}</p>
+            <template v-for="s in scenes" :key="s.frame">
+              <p v-if="s.variants[0]?.heroine"><b>Кадр {{ s.frame }}</b> · {{ s.variants[0].heroine }}</p>
+            </template>
+          </details>
           <details>
             <summary>Seed и prompt_id</summary>
             <table>

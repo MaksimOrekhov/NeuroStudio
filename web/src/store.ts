@@ -156,6 +156,8 @@ export async function refreshStatus(): Promise<void> {
     const s = await getStatus();
     if (seq !== statusSeq) return; // an older answer must not overwrite a newer state (e.g. the 202 of a start)
     const reconnected = app.connection !== "ok" || !comfyOk.value;
+    if (s.director === "classic") form.collectionFormat = "same-heroine";
+    else if (app.status?.director === "classic") form.collectionFormat = "free";
     app.status = s;
     app.connection = "ok";
     // Retry a failed object_info probe even if system_stats never noticed the outage.
@@ -461,7 +463,7 @@ export async function startGeneration(): Promise<boolean> {
   try {
     const state = await startRun(req);
     statusSeq++; // any status request that was in flight before the 202 is now stale
-    app.status = { comfy: app.status?.comfy ?? { ok: true }, run: state };
+    app.status = { director: app.status?.director, comfy: app.status?.comfy ?? { ok: true }, run: state };
     app.connection = "ok";
     void loadRuns();
     return true;
@@ -549,7 +551,7 @@ export async function submitRegen(): Promise<boolean> {
     const depth = regen.depth ? (regen.keepDepth ? ("keep" as const) : ("drop" as const)) : undefined;
     const state = await startRegeneration(t.id, t.frame, { sourceVariant: t.variant, ...(changed ? { positive: regen.text } : {}), ...(depth ? { depth } : {}) });
     statusSeq++; // a status request sent before the 202 is stale now
-    app.status = { comfy: app.status?.comfy ?? { ok: true }, run: state };
+    app.status = { director: app.status?.director, comfy: app.status?.comfy ?? { ok: true }, run: state };
     app.connection = "ok";
     void loadCollections(); // the new slot is already in collection.json
     if (regen.target?.id === t.id && regen.target.frame === t.frame && regen.target.variant === t.variant) regen.target = null;
@@ -632,7 +634,7 @@ export async function submitRepair(mask: string): Promise<boolean> {
   try {
     const state = await startRepair(t.id, t.frame, { sourceVariant: t.variant, mask, text, denoise: repair.denoise, region: repair.region, preset: repair.preset });
     statusSeq++; // a status request sent before the 202 is stale now
-    app.status = { comfy: app.status?.comfy ?? { ok: true }, run: state };
+    app.status = { director: app.status?.director, comfy: app.status?.comfy ?? { ok: true }, run: state };
     app.connection = "ok";
     void loadCollections(); // the new slot is already in collection.json
     if (repair.target?.id === t.id && repair.target.frame === t.frame && repair.target.variant === t.variant) repair.target = null;

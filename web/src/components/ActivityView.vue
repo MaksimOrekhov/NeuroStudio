@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formats } from "../formats";
 import { computed } from "vue";
 import type { RunRecord } from "../api";
 import { describeRunError } from "../errors";
@@ -197,7 +198,7 @@ const modelsLine = (m: RunRecord["imageModels"]) => (m ? (m.mode === "auto" ? "�
           <li v-for="h in app.runs" :key="h.id">
             <span class="badge" :class="STATUS[h.status].cls">{{ STATUS[h.status].text }}</span>
             <div class="hi">
-              <b>{{ h.theme ?? "Без темы" }}</b>
+              <b>{{ h.theme ?? "Без темы" }}<template v-if="h.collectionFormat"> · {{ formats[h.collectionFormat].name }}</template></b>
               <p class="muted small">{{ dateRu(h.createdAt) }} · {{ formula(h.collections, h.frames, h.variations) }}<template v-if="modelsLine(h.imageModels)"> · модели: {{ modelsLine(h.imageModels) }}</template></p>
               <ErrorNote v-if="h.error || h.errorCode" :error="describeRunError(h.error, h.errorCode)" />
               <p v-if="h.status === 'interrupted'" class="muted small">Сервер был перезапущен или остановлен во время генерации. Сохранённое осталось в библиотеке.</p>
@@ -229,6 +230,7 @@ const modelsLine = (m: RunRecord["imageModels"]) => (m ? (m.mode === "auto" ? "�
         <h3>Параметры генерации</h3>
         <dl>
           <div><dt>Тема</dt><dd :class="{ muted: !r.theme }">{{ r.theme || "Codex придумал концепцию сам" }}</dd></div>
+          <div v-if="r.collectionFormat"><dt>Формат</dt><dd>{{ formats[r.collectionFormat].name }}</dd></div>
           <div v-if="r.imageModels">
             <dt>Модели изображений</dt>
             <dd>
