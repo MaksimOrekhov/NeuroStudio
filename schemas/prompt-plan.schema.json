@@ -35,7 +35,7 @@
         },
         "heroine": {
           "type": "string",
-          "description": "Fixed profile of the single adult heroine: age, face, hair, eyes, distinctive traits, main outfit"
+          "description": "Recognizable visual identity of the adult heroine across the collection"
         }
       }
     },
