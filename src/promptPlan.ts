@@ -1,6 +1,8 @@
+import { isCollectionFormat, type CollectionFormat } from "./collectionFormat.ts";
 import { MAX_FRAMES, isModelId, type ImageModelId } from "./imageModels.ts";
 
 export interface Frame {
+  heroine?: string;
   frame: number;
   model: ImageModelId;
   /** English shot brief. */
@@ -17,8 +19,9 @@ export interface Frame {
   poseId?: string;
 }
 export interface PromptPlan {
+  collectionFormat?: CollectionFormat;
   /** title/description are English (kept for compatibility); the *Ru fields are for the UI and exist in v3 plans only. */
-  concept: { title: string; titleRu?: string; description: string; descriptionRu?: string; heroine: string };
+  concept: { title: string; titleRu?: string; description: string; descriptionRu?: string; heroine?: string; shared?: string };
   frames: Frame[];
 }
 
@@ -45,6 +48,8 @@ export interface ValidateOptions {
   models?: readonly string[];
   /** Only classic generation requires a number. */
   requireAge?: boolean;
+  requireFrameProfiles?: boolean;
+  collectionFormat?: CollectionFormat;
   /**
    * NS-026 auto pose mode: the catalog ids actually offered to Codex. Every frame must then carry one of them or FREE_POSE.
    * Without it (free mode) a frame may have no poseId or FREE_POSE only.
@@ -74,7 +79,12 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
   const n = v3 ? opts.models!.length : 4;
   if (!p || typeof p !== "object") throw new PlanError("plan is not an object");
   if (v3 && (n < 1 || n > MAX_FRAMES || !opts.models!.every(isModelId))) throw new PlanError(`invalid model assignment: ${JSON.stringify(opts.models)}`);
-  for (const k of ["title", "description", "heroine"] as const) {
+  if (p.collectionFormat !== undefined && !isCollectionFormat(p.collectionFormat)) errs.push("invalid collectionFormat");
+  // Saved Classic and pre-format plans use a single concept.heroine.
+  const profiles = opts.requireFrameProfiles || p.concept?.shared !== undefined
+    || (p.collectionFormat !== undefined && p.collectionFormat !== "same-heroine");
+  const profileKey = profiles ? "shared" : "heroine";
+  for (const k of ["title", "description", profileKey] as const) {
     if (!str(p.concept?.[k])) errs.push(`concept.${k} missing`);
   }
   // Russian metadata: required in v3, optional (but well-formed) in older plans.
@@ -94,6 +104,7 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
         if (f.model !== opts.models![i]) errs.push(`frames[${i}].model must be ${opts.models![i]} (assigned), got ${JSON.stringify(f.model)}`);
       } else if (!isModelId(f.model)) errs.push(`frames[${i}].model invalid`);
       for (const k of ["summary", "positive"] as const) if (!str(f[k])) errs.push(`frames[${i}].${k} missing`);
+      if (profiles && !str(f.heroine)) errs.push(`frames[${i}].heroine missing`);
       ru(f.summaryRu, `frames[${i}].summaryRu`);
       if (f.negative !== undefined && typeof f.negative !== "string") errs.push(`frames[${i}].negative must be a string`);
       const text = `${f.positive} ${f.negative ?? ""}`.toLowerCase();
@@ -125,11 +136,11 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
     if (new Set(p.frames.map((f) => f.positive)).size !== n) errs.push("frame prompts must be distinct");
   }
   if (errs.length) throw new PlanError("Invalid prompt plan:\n  " + errs.join("\n  "));
-  return p;
+  return opts.collectionFormat ? { ...p, collectionFormat: opts.collectionFormat } : p;
 }
 
 export function summarize(p: PromptPlan): string {
-  const lines = [`Concept: ${p.concept.title}${p.concept.titleRu ? ` / ${p.concept.titleRu}` : ""}`, p.concept.description, `Heroine: ${p.concept.heroine}`];
+  const lines = [`Concept: ${p.concept.title}${p.concept.titleRu ? ` / ${p.concept.titleRu}` : ""}`, p.concept.description, p.concept.shared ?? `Heroine: ${p.concept.heroine}`];
   for (const f of p.frames) lines.push(`  #${f.frame} [${f.model}] ${f.summary}`);
   return lines.join("\n");
 }

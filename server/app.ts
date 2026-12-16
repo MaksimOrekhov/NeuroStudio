@@ -1,3 +1,5 @@
+import { resolveCollectionFormat, type CollectionFormat } from "../src/collectionFormat.ts";
+import { directorMode } from "../src/codex.ts";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
@@ -72,7 +74,7 @@ export function buildApp(d: AppDeps) {
     } catch (e) {
       comfy = { ok: false, error: (e as Error).message };
     }
-    return { comfy, run: d.runner.state };
+    return { comfy, run: d.runner.state, director: directorMode() };
   });
 
   /** Error body: `error` = technical message (unchanged), `code` = stable machine code (src/errors.ts). */
@@ -80,6 +82,7 @@ export function buildApp(d: AppDeps) {
 
   app.post("/api/autopilot/start", async (req, reply) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
+    let collectionFormat: CollectionFormat;
     let count: number;
     let frames: number;
     let variations: number;
@@ -91,6 +94,7 @@ export function buildApp(d: AppDeps) {
     let depth: DepthMode;
     // Everything is validated here, before ComfyUI is contacted and before Codex is started.
     try {
+      collectionFormat = resolveCollectionFormat(body.collectionFormat, directorMode());
       count = parseCount(body.collections);
       frames = parseFrames(body.frames);
       variations = parseVariations(body.variations);
@@ -106,7 +110,7 @@ export function buildApp(d: AppDeps) {
     }
     const theme = typeof body.theme === "string" ? body.theme.trim().slice(0, 200) : "";
     try {
-      return reply.code(202).send(await d.runner.start(theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth));
+      return reply.code(202).send(await d.runner.start(theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth, collectionFormat));
     } catch (e) {
       if (e instanceof RunError) return fail(reply, e.httpStatus, e.code, e.message);
       throw e;

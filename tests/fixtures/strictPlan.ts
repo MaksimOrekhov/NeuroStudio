@@ -21,11 +21,12 @@ export function strictPlan(title = "Test Concept"): PromptPlan {
 /** A Plan v3: one frame per assigned model (default: Auto Mix of 4), with the Russian metadata. */
 export function planV3(title = "Test Concept", models: readonly string[] = autoMix(4)): PromptPlan {
   return {
-    concept: { title, titleRu: `Тест ${title}`, description: `${title}: a quiet test collection.`, descriptionRu: `${title}: тихая тестовая коллекция.`, heroine },
+    concept: { title, titleRu: `Тест ${title}`, description: `${title}: a quiet test collection.`, descriptionRu: `${title}: тихая тестовая коллекция.`, shared: title },
     frames: models.map((model, i) => ({
       frame: i + 1,
       model: model as PromptPlan["frames"][number]["model"],
       summary: `Shot ${i + 1} of ${title}`,
+      heroine,
       summaryRu: `Кадр ${i + 1}: ${title}`,
       positive: `realistic, masterpiece, best quality,\n\n${heroine},\n\n${views[i % views.length]}, soft window light, ${title} scene ${i + 1}`,
     })),

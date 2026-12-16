@@ -3,7 +3,8 @@ import { computed } from "vue";
 import { COMPOSITION_FIELDS } from "../../../src/composition";
 import { COLLECTION_CHOICES, FRAME_CHOICES, IMAGE_MODELS, VARIATION_CHOICES, modelById, modelUsage, sceneList, type ModelMode } from "../models";
 import { AUTO_RU, nPlural, optionRu, W } from "../ru";
-import { assigned, form, openSceneComposition, resolved, setModelMode } from "../store";
+import { app, assigned, form, openSceneComposition, resolved, setModelMode } from "../store";
+import { formats } from "../formats";
 import AdvancedSettings from "./AdvancedSettings.vue";
 import SummaryCard from "./SummaryCard.vue";
 
@@ -38,6 +39,14 @@ const variationHint = computed(() => (form.variations === 1 ? "Одно изоб
         <label class="eyebrow" for="theme">Тема / Идея</label>
         <textarea id="theme" v-model="form.theme" rows="2" maxlength="200" placeholder="Оставьте пустым — Codex сам придумает концепцию. Или опишите настроение, место, историю…" />
         <div class="meta"><span>Необязательно</span><span>{{ form.theme.length }}/200</span></div>
+        <label v-if="app.status?.director !== 'classic'" class="field">
+          <span>Формат коллекции</span>
+          <select v-model="form.collectionFormat" aria-describedby="format-hint">
+            <option v-for="(format, id) in formats" :key="id" :value="id">{{ format.name }}</option>
+          </select>
+          <small id="format-hint" class="muted">{{ formats[form.collectionFormat].hint }}</small>
+        </label>
+        <small v-else class="muted">Classic · Одна героиня</small>
       </section>
 
       <section class="card shape" aria-label="Размер генерации">
@@ -53,7 +62,7 @@ const variationHint = computed(() => (form.variations === 1 ? "Одно изоб
           <div class="seg" role="radiogroup" aria-labelledby="l-fr">
             <button v-for="n in FRAME_CHOICES" :key="n" role="radio" :aria-checked="form.frames === n" :class="{ on: form.frames === n }" @click="form.frames = n">{{ n }}</button>
           </div>
-          <small>Одна героиня и одна концепция во всех кадрах</small>
+          <small>В каждой коллекции</small>
         </div>
         <div class="ctl">
           <span id="l-var" class="eyebrow">Вариантов на кадр</span>

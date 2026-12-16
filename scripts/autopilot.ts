@@ -1,3 +1,4 @@
+import { resolveCollectionFormat } from "../src/collectionFormat.ts";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { ComfyClient, loadWorkflow } from "../src/comfy.ts";
@@ -10,6 +11,7 @@ const root = resolve(import.meta.dirname, "..");
 const USAGE = `Usage: npm run autopilot -- [--execute] [--theme "text"] [--plan file.json]
   (default)   Dry run: validate a saved plan (docs/examples/prompt-plan.sample.json), no Codex, no ComfyUI.
   --execute   Real run: Codex plan (unless --plan is given) -> ComfyUI -> one PNG per frame x variation in output/collections/.
+  --format    free | same-heroine | thematic | transformation (new plans only)
   --theme     Optional theme hint for Codex.
   --plan      Use this plan file instead of calling Codex.
   --variations 1|2|4  Seed variants per scene (default 1).
@@ -28,6 +30,9 @@ const variations = parseVariations(opt("--variations") ? Number(opt("--variation
 const frames = parseFrames(opt("--frames") ? Number(opt("--frames")) : undefined);
 
 async function main() {
+  if (argv.includes("--format") && (!opt("--format") || planFile || !execute)) {
+    throw new Error("--format needs a value and applies only to --execute without --plan");
+  }
   const t0 = Date.now();
   let codex: { director: string; seconds: number; tokens: unknown } | undefined;
   let plan;
@@ -40,7 +45,8 @@ async function main() {
   } else {
     console.log("Asking Codex for a plan (1 request)...");
     const director = directorMode();
-    const r = await generatePlan({ director, theme, models: autoMix(frames) });
+    const collectionFormat = resolveCollectionFormat(opt("--format"), director);
+    const r = await generatePlan({ director, collectionFormat, theme, models: autoMix(frames) });
     plan = r.plan;
     codex = { director, seconds: r.ms / 1000, tokens: r.tokens };
     console.log(`Codex: ${(r.ms / 1000).toFixed(1)}s, tokens: ${r.tokens ? JSON.stringify(r.tokens) : "n/a"}`);

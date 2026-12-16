@@ -1,3 +1,4 @@
+import { resolveCollectionFormat, type CollectionFormat } from "../src/collectionFormat.ts";
 import { randomInt } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -27,6 +28,7 @@ export type RunStatus = "idle" | "planning" | "generating" | "completed" | "fail
 
 export interface RunState {
   status: RunStatus;
+  collectionFormat?: CollectionFormat;
   theme?: string;
   /** Collection currently being generated (the one the gallery marks as running). */
   collectionId?: string;
@@ -105,7 +107,8 @@ export interface RunSettings {
   codex: CodexSelection;
   /** NS-020: add Preference Memory to the (single) Codex request. */
   promptEvolution: boolean;
-  /** NS-026: "auto" = Codex picks per frame from a catalog sample in the same request; "free" = exactly the pre-NS-026 request. */
+  collectionFormat: CollectionFormat;
+  /** Optional pose selection is independent of collection format. */
   poseSelection: PoseMode;
   /** NS-027: "auto" = a verified depth map is added to frames that clearly fit it (needs poseSelection "auto"); "off" = as before. */
   depth: DepthMode;
@@ -145,13 +148,14 @@ export class AutopilotRunner {
     promptEvolution = false,
     poseSelection: PoseMode = "free",
     depth: DepthMode = "off",
+    collectionFormat: CollectionFormat = resolveCollectionFormat(undefined, directorMode()),
   ): Promise<RunState> {
     if (depth === "auto" && poseSelection !== "auto") throw new RunError("INVALID_GENERATION_SETTINGS", 'depth conditioning needs poseSelection "auto"', 400);
     if (this.busy) throw new RunError("ALREADY_RUNNING", "An Autopilot run is already in progress", 409);
     this.busy = true; // synchronous lock: a concurrent second call cannot pass this line
     const imageModels: ImageModelAssignment = images ?? { mode: "auto", models: autoMix(MAX_FRAMES) as ImageModelId[] };
     const settings: RunSettings = deepFreeze(
-      structuredClone({ theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
+      structuredClone({ collectionFormat, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
     );
     try {
       await this.deps.client.systemStats();
@@ -162,6 +166,7 @@ export class AutopilotRunner {
     this.state = {
       ...idle(),
       status: "planning",
+      collectionFormat,
       theme,
       total: settings.frames * variations * count,
       collections: count,
@@ -361,7 +366,7 @@ export class AutopilotRunner {
   }
 
   private async execute(cfg: RunSettings) {
-    const { theme, collections: count, frames, variations, imageModels, composition, codex: sel, promptEvolution, poseSelection, depth } = cfg;
+    const { collectionFormat, theme, collections: count, frames, variations, imageModels, composition, codex: sel, promptEvolution, poseSelection, depth } = cfg;
     const { collectionsDir, batchesDir, log } = this.deps;
     const director = directorMode();
     const resolved = composition ? resolveComposition(composition, frames) : null;
@@ -376,6 +381,7 @@ export class AutopilotRunner {
     };
     const batch = {
       director,
+      collectionFormat,
       createdAt: new Date().toISOString(),
       theme: theme ?? null,
       count,
@@ -464,7 +470,7 @@ export class AutopilotRunner {
       const depthRun = depth === "auto" ? await this.prepareDepth(generation, batch) : undefined;
       if (depthRun) await saveBatch();
 
-      const r = await this.deps.plan({ director, theme, avoid, count, composition, models: imageModels.models, model: sel.model, reasoningEffort: sel.reasoningEffort, ...(preferences ? { preferences } : {}), ...(history ? { history } : {}), ...(poses ? { poses } : {}) }); // all plans are validated before any GPU work
+      const r = await this.deps.plan({ director, collectionFormat, theme, avoid, count, composition, models: imageModels.models, model: sel.model, reasoningEffort: sel.reasoningEffort, ...(preferences ? { preferences } : {}), ...(history ? { history } : {}), ...(poses ? { poses } : {}) }); // all plans are validated before any GPU work
       codexMeta.seconds = r.ms / 1000;
       codexMeta.tokens = r.tokens;
       batch.plans = r.plans;
