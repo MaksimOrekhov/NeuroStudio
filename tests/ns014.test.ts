@@ -347,6 +347,7 @@ test("examples: 1, 2 and 4 frames; counts, models, metadata, CollectionView fiel
     assert.deepEqual([batch.count, batch.frames, batch.variations], [body.collections, body.frames, body.variations]);
     assert.deepEqual(batch.imageModels.models, models);
     assert.equal(batch.status, "done");
+    assert.equal(batch.director, "freedom");
     assert.deepEqual(batch.codex, { seconds: 1.2, tokens: null, model: null, reasoningEffort: null });
   }
 });
