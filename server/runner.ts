@@ -1,9 +1,10 @@
+import { resolveCollectionFormat, type CollectionFormat } from "../src/collectionFormat.ts";
 import { randomInt } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { CodexSelection } from "../src/codexModels.ts";
 import { MODELS, applyParams, type ComfyClient, type Graph } from "../src/comfy.ts";
-import type { BatchOptions, BatchResult } from "../src/codex.ts";
+import { directorMode, type BatchOptions, type BatchResult } from "../src/codex.ts";
 import { resolveComposition, type Composition } from "../src/composition.ts";
 import { buildJobs, runCollection, slugify, type FrameDepth, type Generation, type Manifest } from "../src/collection.ts";
 import { parseDepthChoice, type DepthChoice, type DepthMode } from "../src/depth.ts";
@@ -12,7 +13,9 @@ import type { PromptPlan } from "../src/promptPlan.ts";
 import { MAX_FRAMES, autoMix, type ImageModelAssignment, type ImageModelId } from "../src/imageModels.ts";
 import { runErrorCode, type ErrorCode } from "../src/errors.ts";
 import { listCollections } from "./collections.ts";
+import { tasteContext } from "./taste.ts";
 import { buildPreferenceContext } from "./promptEvolution.ts";
+import { creativeMemory, saveCreativeMemory } from "../src/creativeMemory.ts";
 import { loadVisualHistory } from "../src/visualHistory.ts";
 import { writeAtomic } from "../src/persistence.ts";
 import { RegenError, loadSource, parseFrame, parsePositive, parseVariant, frameCountOf, prepareRegenDepth, reserve, runRegeneration } from "../src/regenerate.ts";
@@ -27,6 +30,7 @@ export type RunStatus = "idle" | "planning" | "generating" | "completed" | "fail
 
 export interface RunState {
   status: RunStatus;
+  collectionFormat?: CollectionFormat;
   theme?: string;
   /** Collection currently being generated (the one the gallery marks as running). */
   collectionId?: string;
@@ -48,6 +52,7 @@ export interface RunState {
   /** Set only while/after a targeted regeneration (NS-017) of one image: the same lock and state as a normal run. */
   regeneration?: { collectionId: string; frame: number; variant: number; sourceVariant: number; repair?: true };
   /** NS-020: what Prompt Evolution did for this run (set once the memory has been built). */
+  taste?: Awaited<ReturnType<typeof tasteContext>>;
   evolution?: { enabled: boolean; applied: boolean; reason?: string; error?: string };
   /** NS-026: pose selection mode of this run (absent = free, as before). */
   poseSelection?: PoseMode;
@@ -105,7 +110,8 @@ export interface RunSettings {
   codex: CodexSelection;
   /** NS-020: add Preference Memory to the (single) Codex request. */
   promptEvolution: boolean;
-  /** NS-026: "auto" = Codex picks per frame from a catalog sample in the same request; "free" = exactly the pre-NS-026 request. */
+  collectionFormat: CollectionFormat;
+  /** Optional pose selection is independent of collection format. */
   poseSelection: PoseMode;
   /** NS-027: "auto" = a verified depth map is added to frames that clearly fit it (needs poseSelection "auto"); "off" = as before. */
   depth: DepthMode;
@@ -145,13 +151,14 @@ export class AutopilotRunner {
     promptEvolution = false,
     poseSelection: PoseMode = "free",
     depth: DepthMode = "off",
+    collectionFormat: CollectionFormat = resolveCollectionFormat(undefined, directorMode()),
   ): Promise<RunState> {
     if (depth === "auto" && poseSelection !== "auto") throw new RunError("INVALID_GENERATION_SETTINGS", 'depth conditioning needs poseSelection "auto"', 400);
     if (this.busy) throw new RunError("ALREADY_RUNNING", "An Autopilot run is already in progress", 409);
     this.busy = true; // synchronous lock: a concurrent second call cannot pass this line
     const imageModels: ImageModelAssignment = images ?? { mode: "auto", models: autoMix(MAX_FRAMES) as ImageModelId[] };
     const settings: RunSettings = deepFreeze(
-      structuredClone({ theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
+      structuredClone({ collectionFormat, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
     );
     try {
       await this.deps.client.systemStats();
@@ -162,6 +169,7 @@ export class AutopilotRunner {
     this.state = {
       ...idle(),
       status: "planning",
+      collectionFormat,
       theme,
       total: settings.frames * variations * count,
       collections: count,
@@ -361,8 +369,9 @@ export class AutopilotRunner {
   }
 
   private async execute(cfg: RunSettings) {
-    const { theme, collections: count, frames, variations, imageModels, composition, codex: sel, promptEvolution, poseSelection, depth } = cfg;
+    const { collectionFormat, theme, collections: count, frames, variations, imageModels, composition, codex: sel, promptEvolution, poseSelection, depth } = cfg;
     const { collectionsDir, batchesDir, log } = this.deps;
+    const director = directorMode();
     const resolved = composition ? resolveComposition(composition, frames) : null;
     const generation: Generation = { theme: theme ?? null, imageModels, composition: resolved };
     // The run record exists BEFORE Codex is called, so a failed planning step is still in the history.
@@ -374,6 +383,8 @@ export class AutopilotRunner {
       reasoningEffort: sel.reasoningEffort ?? null,
     };
     const batch = {
+      director,
+      collectionFormat,
       createdAt: new Date().toISOString(),
       theme: theme ?? null,
       count,
@@ -399,9 +410,14 @@ export class AutopilotRunner {
       // NS-020: Preference Memory is built by local code only (no Codex). If that fails the run goes on WITHOUT it and says so
       // (state.evolution + the snapshot); it never pretends to have been applied.
       const evo: { enabled: boolean; applied: boolean; reason?: string; error?: string } = { enabled: promptEvolution, applied: false };
-      let preferences = "";
+      const taste = await tasteContext(collectionsDir, collectionFormat);
+      await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: false }, null, 2));
+      let preferences = taste.text;
+      this.state = { ...this.state, taste };
+      // Never reintroduce excluded or stale observations via the legacy path.
+      if (taste.enabled !== false && promptEvolution) evo.reason = "Профиль вкуса заменяет Prompt Evolution";
       let ctx: Awaited<ReturnType<typeof buildPreferenceContext>> | null = null;
-      if (promptEvolution) {
+      if (promptEvolution && taste.enabled === false) {
         try {
           ctx = await (this.deps.preferenceContext ?? buildPreferenceContext)(collectionsDir);
           preferences = ctx.text;
@@ -417,13 +433,20 @@ export class AutopilotRunner {
       // The snapshot of what this run used. Written once, before Codex is called, and never changed afterwards.
       await writeAtomic(
         join(batchDir, "preference-context.json"),
-        JSON.stringify({ version: 1, createdAt: new Date().toISOString(), enabled: evo.enabled, applied: evo.applied, reason: evo.reason, error: evo.error, memory: ctx?.memory ?? null, text: preferences }, null, 2),
+        JSON.stringify({ version: 1, createdAt: new Date().toISOString(), enabled: evo.enabled, applied: evo.applied, reason: evo.reason, error: evo.error, memory: ctx?.memory ?? null, text: ctx?.text ?? "", taste }, null, 2),
       );
       await saveBatch();
 
       const recent = await listCollections(collectionsDir, 20);
-      const avoid = recent.map((c) => c.title);
-      const history = await loadVisualHistory(collectionsDir, recent); // NS-023: "" when nothing can be extracted reliably
+      const avoid = director === "classic" ? recent.map((c) => c.title) : [];
+      let history: string;
+      if (director === "freedom") {
+        const memory = await creativeMemory(collectionsDir, recent, theme);
+        await saveCreativeMemory(batchDir, memory);
+        history = memory.text;
+      } else {
+        history = await loadVisualHistory(collectionsDir, recent);
+      }
 
       // NS-026: the pose sample is chosen locally and goes into the SAME single Codex request. Free mode skips all of this.
       let poses: { catalogVersion: number; sample: ReturnType<typeof selectPoses>; note?: string } | undefined;
@@ -460,7 +483,8 @@ export class AutopilotRunner {
       const depthRun = depth === "auto" ? await this.prepareDepth(generation, batch) : undefined;
       if (depthRun) await saveBatch();
 
-      const r = await this.deps.plan({ theme, avoid, count, composition, models: imageModels.models, model: sel.model, reasoningEffort: sel.reasoningEffort, ...(preferences ? { preferences } : {}), ...(history ? { history } : {}), ...(poses ? { poses } : {}) }); // all plans are validated before any GPU work
+      const r = await this.deps.plan({ director, collectionFormat, theme, avoid, count, composition, models: imageModels.models, model: sel.model, reasoningEffort: sel.reasoningEffort, ...(preferences ? { preferences } : {}), ...(history ? { history } : {}), ...(poses ? { poses } : {}) }); // all plans are validated before any GPU work
+      await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: true }, null, 2));
       codexMeta.seconds = r.ms / 1000;
       codexMeta.tokens = r.tokens;
       batch.plans = r.plans;

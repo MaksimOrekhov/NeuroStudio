@@ -1,3 +1,4 @@
+import type { CollectionFormat } from "../../src/collectionFormat";
 import type { Composition } from "../../src/composition";
 import type { ErrorCode } from "./errorCodes";
 import type { ImageModelAssignment } from "../../src/imageModels";
@@ -7,6 +8,7 @@ import type { Settings } from "../../src/composition";
 // Types mirror server/collections.ts (CollectionView), server/runner.ts (RunState) and server/runs.ts (RunView).
 
 export interface Frame {
+  heroine?: string;
   frame: number;
   variant: number;
   model: string;
@@ -80,6 +82,8 @@ export interface GenerationMeta {
 }
 
 export interface Collection {
+  shared?: string;
+  collectionFormat?: CollectionFormat;
   id: string;
   title: string;
   titleRu?: string;
@@ -105,6 +109,7 @@ export interface Collection {
 }
 
 export interface RunState {
+  collectionFormat?: CollectionFormat;
   status: "idle" | "planning" | "generating" | "completed" | "failed";
   theme?: string;
   collectionId?: string;
@@ -119,6 +124,7 @@ export interface RunState {
   runId?: string;
   currentFrame?: number;
   /** NS-020: what Prompt Evolution did for this run. */
+  taste?: { enabled: boolean | null; reason: string; error?: string; text: string };
   evolution?: { enabled: boolean; applied: boolean; reason?: string; error?: string };
   /** NS-026: pose selection mode (absent = free). */
   poseSelection?: "free" | "auto";
@@ -134,12 +140,14 @@ export interface RunState {
 }
 
 export interface ApiStatus {
+  director?: "classic" | "freedom";
   comfy: { ok: boolean; version?: string; queueRunning?: number; queuePending?: number; error?: string };
   run: RunState;
 }
 
 /** One record of GET /api/runs (output/batches/<id>/batch-plan.json). */
 export interface RunRecord {
+  collectionFormat?: CollectionFormat;
   id: string;
   createdAt: string;
   status: "running" | "completed" | "failed" | "interrupted";
@@ -187,6 +195,23 @@ const put = (body: unknown): RequestInit => ({ method: "PUT", headers: { "conten
 export const COLLECTIONS_LIMIT = 50;
 export const RUNS_LIMIT = 50;
 
+export interface Taste {
+  enabled: boolean;
+  status: string;
+  error?: string;
+  hash?: string;
+  mode?: string;
+  createdAt?: string;
+  preview: string;
+  stats: Record<string, number>;
+  invalid: string[];
+  unmatched: string[];
+  findings: Array<{ key: string; text: string; kind: string; confidence: string; latest?: string; groups: number;
+    omission: string; selected: boolean; model: string; support: number[]; counter: number[]; edit?: { excluded: boolean; text: string } }>;
+  sources: Array<{ collection: string; date: string; frame?: number; variant?: number; model?: string;
+    tags: string[]; verdict: string | number | null; note: string }>;
+}
+export const tasteRequest = (format: CollectionFormat, action?: object) => json<Taste>(`/api/taste?format=${encodeURIComponent(format)}`, action ? { ...put(action), method: "POST" } : undefined);
 export const getStatus = () => json<ApiStatus>("/api/status");
 export const getCollections = (limit = COLLECTIONS_LIMIT) => json<Collection[]>(`/api/collections?limit=${limit}`);
 export const getCollection = (id: string) => json<Collection>(`/api/collections/${encodeURIComponent(id)}`);
@@ -194,6 +219,7 @@ export const getRuns = (limit = RUNS_LIMIT) => json<RunRecord[]>(`/api/runs?limi
 
 /** Body of POST /api/autopilot/start (NS-014 contract). */
 export interface StartRequest {
+  collectionFormat?: CollectionFormat;
   theme: string;
   collections: number;
   frames: number;

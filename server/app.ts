@@ -1,3 +1,5 @@
+import { resolveCollectionFormat, type CollectionFormat } from "../src/collectionFormat.ts";
+import { directorMode } from "../src/codex.ts";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
@@ -17,6 +19,7 @@ import { parsePoseMode, type PoseMode } from "../src/poses.ts";
 import { resolveImageModels } from "../src/imageModels.ts";
 import type { ErrorCode } from "../src/errors.ts";
 import { ComparisonError, readComparisons, setComparison } from "./comparisons.ts";
+import { tasteView, updateTaste, type TasteAction } from "./taste.ts";
 import { buildPreferenceContext } from "./promptEvolution.ts";
 import { listRuns } from "./runs.ts";
 import { RunError, type AutopilotRunner } from "./runner.ts";
@@ -72,7 +75,7 @@ export function buildApp(d: AppDeps) {
     } catch (e) {
       comfy = { ok: false, error: (e as Error).message };
     }
-    return { comfy, run: d.runner.state };
+    return { comfy, run: d.runner.state, director: directorMode() };
   });
 
   /** Error body: `error` = technical message (unchanged), `code` = stable machine code (src/errors.ts). */
@@ -80,6 +83,7 @@ export function buildApp(d: AppDeps) {
 
   app.post("/api/autopilot/start", async (req, reply) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
+    let collectionFormat: CollectionFormat;
     let count: number;
     let frames: number;
     let variations: number;
@@ -91,6 +95,7 @@ export function buildApp(d: AppDeps) {
     let depth: DepthMode;
     // Everything is validated here, before ComfyUI is contacted and before Codex is started.
     try {
+      collectionFormat = resolveCollectionFormat(body.collectionFormat, directorMode());
       count = parseCount(body.collections);
       frames = parseFrames(body.frames);
       variations = parseVariations(body.variations);
@@ -106,10 +111,26 @@ export function buildApp(d: AppDeps) {
     }
     const theme = typeof body.theme === "string" ? body.theme.trim().slice(0, 200) : "";
     try {
-      return reply.code(202).send(await d.runner.start(theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth));
+      return reply.code(202).send(await d.runner.start(theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth, collectionFormat));
     } catch (e) {
       if (e instanceof RunError) return fail(reply, e.httpStatus, e.code, e.message);
       throw e;
+    }
+  });
+
+  type TasteQuery = { Querystring: { format?: string } };
+  app.get<TasteQuery>("/api/taste", async (req, reply) => {
+    try {
+      return await tasteView(d.collectionsDir, resolveCollectionFormat(req.query.format, directorMode()));
+    } catch (e) {
+      return fail(reply, 500, "PREFERENCE_MEMORY_FAILED", (e as Error).message);
+    }
+  });
+  app.post<TasteQuery>("/api/taste", async (req, reply) => {
+    try {
+      return await updateTaste(d.collectionsDir, req.body as TasteAction, undefined, resolveCollectionFormat(req.query.format, directorMode()));
+    } catch (e) {
+      return fail(reply, 400, "PREFERENCE_MEMORY_FAILED", (e as Error).message);
     }
   });
 

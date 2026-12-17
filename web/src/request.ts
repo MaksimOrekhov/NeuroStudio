@@ -1,4 +1,5 @@
 // Pure translation of the Create form into the NS-014 request. No Vue, no network: unit-tested without a browser.
+import type { CollectionFormat } from "../../src/collectionFormat";
 import { AUTO, COMPOSITION_FIELDS, INHERIT, type Composition, type CompositionField } from "../../src/composition";
 import type { StartRequest } from "./api";
 import { MAX_FRAMES, assignModels, type ModelMode } from "./models";
@@ -7,6 +8,7 @@ export type Fields = Record<CompositionField, string>;
 export const blank = (v: string): Fields => ({ pose: v, orientation: v, framing: v, viewpoint: v });
 
 export interface FormState {
+  collectionFormat: CollectionFormat;
   theme: string;
   collections: number;
   frames: number;
@@ -29,6 +31,7 @@ export interface FormState {
 
 export function defaultForm(): FormState {
   return {
+    collectionFormat: "free",
     theme: "",
     collections: 1,
     frames: MAX_FRAMES,
@@ -71,6 +74,7 @@ export function buildStartRequest(f: FormState): Readonly<StartRequest> {
     variations: f.variations,
     imageModels,
   };
+  if (f.collectionFormat !== "free") req.collectionFormat = f.collectionFormat;
   if (compositionGuided(f)) {
     const composition: Composition = { global: { ...f.global }, scenes: f.scenes.slice(0, frames).map((s) => ({ ...s })) };
     req.composition = composition;

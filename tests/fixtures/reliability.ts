@@ -45,7 +45,7 @@ export async function reliabilityEnv(t: TestContext) {
     plan: async (opts) => {
       fake.plans.push(opts);
       if (fake.planError) throw fake.planError;
-      return { plans: Array.from({ length: opts.count }, (_, i) => planV3(`Test ${i}`, opts.models)), raw: "{}", ms: 1, tokens: null };
+      return { plans: Array.from({ length: opts.count }, (_, i) => ({ ...planV3(`Test ${i}`, opts.models), collectionFormat: opts.collectionFormat })), raw: "{}", ms: 1, tokens: null };
     },
   });
   const app = buildApp({ runner, collectionsDir, batchesDir, comfyUrl: "http://unused", port: 8787, statusClient: client });

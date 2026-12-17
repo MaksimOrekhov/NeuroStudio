@@ -119,12 +119,13 @@ export interface Generation {
 }
 
 export interface Manifest {
+  collectionFormat?: PromptPlan["collectionFormat"];
   title: string;
   createdAt: string;
   status: "running" | "done" | "failed";
   dir: string;
   /** model / reasoningEffort: the user's explicit choice, null = Codex default. The effective model is not known to us. */
-  codex?: { seconds: number; tokens: unknown; model?: string | null; reasoningEffort?: string | null };
+  codex?: { director?: string; seconds: number; tokens: unknown; model?: string | null; reasoningEffort?: string | null };
   comfySeconds?: number;
   /** Seed variants per frame (absent in older collections: 1). */
   variations?: number;
@@ -161,6 +162,7 @@ export async function runCollection(opts: {
 
   const m: Manifest = {
     title: plan.concept.title,
+    collectionFormat: plan.collectionFormat,
     createdAt: new Date().toISOString(),
     status: "running",
     dir,

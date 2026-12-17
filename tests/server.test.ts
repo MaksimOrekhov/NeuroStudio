@@ -21,7 +21,7 @@ async function setup(over: { systemStats?: () => Promise<unknown>; plan?: (o: Ba
   const planJson = strictPlan("Server Test");
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
-  const calls = { plan: 0, avoid: [] as string[][], submit: 0 };
+  const calls = { plan: 0, history: [] as string[], submit: 0 };
   const client = {
     systemStats: over.systemStats ?? (async () => ({})),
     checkDependencies: async () => [] as string[],
@@ -40,7 +40,7 @@ async function setup(over: { systemStats?: () => Promise<unknown>; plan?: (o: Ba
       over.plan ??
       (async (o) => {
         calls.plan++;
-        calls.avoid.push(o.avoid ?? []);
+        calls.history.push(o.history ?? "");
         const plans = Array.from({ length: o.count }, (_, i) => planV3(`${planJson.concept.title} ${i + 1}`, o.models));
         return { plans, raw: "", ms: 5, tokens: null };
       }),
@@ -122,7 +122,7 @@ test("concept history is passed to Codex and appears in the prompt", async () =>
   await post(app);
   release();
   while (runner.active) await new Promise((r) => setTimeout(r, 10));
-  assert.deepEqual(calls.avoid[0], ["Saltglass Conservatory"]);
+  assert.match(calls.history[0], /"Saltglass Conservatory"/);
   assert.match(planPrompt("INSTRUCTIONS", undefined, ["Saltglass Conservatory"]), /do NOT repeat[^\n]*"Saltglass Conservatory"/);
 });
 

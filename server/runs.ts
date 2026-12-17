@@ -1,3 +1,4 @@
+import { isCollectionFormat, type CollectionFormat } from "../src/collectionFormat.ts";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { ErrorCode } from "../src/errors.ts";
@@ -9,6 +10,7 @@ export interface RunView {
   createdAt: string;
   /** "running" on disk but not in this process => "interrupted". */
   status: "running" | "completed" | "failed" | "interrupted";
+  collectionFormat?: CollectionFormat;
   theme: string | null;
   collections: number;
   /** Frames per collection; 4 for batches written before NS-014. */
@@ -39,6 +41,7 @@ export async function readRun(dir: string, id: string, activeRunId?: string): Pr
       id,
       createdAt: typeof b.createdAt === "string" ? b.createdAt : "",
       status,
+      collectionFormat: isCollectionFormat(b.collectionFormat) ? b.collectionFormat : undefined,
       theme: typeof b.theme === "string" ? b.theme : null,
       collections,
       frames,

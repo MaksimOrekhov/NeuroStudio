@@ -1,4 +1,10 @@
 <script setup lang="ts">
+const tasteReason: Record<string, string> = {
+  missing: "Профиль ещё не построен", stale: "Нужна полная пересборка", empty: "Недостаточно данных",
+  partial: "Не осталось подходящих подтверждённых выводов", pending: "Есть новые данные, подходящих выводов пока нет",
+  "no-eligible": "Нет подходящих рекомендаций для этого запуска",
+};
+import { formats } from "../formats";
 import { computed } from "vue";
 import type { RunRecord } from "../api";
 import { describeRunError } from "../errors";
@@ -125,7 +131,12 @@ const modelsLine = (m: RunRecord["imageModels"]) => (m ? (m.mode === "auto" ? "�
               <span v-if="running" class="spinner" />
               {{ title }}
             </h1>
-            <p v-if="r?.evolution?.enabled" class="muted small">Prompt Evolution: {{ r.evolution.applied ? 'оценки учтены' : r.evolution.error ? 'не применён — анализ не удался, генерация идёт без него' : 'не применён — данных пока недостаточно' }}</p>
+            <details v-if="r?.taste && r.taste.enabled !== false" class="muted small">
+              <summary>Профиль вкуса · {{ r.taste.text ? 'добавлен в запрос' : 'пропущен' }}</summary>
+              <p v-if="r.taste.error">{{ r.taste.error }}</p>
+              <p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ r.taste.text || tasteReason[r.taste.reason] || r.taste.reason }}</p>
+            </details>
+            <p v-else-if="r?.evolution?.enabled" class="muted small">Prompt Evolution: {{ r.evolution.applied ? 'сводка добавлена в запрос' : r.evolution.error ? 'не применён — анализ не удался, генерация идёт без него' : 'не применён — данных пока недостаточно' }}</p>
             <p v-if="r && state !== 'idle'" class="muted small">
               <template v-if="r.startedAt">Начата {{ dateRu(r.startedAt) }} · </template>{{ formula(r.collections, r.frames, r.variations) }}
             </p>
@@ -197,7 +208,7 @@ const modelsLine = (m: RunRecord["imageModels"]) => (m ? (m.mode === "auto" ? "�
           <li v-for="h in app.runs" :key="h.id">
             <span class="badge" :class="STATUS[h.status].cls">{{ STATUS[h.status].text }}</span>
             <div class="hi">
-              <b>{{ h.theme ?? "Без темы" }}</b>
+              <b>{{ h.theme ?? "Без темы" }}<template v-if="h.collectionFormat"> · {{ formats[h.collectionFormat].name }}</template></b>
               <p class="muted small">{{ dateRu(h.createdAt) }} · {{ formula(h.collections, h.frames, h.variations) }}<template v-if="modelsLine(h.imageModels)"> · модели: {{ modelsLine(h.imageModels) }}</template></p>
               <ErrorNote v-if="h.error || h.errorCode" :error="describeRunError(h.error, h.errorCode)" />
               <p v-if="h.status === 'interrupted'" class="muted small">Сервер был перезапущен или остановлен во время генерации. Сохранённое осталось в библиотеке.</p>
@@ -229,6 +240,7 @@ const modelsLine = (m: RunRecord["imageModels"]) => (m ? (m.mode === "auto" ? "�
         <h3>Параметры генерации</h3>
         <dl>
           <div><dt>Тема</dt><dd :class="{ muted: !r.theme }">{{ r.theme || "Codex придумал концепцию сам" }}</dd></div>
+          <div v-if="r.collectionFormat"><dt>Формат</dt><dd>{{ formats[r.collectionFormat].name }}</dd></div>
           <div v-if="r.imageModels">
             <dt>Модели изображений</dt>
             <dd>
