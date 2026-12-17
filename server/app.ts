@@ -19,6 +19,7 @@ import { parsePoseMode, type PoseMode } from "../src/poses.ts";
 import { resolveImageModels } from "../src/imageModels.ts";
 import type { ErrorCode } from "../src/errors.ts";
 import { ComparisonError, readComparisons, setComparison } from "./comparisons.ts";
+import { tasteView, updateTaste, type TasteAction } from "./taste.ts";
 import { buildPreferenceContext } from "./promptEvolution.ts";
 import { listRuns } from "./runs.ts";
 import { RunError, type AutopilotRunner } from "./runner.ts";
@@ -114,6 +115,21 @@ export function buildApp(d: AppDeps) {
     } catch (e) {
       if (e instanceof RunError) return fail(reply, e.httpStatus, e.code, e.message);
       throw e;
+    }
+  });
+
+  app.get("/api/taste", async (_req, reply) => {
+    try {
+      return await tasteView(d.collectionsDir);
+    } catch (e) {
+      return fail(reply, 500, "PREFERENCE_MEMORY_FAILED", (e as Error).message);
+    }
+  });
+  app.post("/api/taste", async (req, reply) => {
+    try {
+      return await updateTaste(d.collectionsDir, req.body as TasteAction);
+    } catch (e) {
+      return fail(reply, 400, "PREFERENCE_MEMORY_FAILED", (e as Error).message);
     }
   });
 

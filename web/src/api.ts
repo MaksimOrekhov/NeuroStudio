@@ -124,6 +124,7 @@ export interface RunState {
   runId?: string;
   currentFrame?: number;
   /** NS-020: what Prompt Evolution did for this run. */
+  taste?: { enabled: boolean | null; reason: string; error?: string; text: string };
   evolution?: { enabled: boolean; applied: boolean; reason?: string; error?: string };
   /** NS-026: pose selection mode (absent = free). */
   poseSelection?: "free" | "auto";
@@ -194,6 +195,22 @@ const put = (body: unknown): RequestInit => ({ method: "PUT", headers: { "conten
 export const COLLECTIONS_LIMIT = 50;
 export const RUNS_LIMIT = 50;
 
+export interface Taste {
+  enabled: boolean;
+  status: string;
+  error?: string;
+  hash?: string;
+  mode?: string;
+  createdAt?: string;
+  preview: string;
+  stats: Record<string, number>;
+  unmatched: string[];
+  findings: Array<{ key: string; text: string; kind: string; confidence: string; latest?: string; groups: number;
+    selected: boolean; model: string; support: number[]; counter: number[]; edit?: { excluded: boolean; text: string } }>;
+  sources: Array<{ collection: string; date: string; frame?: number; variant?: number; model?: string;
+    tags: string[]; verdict: string | number | null; note: string }>;
+}
+export const tasteRequest = (action?: object) => json<Taste>("/api/taste", action ? { ...put(action), method: "POST" } : undefined);
 export const getStatus = () => json<ApiStatus>("/api/status");
 export const getCollections = (limit = COLLECTIONS_LIMIT) => json<Collection[]>(`/api/collections?limit=${limit}`);
 export const getCollection = (id: string) => json<Collection>(`/api/collections/${encodeURIComponent(id)}`);

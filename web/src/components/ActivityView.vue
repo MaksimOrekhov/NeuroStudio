@@ -126,7 +126,11 @@ const modelsLine = (m: RunRecord["imageModels"]) => (m ? (m.mode === "auto" ? "�
               <span v-if="running" class="spinner" />
               {{ title }}
             </h1>
-            <p v-if="r?.evolution?.enabled" class="muted small">Prompt Evolution: {{ r.evolution.applied ? 'оценки учтены' : r.evolution.error ? 'не применён — анализ не удался, генерация идёт без него' : 'не применён — данных пока недостаточно' }}</p>
+            <details v-if="r?.taste && r.taste.enabled !== false" class="muted small">
+              <summary>Профиль вкуса · {{ r.taste.text ? 'добавлен в запрос' : 'пропущен' }}</summary>
+              <p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ r.taste.text || r.taste.error || r.taste.reason }}</p>
+            </details>
+            <p v-else-if="r?.evolution?.enabled" class="muted small">Prompt Evolution: {{ r.evolution.applied ? 'сводка добавлена в запрос' : r.evolution.error ? 'не применён — анализ не удался, генерация идёт без него' : 'не применён — данных пока недостаточно' }}</p>
             <p v-if="r && state !== 'idle'" class="muted small">
               <template v-if="r.startedAt">Начата {{ dateRu(r.startedAt) }} · </template>{{ formula(r.collections, r.frames, r.variations) }}
             </p>

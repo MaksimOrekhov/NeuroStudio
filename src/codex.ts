@@ -161,6 +161,7 @@ export interface BatchResult {
 }
 
 export interface CodexOptions {
+  preferences?: string;
   director?: Director;
   collectionFormat?: CollectionFormat;
   theme?: string;
@@ -182,8 +183,6 @@ export interface CodexOptions {
 
 export interface BatchOptions extends CodexOptions {
   count: number;
-  /** NS-020: Preference Memory text appended to the request (lowest priority). Absent/empty = the request is exactly as before. */
-  preferences?: string;
   /** NS-026 auto pose mode: the catalog sample for this request. Absent = free mode: request, schema and validation exactly as before. */
   poses?: { catalogVersion: number; sample: readonly PoseEntry[]; /** Soft view-history hint (server/poseHistory.ts). */ note?: string };
 }
@@ -206,13 +205,16 @@ export function execArgs(schemaFile: string, outFile: string, sel: CodexSelectio
 }
 
 /** Exactly one Codex process. No retries: any failure throws CodexError. Returns the parsed final message. */
-export async function runCodex(prompt: string, schema: object, timeoutMs: number, launcher?: Launcher, sel: CodexSelection = {}) {
+export async function runCodex(prompt: string, schema: object, timeoutMs: number, launcher?: Launcher, sel: CodexSelection = {}, feedbackOnly = false) {
   const { command, args } = launcher ?? await resolveCodex();
   const dir = await mkdtemp(join(tmpdir(), "neurostudio-codex-"));
   const outFile = join(dir, "last-message.json");
   const schemaFile = join(dir, "schema.json");
   await writeFile(schemaFile, JSON.stringify(schema));
   const full = [...args, ...execArgs(schemaFile, outFile, sel)];
+  // Review text is untrusted. Do not expose the workspace, shell or user-configured MCP servers.
+  if (feedbackOnly) full.splice(full.length - 1, 0, "--ignore-user-config", "--disable", "shell_tool",
+    "--disable", "multi_agent", "-c", 'web_search="disabled"', "-C", dir);
   const t0 = Date.now();
   try {
     const stdout = await new Promise<string>((res, rej) => {
@@ -266,7 +268,7 @@ export async function generatePlan(opts: CodexOptions = {}): Promise<CodexResult
   const instructions = await loadInstructions(director === "freedom" ? FREEDOM_PATH : INSTRUCTIONS_PATH);
   const collectionFormat = resolveCollectionFormat(opts.collectionFormat, director);
   const r = await runCodex(
-    planPrompt(instructions, opts.theme, opts.avoid, 1, opts.composition, models, false, "", opts.history, "", director, collectionFormat),
+    planPrompt(instructions, opts.theme, opts.avoid, 1, opts.composition, models, false, opts.preferences, opts.history, "", director, collectionFormat),
     await planSchema(models, SCHEMA, undefined, director),
     timeout(opts, 1), opts.launcher, selection(opts),
   );

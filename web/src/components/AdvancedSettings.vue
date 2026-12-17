@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { AUTO, COMPOSITION_FIELDS, COMPOSITION_OPTIONS, INHERIT, type CompositionField } from "../../../src/composition";
 import { modelById } from "../models";
+import TasteBlock from "./TasteBlock.vue";
 import EvolutionBlock from "./EvolutionBlock.vue";
 import { AUTO_RU, effortRu, FIELD_RU, INHERIT_RU, optionRu } from "../ru";
 import { anyComposition, app, assigned, codexEfforts, codexModels, copySceneToAll, depthActive, depthStatus, depthWarning, form, guided, loadDepthStatus, missingCodexModel, resetComposition, resetScene, resolved, sceneOverrides, ui } from "../store";
 
+const personal = ref(false);
 onMounted(() => {
   if (depthActive.value && !depthStatus.data && !depthStatus.loading) void loadDepthStatus();
 });
@@ -38,7 +40,7 @@ const ownText = (n: number) => (n === 1 ? "1 своя настройка" : `${n
       <span class="chev" :class="{ open: ui.advancedOpen }" aria-hidden="true">›</span>
       <span class="title">
         <b>Дополнительные настройки</b>
-        <small>Генерация промптов · Prompt Evolution · Позы · Композиция</small>
+        <small>Генерация промптов · Профиль вкуса · Позы · Композиция</small>
       </span>
       <span class="sum">
         <span class="chip">Codex: {{ codexSummary }}</span>
@@ -80,7 +82,8 @@ const ownText = (n: number) => (n === 1 ? "1 своя настройка" : `${n
         <p v-else class="muted small">Загрузка списка моделей Codex…</p>
       </section>
 
-      <EvolutionBlock />
+      <TasteBlock @enabled="personal = $event" />
+      <EvolutionBlock v-if="!personal" />
 
       <section class="block">
         <div class="bh">

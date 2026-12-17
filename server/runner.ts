@@ -13,6 +13,7 @@ import type { PromptPlan } from "../src/promptPlan.ts";
 import { MAX_FRAMES, autoMix, type ImageModelAssignment, type ImageModelId } from "../src/imageModels.ts";
 import { runErrorCode, type ErrorCode } from "../src/errors.ts";
 import { listCollections } from "./collections.ts";
+import { tasteContext } from "./taste.ts";
 import { buildPreferenceContext } from "./promptEvolution.ts";
 import { creativeMemory, saveCreativeMemory } from "../src/creativeMemory.ts";
 import { loadVisualHistory } from "../src/visualHistory.ts";
@@ -51,6 +52,7 @@ export interface RunState {
   /** Set only while/after a targeted regeneration (NS-017) of one image: the same lock and state as a normal run. */
   regeneration?: { collectionId: string; frame: number; variant: number; sourceVariant: number; repair?: true };
   /** NS-020: what Prompt Evolution did for this run (set once the memory has been built). */
+  taste?: Awaited<ReturnType<typeof tasteContext>>;
   evolution?: { enabled: boolean; applied: boolean; reason?: string; error?: string };
   /** NS-026: pose selection mode of this run (absent = free, as before). */
   poseSelection?: PoseMode;
@@ -408,9 +410,14 @@ export class AutopilotRunner {
       // NS-020: Preference Memory is built by local code only (no Codex). If that fails the run goes on WITHOUT it and says so
       // (state.evolution + the snapshot); it never pretends to have been applied.
       const evo: { enabled: boolean; applied: boolean; reason?: string; error?: string } = { enabled: promptEvolution, applied: false };
-      let preferences = "";
+      const taste = await tasteContext(collectionsDir);
+      await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: false }, null, 2));
+      let preferences = taste.text;
+      this.state = { ...this.state, taste };
+      // Never reintroduce excluded or stale observations via the legacy path.
+      if (taste.enabled !== false && promptEvolution) evo.reason = "Профиль вкуса заменяет Prompt Evolution";
       let ctx: Awaited<ReturnType<typeof buildPreferenceContext>> | null = null;
-      if (promptEvolution) {
+      if (promptEvolution && taste.enabled === false) {
         try {
           ctx = await (this.deps.preferenceContext ?? buildPreferenceContext)(collectionsDir);
           preferences = ctx.text;
@@ -426,7 +433,7 @@ export class AutopilotRunner {
       // The snapshot of what this run used. Written once, before Codex is called, and never changed afterwards.
       await writeAtomic(
         join(batchDir, "preference-context.json"),
-        JSON.stringify({ version: 1, createdAt: new Date().toISOString(), enabled: evo.enabled, applied: evo.applied, reason: evo.reason, error: evo.error, memory: ctx?.memory ?? null, text: preferences }, null, 2),
+        JSON.stringify({ version: 1, createdAt: new Date().toISOString(), enabled: evo.enabled, applied: evo.applied, reason: evo.reason, error: evo.error, memory: ctx?.memory ?? null, text: ctx?.text ?? "", taste }, null, 2),
       );
       await saveBatch();
 
@@ -477,6 +484,7 @@ export class AutopilotRunner {
       if (depthRun) await saveBatch();
 
       const r = await this.deps.plan({ director, collectionFormat, theme, avoid, count, composition, models: imageModels.models, model: sel.model, reasoningEffort: sel.reasoningEffort, ...(preferences ? { preferences } : {}), ...(history ? { history } : {}), ...(poses ? { poses } : {}) }); // all plans are validated before any GPU work
+      await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: true }, null, 2));
       codexMeta.seconds = r.ms / 1000;
       codexMeta.tokens = r.tokens;
       batch.plans = r.plans;
