@@ -1,4 +1,6 @@
 import { resolveCollectionFormat } from "../src/collectionFormat.ts";
+import { tasteContext, tasteView, updateTaste } from "../server/taste.ts";
+import { writeAtomic } from "../src/persistence.ts";
 import { listCollections } from "../server/collections.ts";
 import { creativeMemory, MEMORY_LIMIT, saveCreativeMemory } from "../src/creativeMemory.ts";
 import { mkdir, mkdtemp, readFile } from "node:fs/promises";
@@ -14,6 +16,7 @@ const USAGE = `Usage: npm run autopilot -- [--execute] [--theme "text"] [--plan 
   (default)   Dry run: validate a saved plan (docs/examples/prompt-plan.sample.json), no Codex, no ComfyUI.
   --execute   Real run: Codex plan (unless --plan is given) -> ComfyUI -> one PNG per frame x variation in output/collections/.
   --format    free | same-heroine | thematic | transformation (new plans only)
+  --taste     show [--format name] | on | off | local | rebuild (standalone, shared with Web UI; rebuild sends reasons to Codex).
   --theme     Optional theme hint for Codex.
   --plan      Use this plan file instead of calling Codex.
   --variations 1|2|4  Seed variants per scene (default 1).
@@ -28,11 +31,20 @@ const execute = argv.includes("--execute");
 const opt = (name: string) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
 const planFile = opt("--plan");
 const theme = opt("--theme")?.trim() || undefined;
-const collectionsDir = join(root, "output/collections");
+const collectionsDir = process.env.COLLECTIONS_DIR ?? join(root, "output/collections");
 const variations = parseVariations(opt("--variations") ? Number(opt("--variations")) : undefined);
 const frames = parseFrames(opt("--frames") ? Number(opt("--frames")) : undefined);
 
 async function main() {
+  if (argv.includes("--taste")) {
+    const action = opt("--taste");
+    const format = resolveCollectionFormat(opt("--format"), directorMode());
+    if ((argv.length !== 2 && !(action === "show" && argv.length === 4 && opt("--format"))) || !action || !["show", "on", "off", "local", "rebuild"].includes(action)) throw new Error(USAGE);
+    const view = action === "show" ? await tasteView(collectionsDir, format)
+      : await updateTaste(collectionsDir, action === "rebuild" || action === "local" ? { action } : { action: "toggle", enabled: action === "on" }, undefined, format);
+    console.log(JSON.stringify(view, null, 2));
+    return;
+  }
   if (argv.includes("--format") && (!opt("--format") || planFile || !execute)) {
     throw new Error("--format needs a value and applies only to --execute without --plan");
   }
@@ -50,19 +62,25 @@ async function main() {
     console.log("Asking Codex for a plan (1 request)...");
     const director = directorMode();
     const collectionFormat = resolveCollectionFormat(opt("--format"), director);
+    const taste = await tasteContext(collectionsDir, collectionFormat);
+    const traces = join(root, "output/cli-planning");
+    await mkdir(traces, { recursive: true });
+    const trace = await mkdtemp(join(traces, Date.now().toString(36) + "-"));
+    planningId = basename(trace);
+    const snapshot = (planningSucceeded: boolean) => writeAtomic(join(trace, "taste-context.json"),
+      JSON.stringify({ ...taste, planningSucceeded }, null, 2));
+    await snapshot(false);
+    console.log("Taste:", taste.reason, trace);
     let history = "";
     if (director === "freedom") {
       const recent = theme ? [] : await listCollections(collectionsDir, MEMORY_LIMIT);
       const memory = await creativeMemory(collectionsDir, recent, theme);
-      const traces = join(root, "output/cli-planning");
-      await mkdir(traces, { recursive: true });
-      const trace = await mkdtemp(join(traces, Date.now().toString(36) + "-"));
-      planningId = basename(trace);
       await saveCreativeMemory(trace, memory);
       console.log("Creative memory:", trace);
       history = memory.text;
     }
-    const r = await generatePlan({ director, collectionFormat, theme, history, models: autoMix(frames) });
+    const r = await generatePlan({ director, collectionFormat, theme, history, preferences: taste.text, models: autoMix(frames) });
+    await snapshot(true);
     plan = r.plan;
     codex = { director, seconds: r.ms / 1000, tokens: r.tokens };
     console.log(`Codex: ${(r.ms / 1000).toFixed(1)}s, tokens: ${r.tokens ? JSON.stringify(r.tokens) : "n/a"}`);

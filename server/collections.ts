@@ -150,7 +150,7 @@ export function exportStatus(c: CollectionView): ExportStatus {
   return { ready: true, resolved };
 }
 
-async function loadSelections(dir: string, id: string): Promise<Record<string, number>> {
+export async function loadSelections(dir: string, id: string): Promise<Record<string, number>> {
   let text: string;
   try {
     text = await readFile(join(dir, id, "selections.json"), "utf8");
