@@ -410,7 +410,7 @@ export class AutopilotRunner {
       // NS-020: Preference Memory is built by local code only (no Codex). If that fails the run goes on WITHOUT it and says so
       // (state.evolution + the snapshot); it never pretends to have been applied.
       const evo: { enabled: boolean; applied: boolean; reason?: string; error?: string } = { enabled: promptEvolution, applied: false };
-      const taste = await tasteContext(collectionsDir);
+      const taste = await tasteContext(collectionsDir, collectionFormat);
       await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: false }, null, 2));
       let preferences = taste.text;
       this.state = { ...this.state, taste };

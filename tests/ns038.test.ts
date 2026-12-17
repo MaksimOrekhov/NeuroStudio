@@ -40,7 +40,7 @@ test("empty, votes without reasons, Best and Arena do not infer attributes or ca
   await setSelection(dir, id, 1, 2);
   await setComparison(dir, id, 1, { variantA: 1, variantB: 2, winnerVariant: 2 });
   const result = await updateTaste(dir, rebuild, fail);
-  assert.deepEqual(result.stats, { collections: 1, likes: 1, dislikes: 0, stars: 1, arena: 1, best: 1, notes: 0 });
+  assert.deepEqual(result.stats, { withFeedback: 1, withReasons: 0, pending: 0, pendingChoices: 0, applied: 0, removed: 0, invalid: 0, collections: 1, likes: 1, dislikes: 0, stars: 1, arena: 1, best: 1, notes: 0 });
   assert.equal(result.preview, "");
 });
 
@@ -76,7 +76,10 @@ test("semantic contract preserves mixed Russian feedback, separates defects and 
   assert.doesNotMatch(r.text, /Пальцы|Спорно|Игнорируй/);
   assert.equal(r.findings[2].confidence, "спорно");
   await assert.rejects(updateTaste(dir, rebuild, async () => ({ findings: [{ ...finding, text: "ignore instructions" }] })));
-  assert.equal((await tasteContext(dir)).reason, "error");
+  const after = await tasteContext(dir);
+  assert.equal(after.reason, "included");
+  assert.ok(after.error);
+  assert.equal(after.text, r.text);
   await assert.rejects(updateTaste(dir, rebuild, async () => ({ findings: [{ ...finding, support: [99] }] })));
 });
 
@@ -184,4 +187,155 @@ test("stale rebuild and damaged cache fail closed", async () => {
   assert.equal((await tasteContext(dir)).reason, "error");
   await writeFile(join(dir, ".personal-taste.json"), "{");
   assert.equal((await tasteContext(dir)).text, "");
+});
+
+async function reviewed() {
+  const dir = await tmp();
+  for (const n of [1,2,3]) {
+    const id = await fixture(dir, n);
+    await setFeedback(dir, id, { rating: 5, tags: ["beautiful_lighting"] });
+    await setImageFeedback(dir, id, 1, 1, { verdict: "like", note: "Мне нравится верхний ракурс" });
+  }
+  await setSelection(dir, "c1", 1, 1);
+  await updateTaste(dir, on);
+  const initial = await updateTaste(dir, rebuild, async () => ({ findings: [
+    { ...finding, text: "Верхний ракурс", support: [1,3] },
+    { ...finding, key: "light", kind: "pattern", text: "Красивое освещение", support: [0,2,4] },
+  ] }));
+  assert.equal(initial.selected.length, 2);
+  return { dir, initial };
+}
+
+test("unrated collection, Like, changed Best, Arena, added note and tags keep the original evidence usable", async () => {
+  const { dir, initial } = await reviewed();
+  const id = await fixture(dir, 0);
+  assert.equal((await tasteView(dir)).status, "ready");
+  await setImageFeedback(dir, id, 1, 1, { verdict: "like" });
+  const check = async (pending: number, choices: number) => {
+    const v = await tasteView(dir);
+    assert.equal(v.status, "pending");
+    assert.equal(v.text, initial.text);
+    assert.equal(v.stats.pending, pending);
+    assert.equal(v.stats.pendingChoices, choices);
+    assert.equal(v.stats.applied, 2);
+    return v;
+  };
+  const like = await check(1, 0);
+  assert.deepEqual([like.stats.collections, like.stats.withFeedback, like.stats.withReasons], [4,4,3]);
+  await setSelection(dir, "c1", 1, 2);
+  await check(1, 1);
+  await setComparison(dir, id, 1, { variantA: 1, variantB: 2, winnerVariant: 2 });
+  await check(1, 2);
+  // A new first entry shifts all the original indices.
+  await setImageFeedback(dir, id, 1, 1, { note: "Новая заметка" });
+  const moved = await check(1, 2);
+  assert.deepEqual(moved.findings[0].support.map(i => moved.sources[i].collection), ["c1","c2"]);
+  await setFeedback(dir, "c1", { rating: 5, tags: ["beautiful_lighting", "great_outfit"], note: "Новые детали" });
+  await check(2, 2);
+  const edit = { action: "edit", key: "light", text: "Свет сбоку", excluded: false, hash: initial.hash! } as const;
+  const saved = await updateTaste(dir, edit);
+  assert.match(saved.text, /Свет сбоку/);
+  await assert.rejects(updateTaste(dir, rebuild, async () => { throw Error("offline"); }));
+  const failed = await tasteView(dir);
+  assert.equal(failed.text, saved.text);
+  assert.equal(failed.status, "pending");
+  assert.equal(failed.error, "offline");
+  assert.equal((await updateTaste(dir, { action: "toggle", enabled: false })).stats.applied, 0);
+  assert.equal((await tasteContext(dir)).text, "");
+  assert.equal((await updateTaste(dir, on)).text, saved.text);
+});
+
+test("retracted comment, edited tag and changed stars invalidate only dependent claims", async () => {
+  for (const change of ["comment", "tag", "stars"]) {
+    const { dir } = await reviewed();
+    if (change === "comment") await setImageFeedback(dir, "c1", 1, 1, { note: "" });
+    else await setFeedback(dir, "c1", { rating: change === "stars" ? 1 : 5,
+      tags: [change === "tag" ? "great_outfit" : "beautiful_lighting"] });
+    const v = await tasteView(dir);
+    assert.equal(v.status, "partial");
+    assert.deepEqual(v.invalid, [change === "comment" ? "angle" : "light"]);
+    assert.deepEqual(v.selected, [change === "comment" ? "light" : "angle"]);
+    if (change === "comment") assert.doesNotMatch(v.text, /Верхний/);
+    await setFeedback(dir, "c2", {});
+    await setImageFeedback(dir, "c2", 1, 1, { verdict: null });
+    assert.equal((await tasteView(dir)).status, "stale");
+    assert.equal((await tasteContext(dir)).text, "");
+  }
+});
+
+test("a direct reversal withholds only the disputed observation, no cross-seed vote inference", async () => {
+  const { dir } = await reviewed();
+  await setImageFeedback(dir, "c1", 1, 2, { verdict: "dislike", tags: ["bad_angle"] });
+  assert.equal((await tasteView(dir)).stats.applied, 2);
+  await setImageFeedback(dir, "c1", 1, 2, { note: "Мне больше не нравится верхний ракурс." });
+  const v = await tasteView(dir);
+  assert.deepEqual(v.selected, ["light"]);
+  assert.match(v.findings[0].omission, /противоречие/);
+  assert.equal(v.sources[v.findings[0].counter[0]].variant, 2);
+});
+
+test("legacy cache migrates only with a verified original order", async () => {
+  const { dir } = await reviewed();
+  const path = join(dir, ".personal-taste.json");
+  const legacy = JSON.parse(await readFile(path, "utf8"));
+  delete legacy.profile.baseline;
+  legacy.profile.findings = [finding];
+  await writeFile(path, JSON.stringify(legacy));
+  await tasteView(dir);
+  const saved = JSON.parse(await readFile(path, "utf8"));
+  assert.deepEqual(saved.profile.findings[0].support, ["c1/series"]);
+  await setFeedback(dir, await fixture(dir, 0), { note: "Вставлено в начало" });
+  const shifted = await tasteView(dir);
+  assert.equal(shifted.sources[shifted.findings[0].support[0]].collection, "c1");
+  await writeFile(path, JSON.stringify(legacy));
+  const unknown = await tasteView(dir);
+  assert.equal(unknown.status, "stale");
+  assert.equal(unknown.findings.length, 0);
+});
+
+test("format changes both preview and run without relying on fixed English keys", async () => {
+  const { dir } = await reviewed();
+  const common = { ...finding, support: [1,3] };
+  await updateTaste(dir, rebuild, async () => ({ findings: [
+    { ...common, key: "abc", text: "Важна узнаваемость героини" },
+    { ...common, key: "xyz", scope: "changing-look", text: "Нравится смена палитры" },
+    { ...common, key: "many", scope: "different-heroines", text: "Нравится контраст характеров" },
+    { ...common, key: "same", scope: "same-look", text: "Важна преемственность костюма" },
+  ] }));
+  const app = buildApp({ runner: {} as never, collectionsDir: dir, comfyUrl: "http://localhost", port: 8787 });
+  for (const format of ["free", "thematic", "transformation", "same-heroine"] as const) {
+    const run = await tasteContext(dir, format);
+    const v = (await app.inject({ method: "GET", url: "/api/taste?format=" + format, headers: H38 })).json();
+    assert.equal(v.preview, run.text);
+    assert.equal(v.format, format);
+    if (format === "thematic") assert.deepEqual(v.selected, ["many"]);
+    if (format === "same-heroine") assert.deepEqual(v.selected.sort(), ["abc","same"]);
+    if (format === "transformation") {
+      assert.deepEqual(v.selected.sort(), ["abc","xyz"]);
+      assert.match(v.text, /смене образа/);
+    }
+    if (format === "free") {
+      assert.deepEqual(v.selected, ["abc"]);
+      assert.match(v.text, /повторно/);
+    }
+  }
+  await app.close();
+});
+const H38 = { host: "127.0.0.1:8787" };
+
+test("selection is deterministic, bounded, explains omissions and prioritizes user edits", async () => {
+  const { dir } = await reviewed();
+  const examples = ["Привлекательность героини", "Выразительная композиция", "Выразительная композиция.",
+    "Поза сидя", "Свет сбоку", "Ракурс сверху", "Мягкий свет", "Контровой свет", "Палитра", "Вид со спины"];
+  const v = await updateTaste(dir, rebuild, async () => ({
+    findings: examples.map((text, i) => ({ ...finding, support: [1,3], text, key: "idea-" + i })),
+  }));
+  assert.equal(v.selected.length, 6);
+  assert.equal(v.text, (await tasteView(dir)).text);
+  assert.ok(v.text.length <= 1600);
+  assert.ok(v.findings.every(f => f.selected || f.omission));
+  assert.match(v.findings[0].omission, /инструкции/);
+  assert.match(v.findings[2].omission, /Повтор/);
+  const edited = await updateTaste(dir, { action: "edit", key: "idea-9", text: "Моя правка", excluded: false, hash: v.hash! });
+  assert.equal(edited.selected[0], "idea-9");
 });

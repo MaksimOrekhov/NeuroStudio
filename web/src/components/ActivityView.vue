@@ -1,4 +1,9 @@
 <script setup lang="ts">
+const tasteReason: Record<string, string> = {
+  missing: "Профиль ещё не построен", stale: "Нужна полная пересборка", empty: "Недостаточно данных",
+  partial: "Не осталось подходящих подтверждённых выводов", pending: "Есть новые данные, подходящих выводов пока нет",
+  "no-eligible": "Нет подходящих рекомендаций для этого запуска",
+};
 import { formats } from "../formats";
 import { computed } from "vue";
 import type { RunRecord } from "../api";
@@ -128,7 +133,8 @@ const modelsLine = (m: RunRecord["imageModels"]) => (m ? (m.mode === "auto" ? "�
             </h1>
             <details v-if="r?.taste && r.taste.enabled !== false" class="muted small">
               <summary>Профиль вкуса · {{ r.taste.text ? 'добавлен в запрос' : 'пропущен' }}</summary>
-              <p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ r.taste.text || r.taste.error || r.taste.reason }}</p>
+              <p v-if="r.taste.error">{{ r.taste.error }}</p>
+              <p style="white-space:pre-wrap;overflow-wrap:anywhere">{{ r.taste.text || tasteReason[r.taste.reason] || r.taste.reason }}</p>
             </details>
             <p v-else-if="r?.evolution?.enabled" class="muted small">Prompt Evolution: {{ r.evolution.applied ? 'сводка добавлена в запрос' : r.evolution.error ? 'не применён — анализ не удался, генерация идёт без него' : 'не применён — данных пока недостаточно' }}</p>
             <p v-if="r && state !== 'idle'" class="muted small">

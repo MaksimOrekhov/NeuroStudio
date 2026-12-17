@@ -204,13 +204,14 @@ export interface Taste {
   createdAt?: string;
   preview: string;
   stats: Record<string, number>;
+  invalid: string[];
   unmatched: string[];
   findings: Array<{ key: string; text: string; kind: string; confidence: string; latest?: string; groups: number;
-    selected: boolean; model: string; support: number[]; counter: number[]; edit?: { excluded: boolean; text: string } }>;
+    omission: string; selected: boolean; model: string; support: number[]; counter: number[]; edit?: { excluded: boolean; text: string } }>;
   sources: Array<{ collection: string; date: string; frame?: number; variant?: number; model?: string;
     tags: string[]; verdict: string | number | null; note: string }>;
 }
-export const tasteRequest = (action?: object) => json<Taste>("/api/taste", action ? { ...put(action), method: "POST" } : undefined);
+export const tasteRequest = (format: CollectionFormat, action?: object) => json<Taste>(`/api/taste?format=${encodeURIComponent(format)}`, action ? { ...put(action), method: "POST" } : undefined);
 export const getStatus = () => json<ApiStatus>("/api/status");
 export const getCollections = (limit = COLLECTIONS_LIMIT) => json<Collection[]>(`/api/collections?limit=${limit}`);
 export const getCollection = (id: string) => json<Collection>(`/api/collections/${encodeURIComponent(id)}`);

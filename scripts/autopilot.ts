@@ -16,7 +16,7 @@ const USAGE = `Usage: npm run autopilot -- [--execute] [--theme "text"] [--plan 
   (default)   Dry run: validate a saved plan (docs/examples/prompt-plan.sample.json), no Codex, no ComfyUI.
   --execute   Real run: Codex plan (unless --plan is given) -> ComfyUI -> one PNG per frame x variation in output/collections/.
   --format    free | same-heroine | thematic | transformation (new plans only)
-  --taste     show | on | off | local | rebuild (standalone, shared with Web UI; rebuild sends reasons to Codex).
+  --taste     show [--format name] | on | off | local | rebuild (standalone, shared with Web UI; rebuild sends reasons to Codex).
   --theme     Optional theme hint for Codex.
   --plan      Use this plan file instead of calling Codex.
   --variations 1|2|4  Seed variants per scene (default 1).
@@ -38,9 +38,10 @@ const frames = parseFrames(opt("--frames") ? Number(opt("--frames")) : undefined
 async function main() {
   if (argv.includes("--taste")) {
     const action = opt("--taste");
-    if (argv.length !== 2 || !action || !["show", "on", "off", "local", "rebuild"].includes(action)) throw new Error(USAGE);
-    const view = action === "show" ? await tasteView(collectionsDir)
-      : await updateTaste(collectionsDir, action === "rebuild" || action === "local" ? { action } : { action: "toggle", enabled: action === "on" });
+    const format = resolveCollectionFormat(opt("--format"), directorMode());
+    if ((argv.length !== 2 && !(action === "show" && argv.length === 4 && opt("--format"))) || !action || !["show", "on", "off", "local", "rebuild"].includes(action)) throw new Error(USAGE);
+    const view = action === "show" ? await tasteView(collectionsDir, format)
+      : await updateTaste(collectionsDir, action === "rebuild" || action === "local" ? { action } : { action: "toggle", enabled: action === "on" }, undefined, format);
     console.log(JSON.stringify(view, null, 2));
     return;
   }
@@ -61,7 +62,7 @@ async function main() {
     console.log("Asking Codex for a plan (1 request)...");
     const director = directorMode();
     const collectionFormat = resolveCollectionFormat(opt("--format"), director);
-    const taste = await tasteContext(collectionsDir);
+    const taste = await tasteContext(collectionsDir, collectionFormat);
     const traces = join(root, "output/cli-planning");
     await mkdir(traces, { recursive: true });
     const trace = await mkdtemp(join(traces, Date.now().toString(36) + "-"));

@@ -118,16 +118,17 @@ export function buildApp(d: AppDeps) {
     }
   });
 
-  app.get("/api/taste", async (_req, reply) => {
+  type TasteQuery = { Querystring: { format?: string } };
+  app.get<TasteQuery>("/api/taste", async (req, reply) => {
     try {
-      return await tasteView(d.collectionsDir);
+      return await tasteView(d.collectionsDir, resolveCollectionFormat(req.query.format, directorMode()));
     } catch (e) {
       return fail(reply, 500, "PREFERENCE_MEMORY_FAILED", (e as Error).message);
     }
   });
-  app.post("/api/taste", async (req, reply) => {
+  app.post<TasteQuery>("/api/taste", async (req, reply) => {
     try {
-      return await updateTaste(d.collectionsDir, req.body as TasteAction);
+      return await updateTaste(d.collectionsDir, req.body as TasteAction, undefined, resolveCollectionFormat(req.query.format, directorMode()));
     } catch (e) {
       return fail(reply, 400, "PREFERENCE_MEMORY_FAILED", (e as Error).message);
     }
