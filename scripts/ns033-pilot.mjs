@@ -1,6 +1,6 @@
 // NS-033 offline experiment planner. No GPU, network, or production workflow changes.
 // Run from repository root with node scripts/ns033-pilot.mjs. Keep key.json private
-// until review.csv is complete. Use the same positive and negative within a group.
+// until review.csv is complete. Use the same positive and negative on both seeds per pose.
 import { randomInt } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -18,7 +18,7 @@ const methods = [
   ['anima_3dpose_outline_7000', 'outline.png']
 ]
 const groups = []
-const review = ['group,image,focus,pose,anatomy,naturalness,style,publish,notes']
+const review = ['group,image,focus,pose,torso,head,arms,hands,legs,joints,balance,no_extra_limbs,proportions,style,face_clothing,publish,notes']
 for (const [pose, first, second, focus] of cases) {
   for (const seed of [first, second]) {
     const id = pose + '-' + seed
@@ -31,17 +31,17 @@ for (const [pose, first, second, focus] of cases) {
     }
     const jobs = order.map(([method, map], i) => {
       const image = id + '-' + 'ABCD'[i] + '.png'
-      review.push([id, image, focus, '', '', '', '', '', ''].join(','))
+      review.push([id, image, focus, ...Array(14).fill('')].join(','))
       return { image, method, control: map && pose + '/' + map }
     })
-    groups.push({ id, pose, seed, positive: id + '/positive.txt', negative: id + '/negative.txt', jobs })
+    groups.push({ id, pose, seed, positive: pose + '/positive.txt', negative: pose + '/negative.txt', jobs })
   }
 }
 
 // Reserve a new directory exclusively so a rerun never replaces the review key.
 await mkdir('output', { recursive: true })
 await mkdir(out)
-const plan = { version: 1, model: 'crimson-oath-v03', groups }
+const plan = { version: 2, model: 'crimson-oath-v03', groups }
 await writeFile(join(out, 'key.json'), JSON.stringify(plan, null, 2) + '\n', { flag: 'wx' })
 await writeFile(join(out, 'review.csv'), '\uFEFF' + review.join('\r\n') + '\r\n', { flag: 'wx' })
 console.log('NS-033: 6 groups, 24 planned images. No jobs submitted. See ' + out)
