@@ -2,15 +2,17 @@
 import { ref, watch } from "vue";
 import { thumbUrl } from "../api";
 
-const props = defineProps<{ id: string; file: string; alt?: string; eager?: boolean }>();
+const props = defineProps<{ id: string; file: string; alt?: string; eager?: boolean; preview?: boolean; online?: boolean }>();
+const emit = defineEmits<{ ready: [] }>();
 /** A file that cannot be loaded (deleted from disk) shows a placeholder instead of a broken image. */
 const broken = ref(false);
+watch(() => props.online, online => { if (online) broken.value = false; });
 watch(() => [props.id, props.file], () => (broken.value = false));
 </script>
 
 <template>
-  <img v-if="!broken" :src="thumbUrl(id, file)" :alt="alt ?? ''" :loading="eager ? 'eager' : 'lazy'" decoding="async" @error="broken = true" />
-  <span v-else class="missing">Файл отсутствует</span>
+  <img v-if="!broken" :src="thumbUrl(id, file) + (preview ? '?preview=1' : '')" @load="emit('ready')" :alt="alt ?? ''" :loading="eager ? 'eager' : 'lazy'" decoding="async" @error="broken = true" />
+  <span v-else class="missing">{{ preview ? "Превью недоступно" : "Файл отсутствует" }}</span>
 </template>
 
 <style scoped>

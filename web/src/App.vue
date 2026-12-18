@@ -21,6 +21,7 @@ const runLabel = computed(() => {
   if (rg) return { generating: `Перегенерация кадра ${String(rg.frame).padStart(2, "0")}…`, completed: "Перегенерация завершена", failed: "Перегенерация остановлена" }[state.value as string] ?? "";
   if (state.value === "generating") return `Генерация ${run.value?.done}/${run.value?.total}`;
   if (state.value === "completed") return "Генерация завершена";
+  if (run.value?.errorCode === "RUN_CANCELLED") return "Генерация отменена";
   if (state.value === "failed") return "Генерация остановлена";
   return "";
 });
@@ -38,12 +39,12 @@ onBeforeUnmount(stopPolling);
           {{ t.label }}
           <span v-if="t.id === 'library' && pendingSelection" class="count" :title="`Требуется выбор лучших: ${nPlural(pendingSelection, W.collection)}`">{{ pendingSelection }}</span>
           <span v-if="t.id === 'activity' && running" class="live" aria-label="идёт генерация" />
-          <span v-if="t.id === 'activity' && state === 'failed'" class="live bad" aria-label="последняя генерация остановлена" />
+          <span v-if="t.id === 'activity' && state === 'failed' && run?.errorCode !== 'RUN_CANCELLED'" class="live bad" aria-label="последняя генерация остановлена" />
         </button>
       </nav>
 
       <div class="right">
-        <button v-if="state !== 'idle'" class="runpill" :class="state" title="Открыть «Запуски»" @click="go('activity')">
+        <button v-if="state !== 'idle'" class="runpill" :class="run?.errorCode === 'RUN_CANCELLED' ? 'cancelled' : state" title="Открыть «Запуски»" @click="go('activity')">
           <span v-if="running" class="spinner" />
           <span v-else class="dot" />
           <span class="rl">{{ runLabel }}</span>
@@ -59,10 +60,10 @@ onBeforeUnmount(stopPolling);
     </header>
 
     <p v-if="app.connection === 'lost'" class="lost" role="alert">
-      Нет связи с сервером NeuroStudio. Показано последнее известное состояние<template v-if="running"> — генерация на сервере при этом продолжается</template>. Связь проверяется автоматически.
+      Нет связи с сервером NeuroStudio. Показано последнее известное состояние. Связь проверяется автоматически.
     </p>
 
-    <main :class="{ gallery: ui.view === 'library' }">
+    <main :class="{ gallery: ui.view === 'library' || ui.view === 'activity' }">
       <CreateView v-if="ui.view === 'create'" />
       <SettingsView v-else-if="ui.view === 'settings'" />
       <LibraryView v-else-if="ui.view === 'library'" />
@@ -91,6 +92,7 @@ onBeforeUnmount(stopPolling);
 .runpill { display: flex; align-items: center; gap: 8px; padding: 5px 14px; border-radius: 99px; border: 1px solid var(--line-2); background: var(--panel); color: var(--text); font-size: 13px; min-width: 0; }
 .runpill:hover { border-color: var(--accent); }
 .runpill .dot { background: var(--ok); }
+.runpill.cancelled .dot { background: var(--muted); }
 .runpill.failed .dot { background: var(--bad); }
 .runpill .rl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mini { width: 64px; height: 4px; border-radius: 99px; background: var(--panel-3); overflow: hidden; flex: none; }

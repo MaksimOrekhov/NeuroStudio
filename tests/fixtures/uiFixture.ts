@@ -212,6 +212,9 @@ export async function createFixture(base?: string) {
 export interface FakeBehaviour {
   /** Milliseconds a fake image takes. */
   imageMs?: number;
+  /** Gates for deterministic live progress tests, without a real GPU or LLM. */
+  beforePlan?: () => Promise<void>;
+  beforeImage?: (index: number) => Promise<void>;
   /** Makes the fake Codex fail with this message. */
   planError?: Error;
   comfyDown?: boolean;
@@ -238,6 +241,7 @@ export async function createFakeApp(opts: { fx: Awaited<ReturnType<typeof create
     waitForImages: async (pid: string) => {
       await new Promise((r) => setTimeout(r, b.imageMs ?? 0));
       if (pid.startsWith("pid-")) return rf.client.waitForImages(pid);
+      await b.beforeImage?.(seen.submit);
       return { images: [{ filename: "a.png", subfolder: "", type: "output" }], history: {} };
     },
     download: async (ref: { filename: string }) => (ref.filename === "final.png" || ref.filename === "raw.png" ? rf.client.download(ref) : png),
@@ -247,6 +251,7 @@ export async function createFakeApp(opts: { fx: Awaited<ReturnType<typeof create
     plan: async (o) => {
       seen.plan.push(o);
       await new Promise((r) => setTimeout(r, b.imageMs ? 600 : 0));
+      await b.beforePlan?.();
       if (b.planError) throw b.planError;
       const titles = ["Сад после дождя", "Вечер на пристани", "Комната с окнами"];
       return {

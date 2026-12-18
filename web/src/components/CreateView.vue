@@ -70,9 +70,9 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
 
       <div v-if="running && run" class="row progress" role="status">
         <button class="link" type="button" @click="go('activity')">{{ run.status === 'planning' ? 'Составление плана' : 'Готово ' + run.done + ' из ' + run.total }} · К запуску →</button>
-        <span v-if="run.cancelRequested">Завершаем текущую операцию…</span>
+        <span v-if="run.cancelRequested">Останавливаем генерацию после текущего задания…</span>
         <span v-else-if="run.currentFrame && run.done + 1 === run.total && !run.regeneration">Последний кадр уже отправлен</span>
-        <button v-else-if="run.runId && !run.regeneration" class="btn sm" type="button" @click="cancelGeneration">Отменить запуск</button>
+        <button v-else-if="run.runId && !run.regeneration" class="btn sm" type="button" :disabled="app.cancelling" @click="cancelGeneration">Отменить запуск</button>
       </div>
       <template v-else-if="app.connection !== 'lost'">
         <p v-if="app.connection === 'connecting' || !app.codex" class="small muted" role="status">Проверяем подключение…</p>
