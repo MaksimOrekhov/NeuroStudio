@@ -34,6 +34,19 @@ const POSE_ID_TEXT = /\bND-P\d{2}\b/i;
 
 export class PlanError extends Error {}
 
+export class DuplicateFramePrompts extends PlanError {}
+
+/** Final scene texts after source insertion/replacement. Seed jobs are not scenes. */
+export function validateDistinctFramePrompts(frames: readonly Frame[]) {
+  const seen = new Map<string, number>();
+  for (const { frame, positive } of frames) {
+    const key = positive.replace(/\r\n?/g, "\n").trim();
+    const previous = seen.get(key);
+    if (previous !== undefined) throw new DuplicateFramePrompts(`Совпали промпты кадров ${previous} и ${frame}.`);
+    seen.set(key, frame);
+  }
+}
+
 export interface ValidateOptions {
   /**
    * Accept plans saved before Creative Director v2 (any 2+2 model order, no "huge breast" / adult-age wording rules).

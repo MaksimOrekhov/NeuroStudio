@@ -50,7 +50,7 @@ watch(regenImage, (now, was) => {
 });
 const busyRegen = computed(() => running.value || regen.submitting || repair.submitting);
 /** NS-031: local repair is verified only for these models; the server enforces the same list. */
-const repairable = (f: Frame) => (REPAIR_MODELS as readonly string[]).includes(f.model);
+const repairable = (f: Frame) => f.copiedRepair !== "unavailable" && (REPAIR_MODELS as readonly string[]).includes(f.model);
 
 // ---- Оценка (NS-010: same tag ids, same API, saved at once; requests are serialised per collection) ----
 const hover = ref(0);
@@ -88,7 +88,10 @@ async function expand(f: Frame) {
       openExpansion(source);
     }
   } catch (e) {
-    if (stillOpen()) expansionError.value = describeError(e).message;
+    if (stillOpen()) {
+      const error = describeError(e);
+      expansionError.value = error.code === "EXPANSION_SOURCE_UNAVAILABLE" ? error.details || error.message : error.message;
+    }
   } finally {
     if (request === expansionRequest) expansionLoading.value = false;
   }
@@ -205,7 +208,8 @@ onBeforeUnmount(() => {
         </button>
         <small v-if="expansionError" class="note warn" role="alert">{{ expansionError }}</small>
         <button :disabled="busyRegen || !repairable(item)" @click="startRepair(item)"><ReviewIcon name="repair" /> Исправить область</button>
-        <small v-if="!repairable(item)" class="muted">Ремонт доступен только для Crimson Oath v0.3.</small>
+        <small v-if="item.copiedRepair === 'unavailable'" class="muted">У копии нет сохранённых настроек для повторного ремонта.</small>
+        <small v-else-if="!repairable(item)" class="muted">Ремонт доступен только для Crimson Oath v0.3.</small>
       </div>
       <PromptPanel v-else-if="panel === 'prompt'" :id="c.id" :f="item" />
       <GenerationInfo v-else-if="panel === 'info'" :c="c" :f="item" />

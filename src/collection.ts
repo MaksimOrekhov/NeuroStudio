@@ -7,7 +7,8 @@ import { ComfyUnavailableError, MODELS, applyDepth, applyParams, type ComfyClien
 import type { Conditioning } from "./depth.ts";
 import type { PromptPlan } from "./promptPlan.ts";
 import { writeAtomic } from "./persistence.ts";
-import type { ExpansionRecord } from "./promptExpansion.ts";
+import type { ExpansionRecord, RetainedGalleryPrompt } from "./promptExpansion.ts";
+import type { RepairBase } from "./repair.ts";
 import { framePose, type FramePose } from "./poses.ts";
 
 const SEED_MAX = 2 ** 48 - 1;
@@ -153,7 +154,7 @@ export async function runCollection(opts: {
   client: Client;
   codex?: Manifest["codex"];
   generation?: Generation;
-  original?: { png: Uint8Array; graph: Graph; repair: boolean; seed: number };
+  original?: { png: Uint8Array; graph: Graph; repair?: true | { base: RepairBase }; seed: number; retainedPrompt: RetainedGalleryPrompt };
   frameTimeoutMs?: number;
   log?: (s: string) => void;
   /** Cancellation boundary before changing a pending frame or submitting its graph. */
@@ -189,11 +190,11 @@ export async function runCollection(opts: {
 
   try {
     if (opts.original) {
-      const { png, graph, repair, seed } = opts.original;
+      const { png, graph, repair, seed, retainedPrompt } = opts.original;
       const model = plan.frames[0].model;
       await writeAtomic(join(dir, "scene-01.png"), png);
       await writeAtomic(join(dir, "scene-01.json"), JSON.stringify({
-        frame: 1, variant: 1, model, seed, graph, includedOriginal: true, ...(repair ? { repair: true } : {}),
+        frame: 1, variant: 1, model, seed, graph, includedOriginal: true, retainedPrompt, ...(repair ? { repair } : {}),
       }, null, 2));
       m.frames.unshift({ frame: 1, variant: 1, model, seed, status: "done", png: "scene-01.png", includedOriginal: true });
       await save();

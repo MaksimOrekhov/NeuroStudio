@@ -7,9 +7,11 @@ import { io, writeAtomic } from "../src/persistence.ts";
 import { IMAGE_NOTE_MAX, IMAGE_TAGS } from "../src/imageFeedback.ts";
 import { FREE_POSE, poseById, readFramePose, loadPoseCatalog } from "../src/poses.ts";
 import { readConditioning, type Conditioning } from "../src/depth.ts";
+import { readRepairBase, repairModelSupported } from "../src/repair.ts";
 
 export interface FrameView {
   includedOriginal?: true;
+  copiedRepair?: "repeatable" | "unavailable";
   heroine?: string;
   frame: number;
   /** 1 for collections created before seed variations existed. */
@@ -282,6 +284,15 @@ export async function readCollection(dir: string, id: string, activeId?: string)
         ...(f.repair && typeof f.repair === "object" ? { repair: f.repair } : {}),
       }))
       .sort((a, b) => a.frame - b.frame || a.variant - b.variant);
+    for (const f of frames) {
+      if (!f.includedOriginal) continue;
+      // Old copies may have only a repair marker. New copies carry the independent base settings.
+      const side = await readFile(join(dir, id, "scene-01.json"), "utf8").then(text => JSON.parse(text)).catch(() => null);
+      if (side?.repair) {
+        const base = readRepairBase(side.repair.base);
+        f.copiedRepair = base && repairModelSupported(f.model, base.unet) ? "repeatable" : "unavailable";
+      }
+    }
     const status = m.status === "running" && id !== activeId ? "interrupted" : m.status;
     // A regeneration slot of a finished collection that is still pending/submitted while nothing is running for it: the server
     // stopped before the result was saved. It is shown as failed (prompt_id kept) and is never resubmitted.

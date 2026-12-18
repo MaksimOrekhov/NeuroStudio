@@ -134,7 +134,7 @@ export function baseFromGraph(graph: Graph): RepairBase {
   };
 }
 
-function readBase(raw: unknown): RepairBase | null {
+export function readRepairBase(raw: unknown): RepairBase | null {
   const b = raw as Partial<RepairBase> | null;
   if (!b || typeof b !== "object") return null;
   const ok = typeof b.unet === "string" && !!b.clip && typeof b.clip === "object" && typeof b.vae === "string" && typeof b.negative === "string"
@@ -193,7 +193,7 @@ export async function loadRepairSource(dir: string, id: string, frame: number, v
   let base: RepairBase | null;
   const repaired = !!(rec.repair || side.repair);
   if (repaired) {
-    base = readBase(side.repair?.base);
+    base = readRepairBase(side.repair?.base);
     if (!base) throw unavailable(`frame ${frame} variant ${variant}: the repair record has no usable base settings`);
   } else {
     const g = side.graph as Graph | undefined;

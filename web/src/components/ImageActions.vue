@@ -18,8 +18,8 @@ const bestLabel = computed(() => props.multiple ? best.value ? "Снять от�
     <button class="best" :disabled="bestBusy[c.id]" :aria-pressed="best" :title="bestLabel + ' (B)'" :aria-label="bestLabel" @click="chooseBest(c, f.frame, f.variant)"><ReviewIcon :name="multiple ? 'star' : 'check'" /></button>
     <button v-if="viewer" title="Промпт" aria-label="Промпт" @click="$emit('panel', 'prompt', f)"><ReviewIcon name="text" /></button>
     <a v-if="viewer && f.image" :href="imageUrl(c.id, f.image, true)" download title="Скачать оригинал" aria-label="Скачать оригинал"><ReviewIcon name="download" /></a>
-    <button :disabled="running || regen.submitting || repair.submitting || !!f.repair"
-      :title="f.repair ? 'Перегенерируйте исходный вариант ' + f.sourceVariant : running ? 'Идёт генерация' : 'Перегенерировать кадр'"
+    <button :disabled="running || regen.submitting || repair.submitting || !!f.repair || !!f.copiedRepair"
+      :title="f.copiedRepair ? 'Скопированный результат ремонта нельзя перегенерировать' : f.repair ? 'Перегенерируйте исходный вариант ' + f.sourceVariant : running ? 'Идёт генерация' : 'Перегенерировать кадр'"
       aria-label="Перегенерировать" @click="openRegen(c, f.frame, f.variant)"><ReviewIcon name="refresh" /></button>
     <button title="Дополнительные действия" aria-label="Дополнительные действия" @click="$emit('panel', 'more', f)"><ReviewIcon name="more" /></button>
   </div>

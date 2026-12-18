@@ -12,7 +12,7 @@ import { resolveComposition, type Composition } from "../src/composition.ts";
 import { buildJobs, runCollection, slugify, type FrameDepth, type Generation, type Manifest } from "../src/collection.ts";
 import { parseDepthChoice, type DepthChoice, type DepthMode } from "../src/depth.ts";
 import { DEPTH_DIR, MapIdentityError, adapterInstructions, appliedRecord, decideFrame, depthEnvironment, loadDepthLibrary, textRecord, uploadMap, type DepthEnvironment, type LibraryResult } from "../src/depthLibrary.ts";
-import type { PromptPlan } from "../src/promptPlan.ts";
+import { validateDistinctFramePrompts, type PromptPlan } from "../src/promptPlan.ts";
 import { MAX_FRAMES, autoMix, type ImageModelAssignment, type ImageModelId } from "../src/imageModels.ts";
 import { RunCancelled, runErrorCode, type ErrorCode } from "../src/errors.ts";
 import { listCollections } from "./collections.ts";
@@ -518,7 +518,6 @@ export class AutopilotRunner {
 
       this.checkCancellation();
       const r = await this.deps.plan({ director, collectionFormat, theme, avoid, count, composition, models: imageModels.models, model: sel.model, reasoningEffort: sel.reasoningEffort, ...(preferences ? { preferences } : {}), ...(history ? { history } : {}), ...(poses ? { poses } : {}), ...(expansion ? { expansion } : {}) }); // all plans are validated before any GPU work
-      await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: true }, null, 2));
       codexMeta.seconds = r.ms / 1000;
       codexMeta.tokens = r.tokens;
       const plans = r.plans.map((plan): PromptPlan => {
@@ -533,6 +532,8 @@ export class AutopilotRunner {
         }
         return plan;
       });
+      if (expansion) for (const plan of plans) validateDistinctFramePrompts(plan.frames);
+      await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: true }, null, 2));
       batch.plans = plans;
       this.state = { ...this.state, titles: plans.map(p => titleOf(p.concept)) };
       await saveBatch();

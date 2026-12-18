@@ -11,6 +11,7 @@ import type { ExpansionRecord, ExpansionRequest } from "../../src/promptExpansio
 
 export interface Frame {
   includedOriginal?: true;
+  copiedRepair?: "repeatable" | "unavailable";
   heroine?: string;
   frame: number;
   variant: number;

@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { crc32 } from "node:zlib";
+import sharp from "sharp";
 import { CodexError, generateBatch, type BatchOptions } from "../src/codex.ts";
 import { FIELDS } from "../src/comfy.ts";
 import { parseExpansion, sourceModelAvailable } from "../server/promptExpansion.ts";
@@ -12,6 +14,8 @@ import { buildExpansionRequest, defaultForm, newExpansion } from "../web/src/req
 import { createFakeApp, createFixture, type FakeBehaviour } from "./fixtures/uiFixture.ts";
 import { H, until } from "./fixtures/reliability.ts";
 import { planV3 } from "./fixtures/strictPlan.ts";
+import { maskPng } from "./fixtures/repair.ts";
+import { RN } from "../src/repair.ts";
 
 const ID = "2026-11-10-ferry";
 const gallery = { kind: "gallery", collectionId: ID, frame: 3, variant: 2 } as const;
@@ -122,6 +126,8 @@ test("gallery expansion renders only the three new frames, retains exact PNG, re
 
 test("gallery expansion can omit the PNG and choose an explicit model", async t => {
   const e = await setup(t);
+  const src = (await e.get(`/api/collections/${ID}/frames/3/variants/2/expansion-source`)).json();
+  e.behaviour.planPositive = (frame, text) => frame === 1 ? src.positive : text;
   assert.equal(await sourceModelAvailable({
     objectInfo: async () => ({ UNETLoader: { input: { required: { unet_name: [["another checkpoint"]] } } } }),
   }, "duskrose"), false);
@@ -142,7 +148,7 @@ test("gallery expansion can omit the PNG and choose an explicit model", async t 
 });
 
 test("pasted first frame is verbatim in every seed variant; normal generation still uses its own settings", async t => {
-  const e = await setup(t);
+  const e = await setup(t, { planPositive: (frame, text) => frame === 2 ? edited.replace("copper brocade", "copper  brocade") : text });
   const draft = newExpansion();
   Object.assign(draft, { positive: edited, exactFirst: true, variations: 2 });
   const form = defaultForm();
@@ -197,4 +203,184 @@ test("planning error submits nothing; execution error preserves the original and
   assert.equal(missing.json().code, "EXPANSION_SOURCE_UNAVAILABLE");
   assert.equal(e.seen.submit, 2);
   assert.equal(e.seen.plan.length, 2);
+});
+
+test("expansion follows the edited generation through a chain of repairs and keeps the selected PNG", async t => {
+  const e = await setup(t, { imageSize: [640, 960] });
+  const sourceId = "2026-11-12-repair";
+  const sourceDir = join(e.collectionsDir, sourceId);
+  const url = `/api/collections/${sourceId}/frames/1`;
+  const post = (url: string, payload: object) => e.app.inject({ method: "POST", url, headers: H, payload });
+  const variant = (variant: number) => ({ kind: "gallery", collectionId: sourceId, frame: 1, variant });
+  const preview = async (n: number) => {
+    const r = await e.get(`${url}/variants/${n}/expansion-source`);
+    assert.equal(r.statusCode, 200, r.body);
+    return r.json();
+  };
+  assert.equal((await preview(1)).source.promptSource.variant, 1);
+  // An actual regeneration on the fake provider, using the original fixture's edited positive.
+  const regeneration = await post(url + "/regenerate", { sourceVariant: 1, positive: edited.trim() });
+  assert.equal(regeneration.statusCode, 202, regeneration.body);
+  await e.finish();
+  assert.equal(e.runner.state.status, "completed", e.runner.state.error);
+  assert.equal((await preview(2)).positive, edited.trim());
+  const repair = async (target: string, n: number, x: number, text: string) => {
+    const r = await post(target + "/repair", { sourceVariant: n, text, denoise: 0.65, region: 512, preset: "fix",
+      mask: await maskPng([[x, 330, 28]], 640, 960) });
+    assert.equal(r.statusCode, 202, r.body);
+    await e.finish();
+    assert.equal(e.runner.state.status, "completed", e.runner.state.error);
+  };
+  await repair(url, 2, 200, "a relaxed left hand");
+  assert.equal((await preview(3)).positive, edited.trim());
+  assert.equal((await preview(3)).source.promptSource.variant, 2);
+  await repair(url, 3, 310, "five fingertips on the right hand");
+  const selected = await preview(4);
+  const sidecar = JSON.parse(await readFile(join(sourceDir, "scene-01-v04.json"), "utf8"));
+  assert.match(sidecar.graph[RN.pos].inputs.text, /five fingertips/);
+  assert.notEqual(selected.positive, sidecar.graph[RN.pos].inputs.text);
+  assert.equal(selected.positive, edited.trim());
+  assert.deepEqual(selected.source.imageOrigin, variant(4));
+  assert.deepEqual(selected.source.promptSource, variant(2));
+  const bytes = await readFile(join(sourceDir, "scene-01-v04.png"));
+  assert.notDeepEqual(bytes, await readFile(join(sourceDir, "scene-01-v03.png")));
+  const snap = () => Promise.all(["collection.json", "scene-01-v02.json", "scene-01-v03.png", "scene-01-v04.json", "scene-01-v04.png"]
+    .map(name => readFile(join(sourceDir, name))));
+  const before = await snap();
+  const beforeSubmit = e.seen.submit;
+  const restored = await e.start({ frames: 3, variations: 2, expansion: { source: variant(4) } });
+  assert.equal(restored.statusCode, 202, restored.body);
+  assert.equal(restored.json().total, 7);
+  await e.finish();
+  assert.equal(e.runner.state.status, "completed", e.runner.state.error);
+  assert.equal(e.seen.submit - beforeSubmit, 6);
+  assert.deepEqual(await snap(), before);
+  assert.equal((e.seen.plan[0] as BatchOptions).expansion?.positive, edited.trim());
+  const id = e.runner.state.finished[0];
+  const copy = `/api/collections/${id}`;
+  const copyFrame = copy + "/frames/1";
+  const copyVariant = copyFrame + "/variants/1";
+  await rename(sourceDir, join(e.dir, "removed-original"));
+  const reopened = (await e.get(copy)).json();
+  assert.equal(reopened.frames[0].copiedRepair, "repeatable");
+  assert.equal(reopened.frames.length, 7);
+  assert.equal(reopened.frames.filter((f: { frame: number }) => f.frame === 1).length, 1);
+  assert.deepEqual(reopened.generation.expansion.source.promptSource, variant(2));
+  assert.deepEqual((await e.get(copy + "/images/scene-01.png")).rawPayload, bytes);
+  assert.equal((await e.get(copyVariant + "/repair")).json().available, true);
+  assert.equal((await e.get(copyVariant + "/prompt")).json().code, "REPAIR_NOT_REGENERABLE");
+  assert.equal((await post(copyFrame + "/regenerate", { sourceVariant: 1 })).statusCode, 409);
+
+  const retained = (await e.get(copyVariant + "/expansion-source")).json();
+  assert.equal(retained.positive, edited.trim());
+  assert.equal(retained.source.collectionId, id);
+  assert.deepEqual(retained.source.imageOrigin, variant(4));
+  assert.deepEqual(retained.source.promptSource, variant(2));
+  await repair(copyFrame, 1, 410, "relaxed wrist");
+  const repairedCopy = (await e.get(copyFrame + "/variants/2/expansion-source")).json();
+  assert.equal(repairedCopy.positive, edited.trim());
+  assert.deepEqual(repairedCopy.source.promptSource, variant(2));
+  const repeatSource = { kind: "gallery", collectionId: id, frame: 1, variant: 1 };
+  const repeat = await e.start({ frames: 1, expansion: { source: repeatSource } });
+  assert.equal(repeat.statusCode, 202, repeat.body);
+  await e.finish();
+  const repeated = e.runner.state.finished[0];
+  assert.equal(e.runner.state.status, "completed", e.runner.state.error);
+  assert.equal((e.seen.plan[1] as BatchOptions).expansion?.positive, edited.trim());
+  assert.deepEqual((await e.get(`/api/collections/${repeated}/images/scene-01.png`)).rawPayload, bytes);
+
+  // Pre-fix repaired copies only saved a boolean repair marker and the technical graph.
+  const oldSide = join(e.collectionsDir, id, "scene-01.json");
+  await writeFile(oldSide, JSON.stringify({ ...JSON.parse(await readFile(oldSide, "utf8")), repair: true, retainedPrompt: undefined }));
+  assert.equal((await e.get(copy)).json().frames[0].copiedRepair, "unavailable");
+  assert.equal((await e.get(copyVariant + "/repair")).json().available, false);
+  assert.equal((await e.get(copyVariant + "/expansion-source")).statusCode, 409);
+});
+
+test("missing, mismatched and cyclic repair ancestry fail before planning", async t => {
+  const e = await setup(t);
+  const dir = join(e.collectionsDir, ID);
+  const manifestPath = join(dir, "collection.json");
+  const shotPath = join(dir, "scene-03-v02.json");
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  const shot = JSON.parse(await readFile(shotPath, "utf8"));
+  shot.graph = { [RN.unet]: shot.graph[FIELDS.unet.node], [RN.pos]: { class_type: "CLIPTextEncode", inputs: { text: "fingers" } } };
+  const rec = manifest.frames.find((f: { frame: number; variant: number }) => f.frame === 3 && f.variant === 2);
+  const parent = manifest.frames.find((f: { frame: number; variant: number }) => f.frame === 3 && f.variant === 1);
+  const base = manifest.frames;
+  for (const defect of ["missing parent", "mismatched parent", "other frame", "cycle", "self reference"]) {
+    rec.sourceVariant = defect === "self reference" ? 2 : 1;
+    shot.sourceVariant = defect === "mismatched parent" ? 2 : rec.sourceVariant;
+    manifest.frames = base.filter((f: { frame: number; variant: number }) =>
+      defect !== "missing parent" || f.frame !== 3 || f.variant !== 1);
+    const parentPath = join(dir, "scene-03-v01.json");
+    const parentText = await readFile(parentPath, "utf8");
+    if (defect === "other frame") await writeFile(parentPath, JSON.stringify({ ...JSON.parse(parentText), frame: 2 }));
+    if (defect === "cycle") {
+      parent.sourceVariant = 2;
+      await writeFile(parentPath, JSON.stringify({ ...JSON.parse(parentText), graph: shot.graph, sourceVariant: 2 }));
+    } else delete parent.sourceVariant;
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    await writeFile(shotPath, JSON.stringify(shot));
+    const r = await e.start({ frames: 1, expansion: { source: gallery } });
+    assert.equal(r.statusCode, 409, defect + ": " + r.body);
+    assert.equal(r.json().code, "EXPANSION_SOURCE_UNAVAILABLE");
+    await writeFile(parentPath, parentText);
+  }
+  assert.equal(e.seen.plan.length, 0);
+  assert.equal(e.seen.submit, 0);
+});
+
+for (const kind of ["included PNG", "exact first text"]) {
+  test(`duplicate final prompt against ${kind} fails before any submission`, async t => {
+    const positive = "  copper folds\r\n\r\nsilver hair  ";
+    const e = await setup(t, { planPositive: (frame, text) => frame === (kind === "included PNG" ? 1 : 2) ? "copper folds\n\nsilver hair" : text });
+    let source: object = { kind: "text", positive };
+    if (kind === "included PNG") {
+      const path = join(e.collectionsDir, ID, "scene-03-v02.json");
+      const side = JSON.parse(await readFile(path, "utf8"));
+      side.graph[FIELDS.positive.node].inputs.text = positive;
+      await writeFile(path, JSON.stringify(side));
+      source = gallery;
+    }
+    const started = await e.start({ frames: 2, variations: 2, expansion: { source, exactFirst: kind === "exact first text" } });
+    assert.equal(started.statusCode, 202, started.body);
+    await e.finish();
+    assert.equal(e.runner.state.errorCode, "PLAN_DUPLICATE_PROMPTS");
+    assert.match(e.runner.state.error!, /кадров 1 и 2/);
+    assert.equal(e.runner.state.collectionId, undefined);
+    assert.equal(e.seen.submit, 0);
+    assert.equal(e.seen.plan.length, 1);
+    assert.equal(JSON.parse(await readFile(join(e.batchesDir, e.runner.state.runId!, "taste-context.json"), "utf8")).planningSucceeded, false);
+  });
+}
+
+test("every damaged PNG is refused before Codex, with the original library left byte-identical", async t => {
+  const e = await setup(t);
+  const dir = join(e.collectionsDir, ID);
+  const path = join(dir, "scene-03-v02.png");
+  const valid = await readFile(path);
+  const badSignature = Buffer.from(valid);
+  badSignature[0] = 0;
+  const badDimensions = Buffer.from(valid);
+  badDimensions.writeUInt32BE(0, 16);
+  badDimensions.writeUInt32BE(crc32(badDimensions.subarray(12, 29)), 29);
+  const badPixels = Buffer.from(valid);
+  badPixels[valid.indexOf("IDAT") + 10] ^= 0xff;
+  const jpeg = await sharp(valid).jpeg().toBuffer();
+  const snapshot = async () => Promise.all((await readdir(dir)).sort().map(async f => [f, await readFile(join(dir, f))]));
+  for (const [label, invalid] of [
+    ["empty", Buffer.alloc(0)], ["JPEG", jpeg], ["bad signature", badSignature],
+    ["signature only", valid.subarray(0, 8)], ["truncated data", valid.subarray(0, Math.floor(valid.length / 2))],
+    ["missing IEND", valid.subarray(0, -12)], ["damaged pixel data", badPixels], ["zero width", badDimensions],
+  ] as const) {
+    await writeFile(path, invalid);
+    const before = await snapshot();
+    const r = await e.start({ frames: 1, expansion: { source: gallery } });
+    assert.equal(r.statusCode, 409, label + ": " + r.body);
+    assert.match(r.json().error, /PNG.*повреждён/);
+    assert.deepEqual(await snapshot(), before);
+  }
+  assert.equal(e.seen.plan.length, 0);
+  assert.equal(e.seen.submit, 0);
 });

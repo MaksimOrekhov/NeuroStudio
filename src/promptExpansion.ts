@@ -13,6 +13,13 @@ export interface GalleryPromptSource {
   variant: number;
 }
 
+/** A copied PNG keeps the prompt and both variant identities even after the source collection is removed. */
+export interface RetainedGalleryPrompt {
+  imageOrigin: GalleryPromptSource;
+  promptSource: GalleryPromptSource;
+  positive: string;
+}
+
 export type ExpansionSource = { kind: "text"; positive: string } | GalleryPromptSource;
 
 export interface ExpansionRequest {
@@ -24,7 +31,13 @@ export interface ExpansionRequest {
 }
 
 export interface ExpansionRecord extends Omit<ExpansionRequest, "source"> {
-  source: { kind: "text" } | (GalleryPromptSource & { title: string; model: ImageModelId; seed: number });
+  source: { kind: "text" } | (GalleryPromptSource & {
+    title: string;
+    model: ImageModelId;
+    seed: number;
+    imageOrigin?: GalleryPromptSource;
+    promptSource?: GalleryPromptSource;
+  });
   positive: string;
 }
 

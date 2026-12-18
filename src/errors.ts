@@ -2,13 +2,14 @@
 // the technical message (including ComfyUI's own wording) always travels separately and unchanged.
 import { CodexError } from "./codex.ts";
 import { ComfyUnavailableError } from "./comfy.ts";
-import { PlanError } from "./promptPlan.ts";
+import { DuplicateFramePrompts, PlanError } from "./promptPlan.ts";
 
 export const ERROR_CODES = [
   "INVALID_GENERATION_SETTINGS", // 400: bad frames / models / composition / codex settings (nothing was started)
   "ALREADY_RUNNING", // 409
   "COMFY_UNREACHABLE", // 503 on start; also the run error when ComfyUI disappears
   "PLAN_INVALID", // run failed: Codex output did not pass validation
+  "PLAN_DUPLICATE_PROMPTS", // expansion's final plan has identical texts in different frames
   "CODEX_FAILED", // fallback, including older batch records
   "CODEX_LAUNCH_FAILED",
   "CODEX_MODEL_UNAVAILABLE",
@@ -41,6 +42,7 @@ export class RunCancelled extends Error {}
 /** Code of a failed run. Anything that is not Codex, plan validation or ComfyUI-unreachable is a generation failure. */
 export function runErrorCode(e: unknown): ErrorCode {
   if (e instanceof RunCancelled) return "RUN_CANCELLED";
+  if (e instanceof DuplicateFramePrompts) return "PLAN_DUPLICATE_PROMPTS";
   if (e instanceof PlanError) return "PLAN_INVALID";
   if (e instanceof CodexError) return e.code;
   if (e instanceof ComfyUnavailableError) return "COMFY_UNREACHABLE";
