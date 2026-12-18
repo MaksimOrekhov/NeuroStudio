@@ -1,165 +1,122 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { COMPOSITION_FIELDS } from "../../../src/composition";
-import { COLLECTION_CHOICES, FRAME_CHOICES, IMAGE_MODELS, VARIATION_CHOICES, modelById, modelUsage, sceneList, type ModelMode } from "../models";
-import { AUTO_RU, nPlural, optionRu, W } from "../ru";
-import { app, assigned, form, openSceneComposition, resolved, setModelMode } from "../store";
+import { compositionGuided } from "../request";
+import { describeRunError } from "../errors";
 import { formats } from "../formats";
-import AdvancedSettings from "./AdvancedSettings.vue";
-import SummaryCard from "./SummaryCard.vue";
+import { COLLECTION_CHOICES } from "../models";
+import { nPlural, W } from "../ru";
+import {
+  app, cancelGeneration, canStart, comfyOk, form, go, loadCodex, missingCodexModel,
+  resetConstraints, run, running, startGeneration, total, unverifiedEffort,
+} from "../store";
+import ErrorNote from "./ErrorNote.vue";
 
-const modes = computed<{ id: ModelMode; label: string }[]>(() => [
-  { id: "auto", label: "Автоподбор" },
-  ...IMAGE_MODELS.map((m) => ({ id: `only:${m.id}` as ModelMode, label: `Только ${m.name}` })),
-  { id: "custom", label: "Для каждого кадра" },
-]);
-
-const modeHint = computed(() => {
-  const usage = modelUsage(assigned.value);
-  if (form.modelMode === "custom") return "Выберите модель изображений для каждого кадра ниже.";
-  if (form.modelMode.startsWith("only:")) return `Все кадры создаются моделью ${usage[0]?.model.name}.`;
-  const parts = usage.map((u) => `${u.model.name}: ${sceneList(u.scenes).toLowerCase()}`).join(" · ");
-  const unused = IMAGE_MODELS.filter((m) => !usage.some((u) => u.model.id === m.id)).map((m) => m.name);
-  return `Распределение по порядку кадров — ${parts}.${unused.length ? ` ${unused.join(", ")} не используется при ${form.frames === 1 ? "одном кадре" : nPlural(form.frames, W.frame)}.` : ""}`;
+const constraints = computed(() => [
+  form.poseMode === "auto" && "Позы из библиотеки",
+  form.poseMode === "auto" && form.depthMode === "auto" && "Depth",
+  compositionGuided(form) && "Задана композиция",
+].filter(Boolean).join(" · "));
+const codexWarning = computed(() => {
+  if (app.codex?.available === false) return "Не удалось проверить Codex CLI. Проверьте установку и путь к программе.";
+  if (missingCodexModel.value) return `Модель ${form.codexModel} недоступна. Проверьте выбор в настройках Codex.`;
+  if (unverifiedEffort.value) return "Каталог Codex недоступен. Не удалось проверить глубину рассуждений.";
+  return "";
 });
-
-const compSummary = (i: number) => {
-  const s = resolved.value[i] ?? {};
-  const parts = COMPOSITION_FIELDS.filter((f) => s[f]).map((f) => optionRu(f, s[f]!));
-  return parts.length ? parts.join(" · ") : AUTO_RU;
-};
-
-const variationHint = computed(() => (form.variations === 1 ? "Одно изображение на кадр" : `Лучший из ${form.variations} для каждого кадра`));
+const classic = computed(() => app.status?.director === "classic");
+const runError = computed(() => run.value?.status === "failed" && !run.value.regeneration
+  ? describeRunError(run.value.error, run.value.errorCode) : null);
 </script>
 
 <template>
   <div class="create">
-    <div class="main">
-      <section class="card idea">
-        <label class="eyebrow" for="theme">Тема / Идея</label>
-        <textarea id="theme" v-model="form.theme" rows="2" maxlength="200" placeholder="Оставьте пустым — Codex сам придумает концепцию. Или опишите настроение, место, историю…" />
-        <div class="meta"><span>Необязательно</span><span>{{ form.theme.length }}/200</span></div>
-        <label v-if="app.status?.director !== 'classic'" class="field">
-          <span>Формат коллекции</span>
-          <select v-model="form.collectionFormat" aria-describedby="format-hint">
+    <h1>Создание</h1>
+    <form @submit.prevent="canStart && startGeneration()">
+      <div class="row">
+        <label for="theme">Тема коллекции</label>
+        <small id="optional">Необязательно</small>
+      </div>
+      <textarea id="theme" v-model="form.theme" rows="2" maxlength="200" aria-describedby="optional"
+        placeholder="Например, древние богини. Оставьте пустым, и Codex предложит идею." />
+
+      <div class="grid">
+        <label>Формат
+          <select id="format" v-model="form.collectionFormat" :disabled="classic">
             <option v-for="(format, id) in formats" :key="id" :value="id">{{ format.name }}</option>
           </select>
-          <small id="format-hint" class="muted">{{ formats[form.collectionFormat].hint }}</small>
         </label>
-        <small v-else class="muted">Classic · Одна героиня</small>
-      </section>
-
-      <section class="card shape" aria-label="Размер генерации">
-        <div class="ctl">
-          <span id="l-col" class="eyebrow">Коллекции</span>
-          <div class="seg" role="radiogroup" aria-labelledby="l-col">
-            <button v-for="n in COLLECTION_CHOICES" :key="n" role="radio" :aria-checked="form.collections === n" :class="{ on: form.collections === n }" @click="form.collections = n">{{ n }}</button>
-          </div>
-          <small>Разные концепции, один запрос к Codex</small>
-        </div>
-        <div class="ctl">
-          <span id="l-fr" class="eyebrow">Кадров в коллекции</span>
-          <div class="seg" role="radiogroup" aria-labelledby="l-fr">
-            <button v-for="n in FRAME_CHOICES" :key="n" role="radio" :aria-checked="form.frames === n" :class="{ on: form.frames === n }" @click="form.frames = n">{{ n }}</button>
-          </div>
-          <small>В каждой коллекции</small>
-        </div>
-        <div class="ctl">
-          <span id="l-var" class="eyebrow">Вариантов на кадр</span>
-          <div class="seg" role="radiogroup" aria-labelledby="l-var">
-            <button v-for="n in VARIATION_CHOICES" :key="n" role="radio" :aria-checked="form.variations === n" :class="{ on: form.variations === n }" @click="form.variations = n">{{ n }}</button>
-          </div>
-          <small>{{ variationHint }}</small>
-        </div>
-      </section>
-
-      <section class="card scenes">
-        <div class="shead">
-          <div>
-            <h2>Кадры <span class="muted">· {{ form.frames }} в коллекции</span></h2>
-            <p class="muted small">Модель изображений и композиция каждого кадра. Раскладка кадров одинакова во всех коллекциях.</p>
-          </div>
-          <div class="models">
-            <span id="l-mm" class="eyebrow">Модели изображений</span>
-            <div class="seg" role="radiogroup" aria-labelledby="l-mm">
-              <button v-for="m in modes" :key="m.id" role="radio" :aria-checked="form.modelMode === m.id" :class="{ on: form.modelMode === m.id }" @click="setModelMode(m.id)">{{ m.label }}</button>
-            </div>
-          </div>
-        </div>
-        <p class="mhint">{{ modeHint }}</p>
-
-        <div class="grid">
-          <article v-for="i in form.frames" :key="i" class="scene" :style="{ '--mc': modelById(assigned[i - 1])?.color }">
-            <header>
-              <span class="num">{{ String(i).padStart(2, "0") }}</span>
-              <span class="lbl">Кадр</span>
-            </header>
-            <label v-if="form.modelMode === 'custom'" class="field">
-              <span>Модель изображений</span>
-              <select v-model="form.custom[i - 1]" :aria-label="`Модель изображений для кадра ${i}`">
-                <option v-for="m in IMAGE_MODELS" :key="m.id" :value="m.id">{{ m.name }}</option>
-              </select>
+        <fieldset>
+          <legend>Коллекции</legend>
+          <div class="numbers">
+            <label v-for="n in COLLECTION_CHOICES" :key="n">
+              <input v-model="form.collections" type="radio" name="collections" :value="n" />
+              <span>{{ n }}</span>
             </label>
-            <div v-else class="mfix">
-              <span class="dot" :style="{ background: modelById(assigned[i - 1])?.color }" />
-              {{ modelById(assigned[i - 1])?.name }}
-              <span class="muted small">{{ form.modelMode === "auto" ? "· автоподбор" : "" }}</span>
-            </div>
-            <button class="comp" :title="`Изменить композицию кадра ${i}`" @click="openSceneComposition(i - 1)">
-              <span class="k">Композиция</span>
-              <span class="e">Изменить</span>
-              <span class="v" :class="{ auto: compSummary(i - 1) === AUTO_RU }">{{ compSummary(i - 1) }}</span>
-            </button>
-          </article>
-        </div>
-      </section>
+          </div>
+        </fieldset>
+      </div>
 
-      <AdvancedSettings />
-    </div>
+      <div v-if="constraints" class="row restriction">
+        <span>{{ constraints }}</span>
+        <button type="button" class="link" @click="resetConstraints">Сбросить ограничения</button>
+      </div>
+      <hr />
+      <button class="create-button" type="submit" :disabled="!canStart">
+        <span v-if="app.starting || running" class="spinner" />
+        <svg v-else width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+          <path d="M10 4c1.2 6.2 2.8 7.8 9 9-6.2 1.2-7.8 2.8-9 9-1.2-6.2-2.8-7.8-9-9 6.2-1.2 7.8-2.8 9-9Z M19 2v6m-3-3h6"/>
+        </svg>
+        <span aria-live="polite">{{ app.starting ? "Запуск…" : running ? "Идёт генерация" : "Создать " + nPlural(total, W.image) }}</span>
+      </button>
 
-    <aside class="side">
-      <SummaryCard />
-    </aside>
+      <div v-if="running && run" class="row progress" role="status">
+        <button class="link" type="button" @click="go('activity')">{{ run.status === 'planning' ? 'Составление плана' : 'Готово ' + run.done + ' из ' + run.total }} · К запуску →</button>
+        <span v-if="run.cancelRequested">Завершаем текущую операцию…</span>
+        <span v-else-if="run.currentFrame && run.done + 1 === run.total && !run.regeneration">Последний кадр уже отправлен</span>
+        <button v-else-if="run.runId && !run.regeneration" class="btn sm" type="button" @click="cancelGeneration">Отменить запуск</button>
+      </div>
+      <template v-else-if="app.connection !== 'lost'">
+        <p v-if="app.connection === 'connecting' || !app.codex" class="small muted" role="status">Проверяем подключение…</p>
+        <p v-else-if="!comfyOk" class="note bad" role="alert">ComfyUI недоступен. Запустите ComfyUI, подключение проверится автоматически.</p>
+        <p v-else-if="codexWarning" class="note warn" role="alert">
+          {{ codexWarning }}
+          <button type="button" class="link" @click="loadCodex">Проверить снова</button>
+        </p>
+        <p v-else-if="runError?.code === 'RUN_CANCELLED' && !app.startError" class="muted small" role="status">{{ runError.message }}</p>
+        <ErrorNote v-else-if="!app.startError" :error="runError" />
+      </template>
+      <ErrorNote :error="app.startError" />
+    </form>
   </div>
 </template>
 
 <style scoped>
-/* Wide-screen form: bounded so selects and lines do not stretch across a 2560 px monitor. */
-.create { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 24px; align-items: start; max-width: 1880px; margin: 0 auto; }
-.main { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-.side { position: sticky; top: 88px; }
-
-.idea { padding: 18px 22px; display: flex; flex-direction: column; gap: 8px; }
-.idea textarea { font-size: 16px; padding: 12px 14px; min-height: 72px; background: var(--panel-2); }
-.meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
-
-.shape { padding: 18px 22px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
-.ctl { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; min-width: 0; }
-.ctl .seg button { min-width: 52px; }
-.ctl small { color: var(--muted); font-size: 13px; }
-
-.scenes { padding: 18px 22px 22px; display: flex; flex-direction: column; gap: 14px; }
-.shead { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; }
-.shead h2 { font-size: 17px; }
-.shead h2 .muted { font-weight: 400; }
-.models { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
-.mhint { font-size: 14px; color: var(--text-2); margin-top: -2px; }
-
-.grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.scene { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); overflow: hidden; min-width: 0; }
-.scene::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--mc, var(--line)); }
-.scene header { display: flex; align-items: baseline; gap: 8px; }
-.num { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.lbl { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.6px; }
-.mfix { display: flex; align-items: center; gap: 8px; font-weight: 500; min-height: 36px; padding: 0 2px; flex-wrap: wrap; }
-.comp { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "k e" "v v"; gap: 3px 8px; text-align: left; padding: 9px 11px; border-radius: 9px; border: 1px dashed var(--line-2); background: transparent; min-height: 64px; align-content: start; }
-.comp:hover { border-color: var(--accent); border-style: solid; background: var(--panel-3); }
-.comp .k { grid-area: k; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
-.comp .e { grid-area: e; font-size: 12px; color: var(--accent-2); }
-.comp .v { grid-area: v; font-size: 14px; color: var(--text); }
-.comp .v.auto { color: var(--muted); }
-
-@media (max-width: 1500px) {
-  .create { grid-template-columns: minmax(0, 1fr) 340px; }
+.create { max-width: 720px; margin: auto; color: #f4f3fc; }
+form { background: #161720; border: 1px solid #323440; border-radius: 20px; padding: clamp(16px, 4vw, 30px); box-shadow: 0 20px 70px #0003; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+small { color: #acaec1; font-size: 13px; }
+label, legend { font-weight: 550; }
+textarea, select, .numbers span { font-weight: 400; border: 1px solid #393a49; background: #21222e; border-radius: 10px; padding: 10px 14px; cursor: pointer; }
+textarea { display: block; background: #101117; margin: 9px 0 22px; min-height: 88px; cursor: text; }
+textarea::placeholder { color: #999bae; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; }
+select, .numbers { display: flex; height: 45px; gap: 6px; margin-top: 8px; }
+fieldset, legend { border: 0; margin: 0; padding: 0; }
+.numbers label { position: relative; }
+.numbers input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.numbers span { display: grid; place-items: center; width: 46px; height: 100%; }
+.numbers input:checked + span { color: #e2d9ff; border-color: #9780f6; background: #393052; }
+.numbers input:focus-visible + span { box-shadow: var(--focus); }
+.numbers label:hover span, select:hover:not(:disabled), textarea:hover { border-color: #a998ff; }
+hr { border: 0; border-top: 1px solid #31323e; margin: 24px 0; }
+.create-button { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; background: #b4a2ff; color: #181229; border: 0; font-size: 16px; font-weight: 650; padding: 14px; border-radius: 11px; }
+.create-button:hover:not(:disabled) { background: #cbbfff; }
+.create-button:disabled { opacity: .6; }
+.restriction, .progress, .create-button ~ * { margin-top: 16px; font-size: 14px; }
+.restriction { color: #ffcd95; }
+@media (max-width: 550px) {
+  .grid { grid-template-columns: 1fr; gap: 16px; }
+  .numbers label { flex: 1; }
+  .numbers span { width: 100%; }
+  .create-button { padding-inline: 5px; font-size: 15px; }
 }
 </style>

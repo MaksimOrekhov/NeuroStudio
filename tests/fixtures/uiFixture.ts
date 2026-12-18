@@ -215,6 +215,7 @@ export interface FakeBehaviour {
   /** Makes the fake Codex fail with this message. */
   planError?: Error;
   comfyDown?: boolean;
+  codexDown?: boolean;
 }
 
 /** The real runner and API over a fake ComfyUI and a fake Codex. No GPU, no Codex process, no network. */
@@ -285,6 +286,7 @@ export async function createFakeApp(opts: { fx: Awaited<ReturnType<typeof create
     depthClient,
     repairClient: rf.client,
     webDist: opts.webDist,
+    codexAvailable: async () => !b.codexDown,
     loadCatalog: async () => ({
       source: "cache" as const,
       models: [

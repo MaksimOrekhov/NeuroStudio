@@ -657,7 +657,7 @@ test("pose statistics stay apart per model and per conditioning (text-only vs de
 
 // ---------- Crimson Oath v0.3 ----------
 
-test("models: v0.3 has its own id; crimson-oath stays v0.2; Auto Mix uses v0.3 with the old split; v0.2 stays selectable", async () => {
+test("models: v0.3 has its own id; crimson-oath stays v0.2; Auto Mix uses v0.3 and Duskrose; explicit v0.2 still works", async () => {
   assert.deepEqual(IMAGE_MODELS.map((m) => [m.id, m.name, m.checkpoint]), [
     [V02, "Crimson Oath v0.2", "vetehineCrimsonOathILL_v02ANM.safetensors"],
     [V03, "Crimson Oath v0.3", "v.0.3 ANM Vetehine Crimson Oath.safetensors"],
@@ -665,9 +665,9 @@ test("models: v0.3 has its own id; crimson-oath stays v0.2; Auto Mix uses v0.3 w
     ["illustrijn", "IllustrijN", "IllustrijN.safetensors"],
   ]);
   assert.equal(MODELS[V02], "vetehineCrimsonOathILL_v02ANM.safetensors", "the old id is never re-pointed");
-  assert.deepEqual([...AUTO_MIX_MODELS], [V03, "duskrose", "illustrijn"]);
+  assert.deepEqual([...AUTO_MIX_MODELS], [V03, "duskrose"]);
   assert.ok(AUTO_MIX_MODELS.every((m) => MODEL_IDS.includes(m)));
-  assert.deepEqual([1, 2, 3, 4].map((n) => autoMix(n)), [[V03], [V03, "duskrose"], [V03, "duskrose", "illustrijn"], [V03, V03, "duskrose", "illustrijn"]]);
+  assert.deepEqual([1, 2, 3, 4].map((n) => autoMix(n)), [[V03], [V03, "duskrose"], [V03, V03, "duskrose"], [V03, V03, "duskrose", "duskrose"]]);
   assert.deepEqual(resolveImageModels(undefined, 4).models, autoMix(4));
   // the UI uses the same rules
   assert.deepEqual(assignModels("auto", 4), autoMix(4));

@@ -41,9 +41,9 @@ test("catalog: supported models have id, name, checkpoint and colour; MODELS is 
 });
 
 test("Auto Mix for 1-4 frames; Only; Custom incl. four frames of one model", () => {
-  assert.deepEqual([1, 2, 3, 4].map((n) => autoMix(n)), [[C3], [C3, D], [C3, D, I], [C3, C3, D, I]]);
-  assert.deepEqual(resolveImageModels(undefined, 4), { mode: "auto", models: [C3, C3, D, I] });
-  assert.deepEqual(resolveImageModels({ mode: "auto" }, 3).models, [C3, D, I]);
+  assert.deepEqual([1, 2, 3, 4].map((n) => autoMix(n)), [[C3], [C3, D], [C3, C3, D], [C3, C3, D, D]]);
+  assert.deepEqual(resolveImageModels(undefined, 4), { mode: "auto", models: [C3, C3, D, D] });
+  assert.deepEqual(resolveImageModels({ mode: "auto" }, 3).models, [C3, C3, D]);
   assert.deepEqual(resolveImageModels({ mode: "only", model: D }, 3), { mode: "only", models: [D, D, D] });
   assert.deepEqual(resolveImageModels({ mode: "custom", perScene: [D, C, D] }, 3).models, [D, C, D]);
   assert.deepEqual(resolveImageModels({ mode: "custom", perScene: [C, C, C, C] }, 4).models, [C, C, C, C]);
@@ -298,13 +298,13 @@ test("old request without new fields: 4 frames with current Auto Mix, Plan v3 re
   const { start, runner, seen, get, dir, batchesDir } = await setup();
   assert.equal((await start({ theme: "old", collections: 1, variations: 1 })).statusCode, 202);
   await wait(runner);
-  assert.deepEqual(seen.plan[0].models, [C3, C3, D, I]);
+  assert.deepEqual(seen.plan[0].models, [C3, C3, D, D]);
   assert.equal(seen.submit.length, 4);
-  assert.deepEqual(seen.submit.map((s) => s.unet), [MODELS[C3], MODELS[C3], MODELS[D], MODELS[I]]);
+  assert.deepEqual(seen.submit.map((s) => s.unet), [MODELS[C3], MODELS[C3], MODELS[D], MODELS[D]]);
   assert.equal(runner.state.total, 4);
   const [c] = await get("/api/collections");
   assert.equal(c.frameCount, 4);
-  assert.deepEqual(c.generation.imageModels, { mode: "auto", models: [C3, C3, D, I] });
+  assert.deepEqual(c.generation.imageModels, { mode: "auto", models: [C3, C3, D, D] });
   const run = (await get("/api/runs"))[0];
   assert.equal(run.frames, 4);
   assert.equal(run.status, "completed");

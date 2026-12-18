@@ -11,7 +11,7 @@ import { parseDepthChoice, type DepthChoice, type DepthMode } from "../src/depth
 import { DEPTH_DIR, MapIdentityError, adapterInstructions, appliedRecord, decideFrame, depthEnvironment, loadDepthLibrary, textRecord, uploadMap, type DepthEnvironment, type LibraryResult } from "../src/depthLibrary.ts";
 import type { PromptPlan } from "../src/promptPlan.ts";
 import { MAX_FRAMES, autoMix, type ImageModelAssignment, type ImageModelId } from "../src/imageModels.ts";
-import { runErrorCode, type ErrorCode } from "../src/errors.ts";
+import { RunCancelled, runErrorCode, type ErrorCode } from "../src/errors.ts";
 import { listCollections } from "./collections.ts";
 import { tasteContext } from "./taste.ts";
 import { buildPreferenceContext } from "./promptEvolution.ts";
@@ -46,8 +46,9 @@ export interface RunState {
   variations: number;
   /** Image model per frame for this run (set at start, never changes). */
   imageModels?: ImageModelAssignment;
-  /** Id of the batch folder in output/batches (= run id in GET /api/runs); set once the plan is saved. */
+  /** Id of the batch folder in output/batches (= run id in GET /api/runs), returned on start. */
   runId?: string;
+  cancelRequested?: boolean;
   currentFrame?: number;
   /** Set only while/after a targeted regeneration (NS-017) of one image: the same lock and state as a normal run. */
   regeneration?: { collectionId: string; frame: number; variant: number; sourceVariant: number; repair?: true };
@@ -138,6 +139,18 @@ export class AutopilotRunner {
 
   get active(): boolean {
     return this.busy;
+  }
+
+  /** Stop only our batch at a submission boundary. Never interrupt the shared ComfyUI queue. */
+  cancel(id: string): boolean {
+    const s = this.state;
+    if (!this.busy || !id || s.runId !== id || s.regeneration || (s.status !== "planning" && s.status !== "generating")) return false;
+    this.state = { ...s, cancelRequested: true };
+    return true;
+  }
+
+  private checkCancellation() {
+    if (this.state.cancelRequested) throw new RunCancelled("Batch cancelled by user");
   }
 
   /** `images` defaults to 4 frames, assigned by the shared Auto Mix catalog. */
@@ -376,6 +389,8 @@ export class AutopilotRunner {
     const generation: Generation = { theme: theme ?? null, imageModels, composition: resolved };
     // The run record exists BEFORE Codex is called, so a failed planning step is still in the history.
     const batchDir = join(batchesDir, `${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`);
+    // Expose the ID synchronously in the 202 response, before the first status poll.
+    this.state = { ...this.state, runId: basename(batchDir) };
     await mkdir(batchDir, { recursive: true });
     const codexMeta: { seconds?: number; tokens: unknown; model: string | null; reasoningEffort: string | null } = {
       tokens: null,
@@ -405,7 +420,7 @@ export class AutopilotRunner {
     const saveBatch = () => writeAtomic(join(batchDir, "batch-plan.json"), JSON.stringify(batch, null, 2));
     try {
       await saveBatch();
-      this.state = { ...this.state, runId: basename(batchDir) };
+      this.checkCancellation();
 
       // NS-020: Preference Memory is built by local code only (no Codex). If that fails the run goes on WITHOUT it and says so
       // (state.evolution + the snapshot); it never pretends to have been applied.
@@ -483,6 +498,7 @@ export class AutopilotRunner {
       const depthRun = depth === "auto" ? await this.prepareDepth(generation, batch) : undefined;
       if (depthRun) await saveBatch();
 
+      this.checkCancellation();
       const r = await this.deps.plan({ director, collectionFormat, theme, avoid, count, composition, models: imageModels.models, model: sel.model, reasoningEffort: sel.reasoningEffort, ...(preferences ? { preferences } : {}), ...(history ? { history } : {}), ...(poses ? { poses } : {}) }); // all plans are validated before any GPU work
       await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: true }, null, 2));
       codexMeta.seconds = r.ms / 1000;
@@ -491,6 +507,7 @@ export class AutopilotRunner {
       await saveBatch();
 
       for (const [i, plan] of r.plans.entries()) {
+        this.checkCancellation();
         const slug = slugify(plan.concept.title);
         const id = `${new Date().toISOString().slice(0, 10)}-${slug}-${Date.now().toString(36)}`;
         const base = i * frames * variations;
@@ -503,6 +520,7 @@ export class AutopilotRunner {
           await saveBatch(); // the decisions are on disk before the first job of this collection is submitted
         }
         await runCollection({
+          beforeSubmit: () => this.checkCancellation(),
           plan,
           jobs: buildJobs(plan, this.deps.baseGraph, slug, variations, poses?.catalogVersion, frameDepth),
           dir: join(collectionsDir, id),

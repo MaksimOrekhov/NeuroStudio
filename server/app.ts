@@ -37,6 +37,7 @@ export interface AppDeps {
   /** Thumbnail cache (default: ../thumbs next to the collections folder, inside output/). */
   thumbsDir?: string;
   /** Local Codex model catalog (default: read from the installed Codex CLI). For tests. */
+  codexAvailable?: () => Promise<boolean>;
   loadCatalog?: () => Promise<Catalog>;
   /** For tests */
   statusClient?: Pick<ComfyClient, "systemStats" | "queue">;
@@ -80,6 +81,13 @@ export function buildApp(d: AppDeps) {
 
   /** Error body: `error` = technical message (unchanged), `code` = stable machine code (src/errors.ts). */
   const fail = (reply: FastifyReply, status: number, code: ErrorCode, error: string) => reply.code(status).send({ error, code });
+
+  app.post("/api/autopilot/cancel", async (req, reply) => {
+    const id = (req.body as { runId?: unknown } | null)?.runId;
+    if (typeof id !== "string" || !id) return fail(reply, 400, "INVALID_REQUEST", "Expected runId");
+    if (!d.runner.cancel(id)) return fail(reply, 409, "INVALID_REQUEST", "Batch is no longer active");
+    return reply.code(202).send(d.runner.state);
+  });
 
   app.post("/api/autopilot/start", async (req, reply) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -167,8 +175,8 @@ export function buildApp(d: AppDeps) {
   });
 
   app.get("/api/codex/models", async () => {
-    const c = await catalog();
-    return { source: c.source, error: c.error, models: c.models.map((m) => ({ ...m, efforts: m.efforts.map((id) => ({ id, label: effortLabel(id) })) })) };
+    const [c, available] = await Promise.all([catalog(), d.codexAvailable?.()]);
+    return { available, source: c.source, error: c.error, models: c.models.map((m) => ({ ...m, efforts: m.efforts.map((id) => ({ id, label: effortLabel(id) })) })) };
   });
 
   app.get("/api/runs", async (req) => {

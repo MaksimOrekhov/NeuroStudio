@@ -232,7 +232,7 @@ const modelsLine = (m: RunRecord["imageModels"]) => (m ? (m.mode === "auto" ? "�
           <template v-else-if="comfyOk">Подключён · v{{ app.status?.comfy.version }}<template v-if="(app.status?.comfy.queueRunning ?? 0) + (app.status?.comfy.queuePending ?? 0)"> · в очереди: {{ (app.status?.comfy.queueRunning ?? 0) + (app.status?.comfy.queuePending ?? 0) }}</template><template v-else> · очередь пуста</template></template>
           <template v-else>Недоступен</template>
         </p>
-        <p v-if="app.connection === 'ok' && !comfyOk" class="muted small">Запустите ComfyUI — статус обновится автоматически. До этого кнопка «Сгенерировать» неактивна.</p>
+        <p v-if="app.connection === 'ok' && !comfyOk" class="muted small">Запустите ComfyUI — статус обновится автоматически. До этого кнопка создания неактивна.</p>
         <p v-else class="muted small">Статус проверяется каждые несколько секунд. Пока ComfyUI недоступен, запуск новой генерации заблокирован.</p>
       </section>
 

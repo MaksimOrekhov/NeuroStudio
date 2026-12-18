@@ -57,8 +57,8 @@ async function open(w: number, h: number, hash: string) {
 }
 const click = (text: string, sel = "button") =>
   js(`(() => { const e = [...document.querySelectorAll('${sel}')].find((b) => b.textContent.includes(${JSON.stringify(text)})); if (!e) return false; e.click(); return true; })()`);
-const clickIn = (group: string, text: string) =>
-  js(`(() => { const e = [...document.querySelectorAll('#${group} ~ * button, [aria-labelledby=${group}] button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)}); if (!e) return false; e.click(); return true; })()`);
+const selectCount = (id: string, value: number) =>
+  js(`(() => { const el = document.getElementById('${id}'); el.value = '${value}'; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
 const typeTheme = (text: string) =>
   js(`(() => { const t = document.getElementById('theme'); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 async function shot(name: string, fullPage = false) {
@@ -75,8 +75,6 @@ for (const [w, h, tag] of [
   [1920, 1080, "1920"],
 ] as const) {
   await open(w, h, "#create");
-  await click("Дополнительные настройки");
-  await click("Для каждого кадра");
   await shot(`26-ns015-create-${tag}`);
   await open(w, h, "#library");
   await shot(`27-ns015-library-${tag}`);
@@ -89,10 +87,9 @@ for (const [w, h, tag] of [
 }
 
 // Advanced settings with a composition for scene 1 and 2 frames (scenes 3-4 stay hidden and are not sent)
-await open(2560, 1440, "#create");
-await clickIn("l-fr", "2");
-await typeTheme("тихий приморский городок ранней осенью");
-await click("Дополнительные настройки");
+await open(2560, 1440, "#settings");
+await selectCount("frames", 2);
+await click("Экспериментальные возможности", ".settings nav button");
 await js(`document.getElementById('scene-comp-0').querySelector('button').click()`);
 await sleep(300);
 await shot("34-ns015-create-advanced-2560");
@@ -104,12 +101,13 @@ await sleep(600);
 await shot("35-ns015-lightbox-2560");
 
 // A real run through the fake backend, started with the real button: planning, generating.
-await open(2560, 1440, "#create");
-await clickIn("l-col", "2");
-await clickIn("l-fr", "3");
-await clickIn("l-var", "2");
+await open(2560, 1440, "#settings");
+await selectCount("frames", 3);
+await selectCount("variations", 2);
+await click("Создание", ".tabs button");
+await js(`document.querySelector('input[name=collections][value="2"]').click()`);
 await typeTheme("сад после дождя");
-await click("Сгенерировать");
+await click("Создать", ".create-button");
 await js(`location.hash = '#activity'`);
 await sleep(700);
 await shot("31-ns015-activity-planning-2560");

@@ -60,3 +60,15 @@ export async function resolveCodex(): Promise<Launcher> {
   if (process.env.CODEX_BIN) return { command: process.env.CODEX_BIN, args: [] };
   return detected ??= discover();
 }
+
+/** Local executable check only. No account access or planning request. */
+export async function codexAvailable(): Promise<boolean> {
+  try {
+    const { command, args } = await resolveCodex();
+    await exec(command, [...args, "--version"], probe);
+    return true;
+  } catch {
+    detected = undefined; // retry discovery after a Desktop update
+    return false;
+  }
+}
