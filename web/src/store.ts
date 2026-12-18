@@ -21,6 +21,7 @@ import {
   saveFeedback,
   saveImageFeedback,
   selectBest as apiSelectBest,
+  cancelRun,
   startRun,
   type ApiStatus,
   type CodexModels,
@@ -42,11 +43,13 @@ import { needsSelection } from "./lib";
 import { MAX_FRAMES, assignModels, autoMix, totalImages, type ModelMode } from "./models";
 import { blank, buildStartRequest, compositionGuided, defaultForm } from "./request";
 
-export type View = "create" | "library" | "activity";
+import { generationSettings, restoreGeneration, SETTINGS_KEY } from "./settings";
+
+export type View = "create" | "library" | "activity" | "settings";
 
 export const ui = reactive({
   view: "create" as View,
-  advancedOpen: false,
+  storageError: false,
   /** Scene whose composition editor is expanded (0-based), or null. */
   openScene: null as number | null,
   /** Collection id open in Library detail, or null for the grid. */
@@ -74,9 +77,9 @@ export function go(view: View, collectionId: string | null = null, scroll = true
   if (scroll && typeof window !== "undefined") window.scrollTo({ top: 0 });
 }
 
-// The current screen lives in the URL hash (#create, #library, #library/<id>, #activity): a reload or a shared link
+// The current screen lives in the URL hash (#create, #library, #library/<id>, #activity, #settings): a reload or a shared link
 // opens the same screen, and the browser's Back button works. Data always comes from the API, never from the hash.
-const VIEWS: View[] = ["create", "library", "activity"];
+const VIEWS: View[] = ["create", "library", "activity", "settings"];
 export function parseHash(hash: string): { view: View; id: string | null } {
   const [v, id] = hash.replace(/^#\/?/, "").split("/");
   const view = VIEWS.includes(v as View) ? (v as View) : "create";
@@ -120,7 +123,9 @@ export const app = reactive({
 export const run = computed(() => app.status?.run);
 export const running = computed(() => run.value?.status === "planning" || run.value?.status === "generating");
 export const comfyOk = computed(() => app.status?.comfy.ok === true);
-export const canStart = computed(() => !app.starting && !running.value && !missingCodexModel.value && comfyOk.value && app.connection === "ok");
+export const canStart = computed(() => !app.starting && !running.value && comfyOk.value &&
+  app.connection === "ok" && !!app.codex && app.codex.available !== false &&
+  !missingCodexModel.value && !unverifiedEffort.value);
 export const pendingSelection = computed(() => app.collections.filter(needsSelection).length);
 
 /** Library shows what the API returned; the API caps the list, so the UI must not claim it is the whole history. */
@@ -280,12 +285,13 @@ const store = {
     try {
       localStorage.setItem(k, v);
     } catch {
-      /* no storage: the choice just is not remembered */
+      ui.storageError = true;
     }
   },
 };
 
-export const form = reactive(defaultForm());
+export const form = reactive(Object.assign(defaultForm(), restoreGeneration(store.get(SETTINGS_KEY))));
+watch(() => generationSettings(form), s => store.set(SETTINGS_KEY, JSON.stringify(s)), { deep: true });
 
 function restoreCodexChoice() {
   try {
@@ -383,6 +389,7 @@ export function toggleEvolutionPreview() {
 
 export const codexModels = computed(() => app.codex?.models ?? []);
 export const missingCodexModel = computed(() => !!app.codex && !!form.codexModel && !codexModels.value.some((m) => m.id === form.codexModel));
+export const unverifiedEffort = computed(() => !!app.codex && !codexModels.value.length && !!form.codexEffort);
 /** With a chosen model: its efforts. With the default model only efforts every listed model supports. */
 export const codexEfforts = computed(() => {
   const m = codexModels.value.find((x) => x.id === form.codexModel);
@@ -405,13 +412,17 @@ watch(
   },
 );
 
+let loadingCodex = false;
 export async function loadCodex(): Promise<void> {
+  if (loadingCodex) return;
+  loadingCodex = true;
   try {
     app.codex = await getCodexModels();
   } catch (e) {
-    app.codex = { source: "none", error: (e as Error).message, models: [] };
+    app.codex = { available: false, source: "none", error: (e as Error).message, models: [] };
   }
-  sanitizeCodexChoice();
+  loadingCodex = false;
+  if (app.codex.models.length) sanitizeCodexChoice();
 }
 
 // ---------- Create form ----------
@@ -439,14 +450,42 @@ export function copySceneToAll(i: number) {
   toast(`Настройки кадра ${String(i + 1).padStart(2, "0")} скопированы ${others === 1 ? "во второй кадр" : `в остальные кадры (${others})`}.`);
 }
 export function resetComposition() {
+  clearComposition();
+  toast("Композиция сброшена. Во всех кадрах «Авто».");
+}
+function clearComposition() {
   Object.assign(form.global, blank(AUTO));
   for (const s of form.scenes) Object.assign(s, blank(INHERIT));
-  toast("Композиция сброшена: во всех кадрах «Авто».");
 }
-export function openSceneComposition(i: number) {
-  ui.advancedOpen = true;
-  ui.openScene = i;
-  if (typeof requestAnimationFrame !== "undefined") requestAnimationFrame(() => document.getElementById(`scene-comp-${i}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
+export function resetConstraints() {
+  form.poseMode = "free";
+  form.depthMode = "off";
+  clearComposition();
+  toast("Позы и композиция снова на выбор Codex.");
+}
+
+export function resetSettings() {
+  const { theme, collections, collectionFormat } = form;
+  Object.assign(form, defaultForm(), { theme, collections, collectionFormat });
+  store.set(CODEX_KEY, JSON.stringify({ model: "", effort: "" }));
+  ui.openScene = null;
+  toast("Настройки этого браузера восстановлены.");
+}
+
+export async function cancelGeneration() {
+  const id = run.value?.runId;
+  if (!id || !running.value || run.value?.regeneration || run.value?.cancelRequested) return;
+  app.startError = null;
+  try {
+    const state = await cancelRun(id);
+    if (app.status?.run.runId === id && running.value) {
+      statusSeq++;
+      app.status.run = state;
+    }
+  } catch (e) {
+    app.startError = describeError(e);
+    void refreshStatus();
+  }
 }
 
 // ---------- Start ----------
@@ -465,6 +504,7 @@ export async function startGeneration(): Promise<boolean> {
     statusSeq++; // any status request that was in flight before the 202 is now stale
     app.status = { director: app.status?.director, comfy: app.status?.comfy ?? { ok: true }, run: state };
     app.connection = "ok";
+    schedule();
     void loadRuns();
     return true;
   } catch (e) {

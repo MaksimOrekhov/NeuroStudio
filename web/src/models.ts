@@ -1,9 +1,7 @@
-// NS-013 prototype: image-model registry and per-scene assignment rules.
 import { AUTO_MIX_MODELS, IMAGE_MODELS as CATALOG, REPAIR_MODELS, autoMix } from "../../src/imageModels";
 export { REPAIR_MODELS };
 import { W, nPlural } from "./ru";
 
-// Pure TypeScript (no Vue) so the rules can be unit-tested and later moved to src/ in NS-014.
 
 export interface ImageModel {
   /** Id used in Prompt Plans and manifests (from the shared catalog). */
@@ -13,11 +11,7 @@ export interface ImageModel {
   color: string;
 }
 
-/**
- * Ordered registry. The order defines the Auto Mix order. A third model is added here (one entry);
- * the mode picker, Auto Mix and the per-scene selects pick it up without other UI changes.
- * Checkpoint discovery from ComfyUI is intentionally out of scope.
- */
+/** Full registry for reading existing collections, explicit assignments and repairs. */
 export const IMAGE_MODELS: ImageModel[] = CATALOG.map(({ id, name, color }) => ({ id, name, color }));
 
 export const modelById = (id: string, list = IMAGE_MODELS) => list.find((m) => m.id === id);
@@ -37,7 +31,7 @@ export { autoMix };
 /** Model per scene (index 0 = Scene 01) for the chosen mode. `custom` holds the user's per-scene picks. */
 export function assignModels(mode: ModelMode, frames: number, custom: readonly string[] = [], models = IMAGE_MODELS): string[] {
   const ids = models.map((m) => m.id);
-  // NS-027: Auto Mix uses its own list (AUTO_MIX_MODELS); every catalog model stays selectable in "only" and "custom".
+  // Only Auto Mix participates in new defaults. Explicit historical selections still resolve.
   const mix = AUTO_MIX_MODELS.filter((id) => ids.includes(id));
   const auto = autoMix(frames, mix.length ? mix : ids);
   if (mode === "auto") return auto;

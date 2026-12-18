@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { onMounted, ref } from "vue";
 import { AUTO, COMPOSITION_FIELDS, COMPOSITION_OPTIONS, INHERIT, type CompositionField } from "../../../src/composition";
 import { modelById } from "../models";
 import TasteBlock from "./TasteBlock.vue";
 import EvolutionBlock from "./EvolutionBlock.vue";
 import { AUTO_RU, effortRu, FIELD_RU, INHERIT_RU, optionRu } from "../ru";
-import { anyComposition, app, assigned, codexEfforts, codexModels, copySceneToAll, depthActive, depthStatus, depthWarning, form, guided, loadDepthStatus, missingCodexModel, resetComposition, resetScene, resolved, sceneOverrides, ui } from "../store";
+import { anyComposition, app, assigned, codexEfforts, codexModels, copySceneToAll, depthActive, depthStatus, depthWarning, form, loadCodex, loadDepthStatus, missingCodexModel, resetComposition, resetScene, resolved, sceneOverrides, ui, unverifiedEffort } from "../store";
 
+defineProps<{ section: "codex" | "personal" | "experimental" }>();
 const personal = ref(false);
 onMounted(() => {
   if (depthActive.value && !depthStatus.data && !depthStatus.loading) void loadDepthStatus();
@@ -16,11 +17,6 @@ const toggleDepth = (e: Event) => {
 };
 
 const globalLabel = (f: CompositionField) => (form.global[f] === AUTO ? AUTO_RU : optionRu(f, form.global[f]));
-const codexSummary = computed(() => {
-  const m = codexModels.value.find((x) => x.id === form.codexModel)?.name ?? (form.codexModel || "по умолчанию");
-  return form.codexEffort ? `${m} · ${effortRu(form.codexEffort).toLowerCase()}` : m;
-});
-const compSummary = computed(() => (guided.value ? `задана для ${guided.value} из ${form.frames}` : "всё авто"));
 const effortLabel = (id: string) => effortRu(id);
 
 /** Chips of the effective settings of a scene, marked by where each value comes from. */
@@ -35,60 +31,45 @@ const ownText = (n: number) => (n === 1 ? "1 своя настройка" : `${n
 </script>
 
 <template>
-  <section class="card adv">
-    <button class="head" :aria-expanded="ui.advancedOpen" aria-controls="adv-body" @click="ui.advancedOpen = !ui.advancedOpen">
-      <span class="chev" :class="{ open: ui.advancedOpen }" aria-hidden="true">›</span>
-      <span class="title">
-        <b>Дополнительные настройки</b>
-        <small>Генерация промптов · Профиль вкуса · Позы · Композиция</small>
-      </span>
-      <span class="sum">
-        <span class="chip">Codex: {{ codexSummary }}</span>
-        <span class="chip" :class="{ on: form.poseMode === 'auto' }">Позы: {{ form.poseMode === "auto" ? "из библиотеки" : "свободные" }}</span>
-        <span v-if="depthActive" class="chip on">Depth: экспериментально</span>
-        <span class="chip" :class="{ on: guided }">Композиция: {{ compSummary }}</span>
-      </span>
-    </button>
+  <div class="body">
+    <section v-if="section === 'codex'" class="block">
+      <div v-if="app.codex?.available === false" class="note warn">Codex CLI недоступен. <button class="link" @click="loadCodex">Проверить снова</button></div>
+      <div class="row2">
+        <label class="field">
+          <span>Модель Codex</span>
+          <select v-model="form.codexModel" :disabled="!codexModels.length && !missingCodexModel">
+            <option value="">По умолчанию (настройки Codex)</option>
+            <option v-if="missingCodexModel" :value="form.codexModel" disabled>{{ form.codexModel }} (недоступна)</option>
+            <option v-for="m in codexModels" :key="m.id" :value="m.id">{{ m.name }}</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Глубина рассуждений</span>
+          <select v-model="form.codexEffort" :disabled="(!codexModels.length && !unverifiedEffort) || missingCodexModel">
+            <option value="">По умолчанию</option>
+            <option v-if="unverifiedEffort" :value="form.codexEffort" disabled>{{ effortLabel(form.codexEffort) }} (не проверено)</option>
+            <option v-for="e in codexEfforts" :key="e" :value="e">{{ effortLabel(e) }}</option>
+          </select>
+        </label>
+      </div>
+      <p v-if="missingCodexModel" class="note warn">Выбранной модели нет в текущем списке Codex. Обновите страницу или выберите модель вручную.</p>
+      <div v-else-if="app.codex && !codexModels.length" class="note warn">
+        Список моделей Codex недоступен. <template v-if="unverifiedEffort">Для запуска выберите глубину по умолчанию или обновите список.</template>
+        <button v-if="app.codex.available !== false" class="link" @click="loadCodex">Обновить список</button>
+        <details v-if="app.codex.error"><summary>Подробности</summary><pre>{{ app.codex.error }}</pre></details>
+      </div>
+      <p v-else-if="!app.codex" class="muted small">Загрузка списка моделей Codex…</p>
+    </section>
 
-    <div v-if="ui.advancedOpen" id="adv-body" class="body">
-      <section class="block">
-        <div class="bh">
-          <h3>Генерация промптов</h3>
-          <p class="muted small">Модель Codex, которая пишет концепции и промпты. На модели изображений не влияет. Сами промпты по-прежнему пишутся на английском.</p>
-        </div>
-        <div class="row2">
-          <label class="field">
-            <span>Модель Codex</span>
-            <select v-model="form.codexModel" :disabled="!codexModels.length && !missingCodexModel">
-              <option value="">По умолчанию (настройки Codex)</option>
-              <option v-if="missingCodexModel" :value="form.codexModel" disabled>{{ form.codexModel }} (недоступна)</option>
-              <option v-for="m in codexModels" :key="m.id" :value="m.id">{{ m.name }}</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Глубина рассуждений</span>
-            <select v-model="form.codexEffort" :disabled="!codexModels.length || missingCodexModel">
-              <option value="">По умолчанию</option>
-              <option v-for="e in codexEfforts" :key="e" :value="e">{{ effortLabel(e) }}</option>
-            </select>
-          </label>
-        </div>
-        <p v-if="missingCodexModel" class="note warn">Выбранной модели нет в текущем списке Codex. Обновите страницу или выберите модель вручную.</p>
-        <div v-else-if="app.codex && !codexModels.length" class="note warn">
-          Список моделей Codex недоступен — будет использована модель по умолчанию из настроек Codex.
-          <details v-if="app.codex.error"><summary>Подробности</summary><pre>{{ app.codex.error }}</pre></details>
-        </div>
-        <p v-else-if="app.codex" class="muted small">Список моделей — из установленного Codex CLI<template v-if="app.codex.source === 'bundled'"> (встроенный перечень: кэш Codex не найден)</template>. Выбранное передаётся Codex явно; настройки Codex всё же могут влиять на результат.</p>
-        <p v-else class="muted small">Загрузка списка моделей Codex…</p>
-      </section>
-
+    <template v-else-if="section === 'personal'">
       <TasteBlock @enabled="personal = $event" />
       <EvolutionBlock v-if="!personal" />
+    </template>
 
+    <template v-else>
       <section class="block">
         <div class="bh">
           <h3>Позы</h3>
-          <p class="muted small">«Авто» даёт Codex подборку из библиотеки NeuroStudio (8–12 простых и выразительных поз) в том же запросе. Codex сам выбирает позу для каждого кадра или придумывает свою, если ни одна не подходит. Композиция, заданная ниже, важнее библиотеки.</p>
         </div>
         <label class="field narrow">
           <span>Выбор поз</span>
@@ -161,22 +142,13 @@ const ownText = (n: number) => (n === 1 ? "1 своя настройка" : `${n
         </div>
         <p v-if="form.frames < 4" class="muted small">Настройки скрытых кадров сохраняются и вернутся, если увеличить число кадров. Пока кадр скрыт, его настройки не отправляются.</p>
       </section>
-    </div>
-  </section>
+    </template>
+  </div>
 </template>
 
 <style scoped>
-.adv { overflow: hidden; }
-.head { display: flex; align-items: center; gap: 14px; width: 100%; padding: 16px 22px; border: 0; background: none; text-align: left; flex-wrap: wrap; }
-.head:hover { background: var(--panel-2); }
 .chev { display: inline-block; color: var(--muted); font-size: 18px; line-height: 1; transition: transform 0.15s; width: 10px; }
 .chev.open { transform: rotate(90deg); }
-.title { display: flex; flex-direction: column; line-height: 1.3; }
-.title b { font-size: 15px; }
-.title small { color: var(--muted); font-size: 12px; }
-.sum { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-.sum .chip.on { border-color: rgba(124, 108, 255, 0.45); color: var(--accent-2); }
-.body { border-top: 1px solid var(--line); padding: 4px 22px 22px; display: flex; flex-direction: column; }
 .block { padding: 16px 0; display: flex; flex-direction: column; gap: 10px; }
 .block + .block { border-top: 1px solid var(--line); }
 .bh h3 { font-size: 15px; }
@@ -185,7 +157,7 @@ const ownText = (n: number) => (n === 1 ? "1 своя настройка" : `${n
 .field.narrow { max-width: 340px; }
 .row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 340px)); gap: 12px; }
 /* Up to four selects per row, each at least 260 px so long Russian option names stay readable. */
-.row4 { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.row4 { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 12px; }
 select.set { border-color: rgba(124, 108, 255, 0.55); }
 .slist { display: flex; flex-direction: column; gap: 6px; }
 .srow { border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); scroll-margin: 110px; }
@@ -205,4 +177,12 @@ pre { margin: 6px 0 0; white-space: pre-wrap; font: 12px/1.45 ui-monospace, Cons
 .sw input { width: 18px; height: 18px; accent-color: var(--accent); }
 .sw.off { opacity: 0.55; cursor: default; }
 .pre { white-space: pre-line; }
+@media (max-width: 650px) {
+  .row2 { grid-template-columns: minmax(0, 1fr); }
+  .srh, .bh.split { flex-wrap: wrap; }
+  .chips { order: 1; flex-basis: 100%; }
+  .vchip { white-space: normal; }
+  .actions .btn { white-space: normal; }
+  :deep(.cols) { grid-template-columns: minmax(0, 1fr); }
+}
 </style>

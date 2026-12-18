@@ -17,11 +17,8 @@ export type ImageModelId = (typeof IMAGE_MODELS)[number]["id"];
 export const MODEL_IDS: ImageModelId[] = IMAGE_MODELS.map((m) => m.id);
 export const isModelId = (x: unknown): x is ImageModelId => typeof x === "string" && (MODEL_IDS as string[]).includes(x);
 
-/**
- * The models Auto Mix distributes frames over, in order: a subset of IMAGE_MODELS. Crimson Oath v0.2 stays selectable (single model,
- * Custom, old collections) but is no longer part of Auto Mix (NS-027). Server, CLI and UI all read this one list.
- */
-export const AUTO_MIX_MODELS: readonly ImageModelId[] = ["crimson-oath-v03", "duskrose", "illustrijn"];
+/** Auto Mix and the normal UI picker share this subset. Historical IDs remain valid for explicit assignments. */
+export const AUTO_MIX_MODELS: readonly ImageModelId[] = ["crimson-oath-v03", "duskrose"];
 
 /** NS-031: models local repair (Anima LLLite Inpainting v2) was verified on in NS-030. Others are not declared compatible until checked. */
 export const REPAIR_MODELS: readonly ImageModelId[] = ["crimson-oath-v03"];
@@ -32,7 +29,7 @@ export const MAX_FRAMES = 4;
 
 /**
  * Auto Mix: contiguous blocks in AUTO_MIX_MODELS order; the first models get the remainder.
- * With the current list: 1 -> C3, 2 -> C3 D, 3 -> C3 D I, 4 -> C3 C3 D I (C3 = Crimson Oath v0.3; the split is the pre-NS-027 one).
+ * NS-034B: C, CD, CCD, CCDD.
  */
 export function autoMix(frames: number, models: readonly string[] = AUTO_MIX_MODELS): string[] {
   if (!models.length) return [];

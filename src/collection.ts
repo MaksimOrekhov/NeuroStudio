@@ -151,6 +151,8 @@ export async function runCollection(opts: {
   generation?: Generation;
   frameTimeoutMs?: number;
   log?: (s: string) => void;
+  /** Cancellation boundary before changing a pending frame or submitting its graph. */
+  beforeSubmit?: () => void;
   /** Called after every manifest save (progress for UIs). */
   onProgress?: (m: Manifest) => void;
 }): Promise<Manifest> {
@@ -194,6 +196,7 @@ export async function runCollection(opts: {
     await save();
 
     for (const [i, job] of jobs.entries()) {
+      opts.beforeSubmit?.();
       const rec = m.frames[i];
       current = rec;
       const name = job.file;

@@ -59,7 +59,7 @@ export function compositionGuided(f: Pick<FormState, "frames" | "global" | "scen
 }
 
 /**
- * The immutable snapshot that is sent when the user presses "Сгенерировать": a deep copy, frozen, so later edits
+ * The immutable snapshot that is sent when the user starts a run: a deep copy, frozen, so later edits
  * of the form cannot change a request that is already built or in flight.
  */
 export function buildStartRequest(f: FormState): Readonly<StartRequest> {

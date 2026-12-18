@@ -16,6 +16,7 @@ export const ERROR_CODES = [
   "CODEX_TIMEOUT",
   "CODEX_INVALID_JSON",
   "CODEX_SCHEMA_ERROR",
+  "RUN_CANCELLED",
   "GENERATION_FAILED", // run failed while generating images (ComfyUI error, timeout, missing dependency)
   "EXPORT_INCOMPLETE", // 409: ZIP not ready
   "COLLECTION_NOT_FOUND", // 404
@@ -34,8 +35,11 @@ export const ERROR_CODES = [
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
+export class RunCancelled extends Error {}
+
 /** Code of a failed run. Anything that is not Codex, plan validation or ComfyUI-unreachable is a generation failure. */
 export function runErrorCode(e: unknown): ErrorCode {
+  if (e instanceof RunCancelled) return "RUN_CANCELLED";
   if (e instanceof PlanError) return "PLAN_INVALID";
   if (e instanceof CodexError) return e.code;
   if (e instanceof ComfyUnavailableError) return "COMFY_UNREACHABLE";

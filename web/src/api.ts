@@ -122,6 +122,7 @@ export interface RunState {
   variations: number;
   imageModels?: ImageModelAssignment;
   runId?: string;
+  cancelRequested?: boolean;
   currentFrame?: number;
   /** NS-020: what Prompt Evolution did for this run. */
   taste?: { enabled: boolean | null; reason: string; error?: string; text: string };
@@ -243,6 +244,8 @@ export interface DepthStatus {
   instructions?: string;
 }
 export const getDepthStatus = () => json<DepthStatus>("/api/depth/status");
+export const cancelRun = (runId: string) =>
+  json<RunState>("/api/autopilot/cancel", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ runId }) });
 export const startRun = (req: StartRequest) =>
   json<RunState>("/api/autopilot/start", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req) });
 
@@ -315,6 +318,7 @@ export const startRepair = (id: string, frame: number, req: RepairRequest) =>
   json<RunState>(`${base(id)}/frames/${frame}/repair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req) });
 
 export interface CodexModels {
+  available?: boolean;
   source: "cache" | "bundled" | "none";
   error?: string;
   models: { id: string; name: string; defaultEffort?: string; efforts: { id: string; label: string }[] }[];

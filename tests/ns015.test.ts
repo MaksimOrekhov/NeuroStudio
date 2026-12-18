@@ -437,6 +437,23 @@ test("Codex catalog: reset incompatible effort on model change, retain the chose
   assert.equal(S.form.codexEffort, "");
 });
 
+test("a missing catalog blocks an unverifiable saved effort, but not CLI defaults", async () => {
+  await useApp();
+  reset();
+  await S.refreshStatus();
+  await S.loadCodex();
+  S.form.codexEffort = "medium";
+  await Promise.resolve();
+  route = async () => new Response(JSON.stringify({ available: true, source: "none", models: [] }));
+  await S.loadCodex();
+  assert.equal(S.form.codexEffort, "medium");
+  assert.equal(S.canStart.value, false);
+  S.form.codexEffort = "";
+  assert.equal(S.canStart.value, true);
+  S.app.codex!.available = false;
+  assert.equal(S.canStart.value, false);
+});
+
 // ---------- hash navigation ----------
 
 test("navigation: the screen lives in the URL hash and only known screens and safe ids are accepted", () => {
