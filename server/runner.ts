@@ -50,6 +50,10 @@ export interface RunState {
   runId?: string;
   cancelRequested?: boolean;
   currentFrame?: number;
+  /** False until the first collection.json has been published for this id. */
+  manifestReady?: boolean;
+  titles?: string[];
+  codex?: { model?: string; reasoningEffort?: string };
   /** Set only while/after a targeted regeneration (NS-017) of one image: the same lock and state as a normal run. */
   regeneration?: { collectionId: string; frame: number; variant: number; sourceVariant: number; repair?: true };
   /** NS-020: what Prompt Evolution did for this run (set once the memory has been built). */
@@ -182,6 +186,7 @@ export class AutopilotRunner {
     this.state = {
       ...idle(),
       status: "planning",
+      codex: settings.codex,
       collectionFormat,
       theme,
       total: settings.frames * variations * count,
@@ -400,7 +405,8 @@ export class AutopilotRunner {
     const batch = {
       director,
       collectionFormat,
-      createdAt: new Date().toISOString(),
+      createdAt: this.state.startedAt!,
+      finishedAt: undefined as string | undefined,
       theme: theme ?? null,
       count,
       frames,
@@ -504,6 +510,7 @@ export class AutopilotRunner {
       codexMeta.seconds = r.ms / 1000;
       codexMeta.tokens = r.tokens;
       batch.plans = r.plans;
+      this.state = { ...this.state, titles: r.plans.map(p => p.concept.titleRu || p.concept.title) };
       await saveBatch();
 
       for (const [i, plan] of r.plans.entries()) {
@@ -511,7 +518,7 @@ export class AutopilotRunner {
         const slug = slugify(plan.concept.title);
         const id = `${new Date().toISOString().slice(0, 10)}-${slug}-${Date.now().toString(36)}`;
         const base = i * frames * variations;
-        this.state = { ...this.state, status: "generating", collectionId: id, title: plan.concept.title, collection: i + 1, currentFrame: undefined };
+        this.state = { ...this.state, status: "generating", collectionId: id, manifestReady: false, title: plan.concept.title, collection: i + 1, currentFrame: undefined };
         batch.collectionIds.push(id);
         await saveBatch();
         const frameDepth = depthRun ? await this.decideDepth(plan, composition, frames, depthRun) : undefined;
@@ -530,16 +537,18 @@ export class AutopilotRunner {
           log,
           onProgress: (m: Manifest) => {
             const cur = m.frames.find((f) => f.status === "submitted");
-            this.state = { ...this.state, done: base + m.frames.filter((f) => f.status === "done").length, currentFrame: cur?.frame };
+            this.state = { ...this.state, manifestReady: true, done: base + m.frames.filter((f) => f.status === "done").length, currentFrame: cur?.frame };
           },
         });
         this.state = { ...this.state, finished: [...this.state.finished, id] };
       }
       batch.status = "done";
+      batch.finishedAt = new Date().toISOString();
       await saveBatch();
-      this.state = { ...this.state, status: "completed", currentFrame: undefined, done: frames * variations * count, finishedAt: new Date().toISOString() };
+      this.state = { ...this.state, status: "completed", currentFrame: undefined, done: frames * variations * count, finishedAt: batch.finishedAt };
     } catch (e) {
       batch.status = "failed";
+      batch.finishedAt = new Date().toISOString();
       batch.error = (e as Error).message;
       batch.errorCode = runErrorCode(e);
       // Persist failures from preparation, snapshot, planning AND generation. Preserve the original error if this also fails.

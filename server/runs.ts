@@ -21,6 +21,9 @@ export interface RunView {
   /** Null for batches written before NS-014. */
   imageModels: ImageModelAssignment | null;
   collectionIds: string[];
+  finishedAt?: string;
+  results?: { id: string; title: string; count: number; preview?: string }[];
+  personalized?: boolean;
   error?: string;
   errorCode?: ErrorCode;
   codex?: { model?: string | null; reasoningEffort?: string | null; seconds?: number };
@@ -39,6 +42,7 @@ export async function readRun(dir: string, id: string, activeRunId?: string): Pr
     const status = b.status === "done" ? "completed" : b.status === "failed" ? "failed" : id === activeRunId ? "running" : "interrupted";
     return {
       id,
+      finishedAt: typeof b.finishedAt === "string" ? b.finishedAt : undefined,
       createdAt: typeof b.createdAt === "string" ? b.createdAt : "",
       status,
       collectionFormat: isCollectionFormat(b.collectionFormat) ? b.collectionFormat : undefined,
@@ -58,8 +62,27 @@ export async function readRun(dir: string, id: string, activeRunId?: string): Pr
   }
 }
 
+// Only on explicit history reads. Read the small manifests, not full collection
+// views, feedback, prompts or original PNGs. Later repairs are not batch output.
+async function summarize(run: RunView, batches: string, collections: string) {
+  run.results = [];
+  for (const id of run.collectionIds) {
+    if (typeof id !== "string" || !ID.test(id) || id === "." || id === "..") continue;
+    try {
+      const m = JSON.parse(await readFile(join(collections, id, "collection.json"), "utf8"));
+      const ready = m.frames.filter((f: { status: string; png?: string; variant: number; sourceVariant?: number }) =>
+        f.status === "done" && !f.sourceVariant && (f.variant ?? 1) <= run.variations && typeof f.png === "string");
+      run.results.push({ id, title: m.title, count: ready.length, preview: ready[0]?.png });
+    } catch { /* Missing or unreadable collection: keep the batch in history. */ }
+  }
+  try {
+    const taste = JSON.parse(await readFile(join(batches, run.id, "taste-context.json"), "utf8"));
+    run.personalized = Boolean(taste.text);
+  } catch { /* Older batches have no profile snapshot. */ }
+}
+
 /** Newest first, at most `limit` records. Folders are read newest first (names start with the date) until the limit is reached. */
-export async function listRuns(dir: string, limit = 20, activeRunId?: string): Promise<RunView[]> {
+export async function listRuns(dir: string, limit = 20, activeRunId?: string, collectionsDir?: string): Promise<RunView[]> {
   let names: string[];
   try {
     names = await readdir(dir);
@@ -70,6 +93,7 @@ export async function listRuns(dir: string, limit = 20, activeRunId?: string): P
   for (const n of names.filter((n) => ID.test(n)).sort().reverse()) {
     if (runs.length >= limit) break;
     const r = await readRun(dir, n, activeRunId); // unreadable folders are skipped and do not use up the limit
+    if (r && collectionsDir) await summarize(r, dir, collectionsDir);
     if (r) runs.push(r);
   }
   return runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));

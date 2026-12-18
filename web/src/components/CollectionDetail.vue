@@ -16,8 +16,9 @@ import RegenerateDialog from "./RegenerateDialog.vue";
 import RepairDialog from "./RepairDialog.vue";
 import Thumb from "./Thumb.vue";
 import Viewer from "./Viewer.vue";
+import LiveGrid from "./LiveGrid.vue";
 
-const props = defineProps<{ c: Collection }>();
+const props = defineProps<{ c: Collection; live?: boolean }>();
 
 const scenes = computed(() => scenesOf(props.c));
 const exp = computed(() => exportInfo(props.c));
@@ -84,6 +85,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="detail">
     <div :inert="!!viewer || arenaFrame !== null || !!regen.target || !!repair.target">
+      <template v-if="!live">
       <button class="backlink" @click="go('library')"><ReviewIcon name="left" /> Библиотека</button>
       <div class="head">
         <h1>{{ titleOf(c) }}</h1>
@@ -104,12 +106,14 @@ onBeforeUnmount(() => {
         {{ c.frames.find(f => f.error)?.error }} Недостающие изображения не создаются автоматически.
         <span v-if="unknown.length">Проверьте историю ComfyUI по prompt_id {{ unknown.map(f => f.promptId).join(", ") }}.</span>
       </details>
+      </template>
       <p v-if="c.imageFeedbackError" class="note warn">Файл оценок изображений недоступен. Сохранение отключено.</p>
       <p v-if="draft.error || imageFbError[c.id] || bestError[c.id]" role="alert" class="note bad">
         Не удалось сохранить изменения. {{ draft.error || imageFbError[c.id] || bestError[c.id] }}
       </p>
 
-      <div class="scenes" :class="'n' + c.frameCount">
+      <LiveGrid v-if="live && run" :c="c" :run="run" @move="move" @panel="show" />
+      <div v-else class="scenes" :class="'n' + c.frameCount">
         <section v-for="s in scenes" :key="s.frame" class="scene">
           <template v-for="f in [current(s)]" :key="f?.variant">
             <button v-if="f?.image" class="img" :aria-label="'Открыть кадр ' + s.frame + ', вариант ' + f.variant" @click="move(s.frame, f.variant)">

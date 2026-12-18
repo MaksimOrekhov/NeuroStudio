@@ -73,10 +73,13 @@ export function go(view: View, collectionId: string | null = null, scroll = true
   ui.view = view;
   ui.openCollection = view === "library" ? collectionId : null;
   if (view === "library") {
-    if (collectionId) void ensureCollection(collectionId);
-    void loadCollections();
+    if (collectionId && !resultCollection(collectionId)) void ensureCollection(collectionId);
+    else void loadCollections();
   }
-  if (view === "activity") void loadRuns();
+  if (view === "activity") {
+    void loadRuns();
+    if (run.value?.collectionId) void refreshResults();
+  }
   if (scroll && typeof window !== "undefined") window.scrollTo({ top: 0 });
 }
 
@@ -118,6 +121,8 @@ export const app = reactive({
   runs: [] as RunRecord[],
   runsLoaded: false,
   runsError: null as UiError | null,
+  resultsError: null as UiError | null,
+  cancelling: false,
   codex: null as CodexModels | null,
   starting: false,
   startError: null as UiError | null,
@@ -180,12 +185,11 @@ export async function refreshStatus(): Promise<void> {
     }
     const was = before?.status === "planning" || before?.status === "generating";
     const now = s.run.status === "planning" || s.run.status === "generating";
-    const refreshLibrary = ui.view === "library" && (ui.openCollection || Date.now() - lastIndexRead >= 30_000);
-    if (now || was !== now || before?.runId !== s.run.runId || refreshLibrary) void loadCollections();
-    if (now && ui.view === "activity") void loadRuns(); // the run record is written just after the 202
-    if (was !== now || before?.runId !== s.run.runId) {
-      void loadRuns();
-    }
+    const transitioned = was !== now || before?.runId !== s.run.runId;
+    const restart = was && s.run.status === "idle";
+    if (restart || (ui.view === "library" && (ui.openCollection || (!now && Date.now() - lastIndexRead >= 30_000)))) void loadCollections();
+    if (s.run.collectionId || s.run.finished?.length) void refreshResults();
+    if (ui.view === "activity" && ((before && transitioned && !now) || (reconnected && app.runsError))) void loadRuns();
   } catch {
     if (seq === statusSeq) app.connection = "lost"; // keep app.status: a poll failure never ends a run
   } finally {
@@ -207,7 +211,6 @@ export function startPolling() {
   if (typeof location !== "undefined" && location.hash) applyHash();
   void refreshStatus().then(schedule);
   if (ui.view !== "library") void loadCollections(); // applyHash already requested the library
-  void loadRuns();
   void loadCodex();
 }
 export function stopPolling() {
@@ -242,14 +245,81 @@ function coalesced(fn: () => Promise<void>): () => Promise<void> {
 }
 
 let lastIndexRead = 0;
-export const loadCollections = coalesced(async () => {
+// Progress and library reads share a queue. Only explicit library refreshes
+// may request the full index. A poll cannot promote itself to that request.
+let libraryRequested = false;
+let resultsRequested = false;
+const drainCollections = coalesced(async () => {
+  if (libraryRequested) {
+    libraryRequested = false;
+    await readLibrary();
+  }
+  if (resultsRequested) {
+    resultsRequested = false;
+    await readResults();
+  }
+});
+
+export function loadCollections() {
+  libraryRequested = true;
+  return drainCollections();
+}
+
+export function refreshResults() {
+  resultsRequested = true;
+  return drainCollections();
+}
+
+export function resultCollection(id: string) {
+  return app.collections.find(c => c.id === id) ?? (app.extra?.id === id ? app.extra : undefined);
+}
+
+async function readResults() {
+  const snapshot = run.value;
+  if (!snapshot) return;
+  const ids = new Set(snapshot.finished);
+  if (snapshot.collectionId && snapshot.manifestReady !== false) ids.add(snapshot.collectionId);
+  let error: UiError | null = null;
+  for (const id of ids) {
+    const current = resultCollection(id);
+    if (current) {
+      if (snapshot.finished.includes(id)) {
+        if (current.status === "done") continue;
+      } else if (snapshot.regeneration) {
+        const { frame, variant } = snapshot.regeneration;
+        const slot = current.frames.find(f => f.frame === frame && f.variant === variant);
+        if (slot && (slot.image || slot.status === "failed" || slot.status === "timeout" ||
+            (snapshot.status === "generating" && slot.status === "submitted"))) continue;
+      } else if (current.doneFrames === snapshot.done - (snapshot.collection - 1) * snapshot.frames * snapshot.variations) {
+        if (snapshot.status === "failed" && current.status === "failed") continue;
+        if (snapshot.status === "generating" && current.status === "running" &&
+            current.frames.find(f => f.status === "submitted")?.frame === snapshot.currentFrame) continue;
+      }
+    }
+    const started = new Map(collectionRevisions);
+    try {
+      const updated = await getCollection(id);
+      if (run.value?.startedAt !== snapshot.startedAt || run.value?.runId !== snapshot.runId) return;
+      const merged = mergeCollection(updated, started);
+      const index = app.collections.findIndex(c => c.id === id);
+      if (index >= 0) app.collections[index] = merged;
+      else if (snapshot.regeneration && app.extra?.id === id) app.extra = merged;
+      else app.collections.unshift(merged);
+    } catch (e) {
+      if (run.value?.startedAt !== snapshot.startedAt || run.value?.runId !== snapshot.runId) return;
+      error = describeError(e);
+    }
+  }
+  app.resultsError = error;
+}
+
+async function readLibrary() {
   const started = new Map(collectionRevisions);
   try {
     // The full index stays mounted in the store while viewing one collection.
     // Refresh only that record on detail polls, including regeneration and changes from other tabs.
     const id = ui.openCollection;
-    const known = id && (app.extra?.id === id || app.collections.some(c => c.id === id));
-    if (ui.view === "library" && id && known && app.collections.length) {
+    if (ui.view === "library" && id && app.collections.length) {
       const seq = detailSeq;
       const updated = await getCollection(id);
       if (seq !== detailSeq) return;
@@ -271,7 +341,7 @@ export const loadCollections = coalesced(async () => {
   if (ui.view === "library" && ui.openCollection && !app.collections.some((c) => c.id === ui.openCollection)) {
     await ensureCollection(ui.openCollection, true);
   }
-});
+}
 
 export const loadRuns = coalesced(async () => {
   try {
@@ -500,7 +570,8 @@ export function resetSettings() {
 
 export async function cancelGeneration() {
   const id = run.value?.runId;
-  if (!id || !running.value || run.value?.regeneration || run.value?.cancelRequested) return;
+  if (!id || !running.value || run.value?.regeneration || run.value?.cancelRequested || app.cancelling) return;
+  app.cancelling = true;
   app.startError = null;
   try {
     const state = await cancelRun(id);
@@ -511,6 +582,8 @@ export async function cancelGeneration() {
   } catch (e) {
     app.startError = describeError(e);
     void refreshStatus();
+  } finally {
+    app.cancelling = false;
   }
 }
 
@@ -531,7 +604,8 @@ export async function startGeneration(): Promise<boolean> {
     app.status = { director: app.status?.director, comfy: app.status?.comfy ?? { ok: true }, run: state };
     app.connection = "ok";
     schedule();
-    void loadRuns();
+    app.resultsError = null;
+    go("activity");
     return true;
   } catch (e) {
     app.startError = describeError(e);

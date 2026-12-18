@@ -124,6 +124,9 @@ export interface RunState {
   runId?: string;
   cancelRequested?: boolean;
   currentFrame?: number;
+  manifestReady?: boolean;
+  titles?: string[];
+  codex?: { model?: string; reasoningEffort?: string };
   /** NS-020: what Prompt Evolution did for this run. */
   taste?: { enabled: boolean | null; reason: string; error?: string; text: string };
   evolution?: { enabled: boolean; applied: boolean; reason?: string; error?: string };
@@ -159,6 +162,9 @@ export interface RunRecord {
   totalImages: number;
   imageModels: ImageModelAssignment | null;
   collectionIds: string[];
+  finishedAt?: string;
+  results?: { id: string; title: string; count: number; preview?: string }[];
+  personalized?: boolean;
   error?: string;
   errorCode?: ErrorCode;
   codex?: { model?: string | null; reasoningEffort?: string | null; seconds?: number };
@@ -216,7 +222,7 @@ export const tasteRequest = (format: CollectionFormat, action?: object) => json<
 export const getStatus = () => json<ApiStatus>("/api/status");
 export const getCollections = (limit: number | "all" = COLLECTIONS_LIMIT) => json<Collection[]>(`/api/collections?limit=${limit}`);
 export const getCollection = (id: string) => json<Collection>(`/api/collections/${encodeURIComponent(id)}`);
-export const getRuns = (limit = RUNS_LIMIT) => json<RunRecord[]>(`/api/runs?limit=${limit}`);
+export const getRuns = (limit = RUNS_LIMIT) => json<RunRecord[]>(`/api/runs?limit=${limit}&summary=1`);
 
 /** Body of POST /api/autopilot/start (NS-014 contract). */
 export interface StartRequest {

@@ -181,7 +181,8 @@ export function buildApp(d: AppDeps) {
 
   app.get("/api/runs", async (req) => {
     const limit = Math.min(Number((req.query as { limit?: string }).limit) || 20, 50);
-    return listRuns(batchesDir, limit, d.runner.active ? d.runner.state.runId : undefined);
+    return listRuns(batchesDir, limit, d.runner.active ? d.runner.state.runId : undefined,
+      (req.query as { summary?: string }).summary === "1" ? d.collectionsDir : undefined);
   });
 
   const activeId = () => (d.runner.active ? d.runner.state.collectionId : undefined);
@@ -365,6 +366,10 @@ export function buildApp(d: AppDeps) {
       reply.type("image/webp").header("cache-control", "private, max-age=3600");
       return reply.send(createReadStream(await getThumbnail(thumbsDir, id, p)));
     } catch {
+      // Live slots only accept decoded previews, never a possibly damaged PNG.
+      if ((req.query as { preview?: string }).preview === "1") {
+        return reply.code(422).header("cache-control", "no-store").type("text/plain").send("Preview unavailable");
+      }
       // Thumbnail failed: serve the untouched original instead.
       reply.type("image/png").header("x-thumbnail", "fallback");
       return reply.send(createReadStream(p));
