@@ -52,14 +52,6 @@ const repairable = (f: Frame) => (REPAIR_MODELS as readonly string[]).includes(f
 
 // ---- Оценка (NS-010: same tag ids, same API, saved at once; requests are serialised per collection) ----
 const hover = ref(0);
-// Refresh saved ratings from another tab, but never replace a note being edited.
-watch(() => props.c.feedback, (value, previous) => {
-  const d = draftOf(props.c);
-  if (d.saving || d.error) return;
-  if (d.note === (previous?.note ?? "")) d.note = value?.note ?? "";
-  d.rating = value?.rating ?? null;
-  d.tags = [...(value?.tags ?? [])];
-});
 const draft = computed(() => draftOf(props.c));
 
 const titles = { more: "Действия", feedback: "Оценка изображения", prompt: "Positive prompt", info: "Параметры генерации" };
