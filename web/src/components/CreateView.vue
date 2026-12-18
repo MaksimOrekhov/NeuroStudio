@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { MAX_SOURCE_PROMPT } from "../../../src/promptExpansion";
 import { computed } from "vue";
 import { compositionGuided } from "../request";
 import { describeRunError } from "../errors";
@@ -6,11 +7,15 @@ import { formats } from "../formats";
 import { COLLECTION_CHOICES } from "../models";
 import { nPlural, W } from "../ru";
 import {
-  app, cancelGeneration, canStart, comfyOk, form, go, loadCodex, missingCodexModel,
+  app, cancelGeneration, canStart, closeExpansion, comfyOk, expansionDraft, form, go, loadCodex, missingCodexModel, openExpansion,
   resetConstraints, run, running, startGeneration, total, unverifiedEffort,
 } from "../store";
+import ExpansionFields from "./ExpansionFields.vue";
 import ErrorNote from "./ErrorNote.vue";
 
+const newRenders = computed(() => expansionDraft.value ? expansionDraft.value.frames * expansionDraft.value.variations : 0);
+const expansionReady = computed(() => !expansionDraft.value ||
+  (!!expansionDraft.value.positive.trim() && expansionDraft.value.positive.length <= MAX_SOURCE_PROMPT));
 const constraints = computed(() => [
   form.poseMode === "auto" && "Позы из библиотеки",
   form.poseMode === "auto" && form.depthMode === "auto" && "Depth",
@@ -30,10 +35,16 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
 <template>
   <div class="create">
     <h1>Создание</h1>
-    <form @submit.prevent="canStart && startGeneration()">
+    <form @submit.prevent="canStart && expansionReady && startGeneration()">
+      <div v-if="expansionDraft" class="row mode">
+        <strong>Из промпта</strong>
+        <button type="button" class="link" @click="closeExpansion">Обычное создание</button>
+      </div>
+      <ExpansionFields v-if="expansionDraft" :draft="expansionDraft" />
+      <template v-else>
       <div class="row">
-        <label for="theme">Тема коллекции</label>
-        <small id="optional">Необязательно</small>
+        <label for="theme">Тема коллекции <small id="optional">· необязательно</small></label>
+        <button type="button" class="link" @click="openExpansion()">Из промпта</button>
       </div>
       <textarea id="theme" v-model="form.theme" rows="2" maxlength="200" aria-describedby="optional"
         placeholder="Например, древние богини. Оставьте пустым, и Codex предложит идею." />
@@ -59,13 +70,17 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
         <span>{{ constraints }}</span>
         <button type="button" class="link" @click="resetConstraints">Сбросить ограничения</button>
       </div>
+      </template>
       <hr />
-      <button class="create-button" type="submit" :disabled="!canStart">
+      <p v-if="expansionDraft" class="small muted expansion-total" aria-live="polite">
+        {{ nPlural(newRenders + Number(expansionDraft.includeOriginal), W.image) }} · {{ newRenders }} {{ newRenders === 1 ? "новая генерация" : newRenders >= 2 && newRenders <= 4 ? "новые генерации" : "новых генераций" }}
+      </p>
+      <button class="create-button" type="submit" :disabled="!canStart || !expansionReady">
         <span v-if="app.starting || running" class="spinner" />
         <svg v-else width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
           <path d="M10 4c1.2 6.2 2.8 7.8 9 9-6.2 1.2-7.8 2.8-9 9-1.2-6.2-2.8-7.8-9-9 6.2-1.2 7.8-2.8 9-9Z M19 2v6m-3-3h6"/>
         </svg>
-        <span aria-live="polite">{{ app.starting ? "Запуск…" : running ? "Идёт генерация" : "Создать " + nPlural(total, W.image) }}</span>
+        <span aria-live="polite">{{ app.starting ? "Запуск…" : running ? "Идёт генерация" : expansionDraft ? "Создать коллекцию" : "Создать " + nPlural(total, W.image) }}</span>
       </button>
 
       <div v-if="running && run" class="row progress" role="status">
@@ -90,6 +105,7 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
 </template>
 
 <style scoped>
+.mode, .expansion-total { margin-bottom: 12px; }
 .create { max-width: 720px; margin: auto; color: #f4f3fc; }
 form { background: #161720; border: 1px solid #323440; border-radius: 20px; padding: clamp(16px, 4vw, 30px); box-shadow: 0 20px 70px #0003; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }

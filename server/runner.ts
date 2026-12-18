@@ -1,3 +1,5 @@
+import type { ExpansionRecord } from "../src/promptExpansion.ts";
+import type { GalleryPrompt } from "./promptExpansion.ts";
 import { titleOf } from "../src/displayTitle.ts";
 import { resolveCollectionFormat, type CollectionFormat } from "../src/collectionFormat.ts";
 import { randomInt } from "node:crypto";
@@ -10,7 +12,7 @@ import { resolveComposition, type Composition } from "../src/composition.ts";
 import { buildJobs, runCollection, slugify, type FrameDepth, type Generation, type Manifest } from "../src/collection.ts";
 import { parseDepthChoice, type DepthChoice, type DepthMode } from "../src/depth.ts";
 import { DEPTH_DIR, MapIdentityError, adapterInstructions, appliedRecord, decideFrame, depthEnvironment, loadDepthLibrary, textRecord, uploadMap, type DepthEnvironment, type LibraryResult } from "../src/depthLibrary.ts";
-import type { PromptPlan } from "../src/promptPlan.ts";
+import { validateDistinctFramePrompts, type PromptPlan } from "../src/promptPlan.ts";
 import { MAX_FRAMES, autoMix, type ImageModelAssignment, type ImageModelId } from "../src/imageModels.ts";
 import { RunCancelled, runErrorCode, type ErrorCode } from "../src/errors.ts";
 import { listCollections } from "./collections.ts";
@@ -45,6 +47,7 @@ export interface RunState {
   /** Frames per collection and seed variants per frame. */
   frames: number;
   variations: number;
+  includesOriginal?: true;
   /** Image model per frame for this run (set at start, never changes). */
   imageModels?: ImageModelAssignment;
   /** Id of the batch folder in output/batches (= run id in GET /api/runs), returned on start. */
@@ -107,6 +110,7 @@ const idle = (): RunState => ({ status: "idle", done: 0, total: MAX_FRAMES, coll
 
 /** Everything a run needs, validated once at start and frozen: later changes to the request or the UI form cannot affect it. */
 export interface RunSettings {
+  expansion?: ExpansionRecord;
   theme?: string;
   collections: number;
   frames: number;
@@ -170,13 +174,15 @@ export class AutopilotRunner {
     poseSelection: PoseMode = "free",
     depth: DepthMode = "off",
     collectionFormat: CollectionFormat = resolveCollectionFormat(undefined, directorMode()),
+    expansion?: ExpansionRecord,
+    original?: GalleryPrompt,
   ): Promise<RunState> {
     if (depth === "auto" && poseSelection !== "auto") throw new RunError("INVALID_GENERATION_SETTINGS", 'depth conditioning needs poseSelection "auto"', 400);
     if (this.busy) throw new RunError("ALREADY_RUNNING", "An Autopilot run is already in progress", 409);
     this.busy = true; // synchronous lock: a concurrent second call cannot pass this line
     const imageModels: ImageModelAssignment = images ?? { mode: "auto", models: autoMix(MAX_FRAMES) as ImageModelId[] };
     const settings: RunSettings = deepFreeze(
-      structuredClone({ collectionFormat, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
+      structuredClone({ collectionFormat, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth, expansion }),
     );
     try {
       await this.deps.client.systemStats();
@@ -190,7 +196,8 @@ export class AutopilotRunner {
       codex: settings.codex,
       collectionFormat,
       theme,
-      total: settings.frames * variations * count,
+      total: settings.frames * variations * count + Number(!!original),
+      ...(original ? { includesOriginal: true } : {}),
       collections: count,
       frames: settings.frames,
       variations,
@@ -199,7 +206,7 @@ export class AutopilotRunner {
       ...(depth === "auto" ? { depth: { mode: "auto" as const } } : {}),
       startedAt: new Date().toISOString(),
     };
-    void this.execute(settings)
+    void this.execute(settings, original)
       .catch((e) => {
         this.state = { ...this.state, status: "failed", error: (e as Error).message, errorCode: runErrorCode(e), finishedAt: new Date().toISOString() };
       })
@@ -387,16 +394,19 @@ export class AutopilotRunner {
     return out;
   }
 
-  private async execute(cfg: RunSettings) {
-    const { collectionFormat, theme, collections: count, frames, variations, imageModels, composition, codex: sel, promptEvolution, poseSelection, depth } = cfg;
+  private async execute(cfg: RunSettings, original?: GalleryPrompt) {
+    const { collectionFormat, theme, collections: count, frames, variations, imageModels, composition, codex: sel, promptEvolution, poseSelection, depth, expansion } = cfg;
     const { collectionsDir, batchesDir, log } = this.deps;
-    const director = directorMode();
+    const director = expansion ? "freedom" : directorMode();
     const resolved = composition ? resolveComposition(composition, frames) : null;
-    const generation: Generation = { theme: theme ?? null, imageModels, composition: resolved };
+    const storedModels: ImageModelAssignment = original
+      ? { mode: "custom", models: [original.ref.model, ...imageModels.models] }
+      : imageModels;
+    const generation: Generation = { theme: theme ?? null, imageModels: storedModels, composition: resolved, ...(expansion ? { expansion } : {}) };
     // The run record exists BEFORE Codex is called, so a failed planning step is still in the history.
     const batchDir = join(batchesDir, `${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`);
     // Expose the ID synchronously in the 202 response, before the first status poll.
-    this.state = { ...this.state, runId: basename(batchDir) };
+    this.state = { ...this.state, runId: basename(batchDir), imageModels: storedModels };
     await mkdir(batchDir, { recursive: true });
     const codexMeta: { seconds?: number; tokens: unknown; model: string | null; reasoningEffort: string | null } = {
       tokens: null,
@@ -412,7 +422,8 @@ export class AutopilotRunner {
       count,
       frames,
       variations,
-      imageModels,
+      ...(expansion ? { expansion, totalImages: this.state.total } : {}),
+      imageModels: storedModels,
       composition: resolved, // what was requested per frame (after inheritance)
       promptEvolution: { enabled: promptEvolution, applied: false },
       status: "running" as "running" | "done" | "failed",
@@ -463,7 +474,7 @@ export class AutopilotRunner {
       const avoid = director === "classic" ? recent.map((c) => c.title) : [];
       let history: string;
       if (director === "freedom") {
-        const memory = await creativeMemory(collectionsDir, recent, theme);
+        const memory = expansion ? { ids: [], text: "" } : await creativeMemory(collectionsDir, recent, theme);
         await saveCreativeMemory(batchDir, memory);
         history = memory.text;
       } else {
@@ -506,15 +517,28 @@ export class AutopilotRunner {
       if (depthRun) await saveBatch();
 
       this.checkCancellation();
-      const r = await this.deps.plan({ director, collectionFormat, theme, avoid, count, composition, models: imageModels.models, model: sel.model, reasoningEffort: sel.reasoningEffort, ...(preferences ? { preferences } : {}), ...(history ? { history } : {}), ...(poses ? { poses } : {}) }); // all plans are validated before any GPU work
-      await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: true }, null, 2));
+      const r = await this.deps.plan({ director, collectionFormat, theme, avoid, count, composition, models: imageModels.models, model: sel.model, reasoningEffort: sel.reasoningEffort, ...(preferences ? { preferences } : {}), ...(history ? { history } : {}), ...(poses ? { poses } : {}), ...(expansion ? { expansion } : {}) }); // all plans are validated before any GPU work
       codexMeta.seconds = r.ms / 1000;
       codexMeta.tokens = r.tokens;
-      batch.plans = r.plans;
-      this.state = { ...this.state, titles: r.plans.map(p => titleOf(p.concept)) };
+      const plans = r.plans.map((plan): PromptPlan => {
+        if (original) {
+          return { ...plan, frames: [
+            { frame: 1, model: original.ref.model, positive: original.positive, summary: "Included original", summaryRu: "Исходное изображение" },
+            ...plan.frames.map(f => ({ ...f, frame: f.frame + 1 })),
+          ] };
+        }
+        if (expansion?.exactFirst) {
+          return { ...plan, frames: plan.frames.map((f, i) => i === 0 ? { ...f, positive: expansion.positive } : f) };
+        }
+        return plan;
+      });
+      if (expansion) for (const plan of plans) validateDistinctFramePrompts(plan.frames);
+      await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: true }, null, 2));
+      batch.plans = plans;
+      this.state = { ...this.state, titles: plans.map(p => titleOf(p.concept)) };
       await saveBatch();
 
-      for (const [i, plan] of r.plans.entries()) {
+      for (const [i, plan] of plans.entries()) {
         this.checkCancellation();
         const slug = slugify(plan.concept.title);
         const id = `${new Date().toISOString().slice(0, 10)}-${slug}-${Date.now().toString(36)}`;
@@ -530,7 +554,8 @@ export class AutopilotRunner {
         await runCollection({
           beforeSubmit: () => this.checkCancellation(),
           plan,
-          jobs: buildJobs(plan, this.deps.baseGraph, slug, variations, poses?.catalogVersion, frameDepth),
+          jobs: buildJobs(original ? { ...plan, frames: plan.frames.slice(1) } : plan, this.deps.baseGraph, slug, variations, poses?.catalogVersion, frameDepth),
+          ...(original ? { original: { ...original, seed: original.ref.seed } } : {}),
           dir: join(collectionsDir, id),
           client: this.deps.client,
           codex: { ...codexMeta, seconds: r.ms / 1000 },
@@ -546,7 +571,7 @@ export class AutopilotRunner {
       batch.status = "done";
       batch.finishedAt = new Date().toISOString();
       await saveBatch();
-      this.state = { ...this.state, status: "completed", currentFrame: undefined, done: frames * variations * count, finishedAt: batch.finishedAt };
+      this.state = { ...this.state, status: "completed", currentFrame: undefined, done: this.state.total, finishedAt: batch.finishedAt };
     } catch (e) {
       batch.status = "failed";
       batch.finishedAt = new Date().toISOString();

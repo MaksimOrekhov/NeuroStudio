@@ -212,11 +212,14 @@ export async function createFixture(base?: string) {
 export interface FakeBehaviour {
   /** Milliseconds a fake image takes. */
   imageMs?: number;
+  imageSize?: [width: number, height: number];
   /** Gates for deterministic live progress tests, without a real GPU or LLM. */
   beforePlan?: () => Promise<void>;
   beforeImage?: (index: number) => Promise<void>;
   /** Makes the fake Codex fail with this message. */
   planError?: Error;
+  /** Customize a planned scene for output validation tests. */
+  planPositive?: (frame: number, positive: string) => string;
   comfyDown?: boolean;
   codexDown?: boolean;
 }
@@ -225,7 +228,7 @@ export interface FakeBehaviour {
 export async function createFakeApp(opts: { fx: Awaited<ReturnType<typeof createFixture>>; port: number; behaviour?: FakeBehaviour; webDist?: string }) {
   const b: FakeBehaviour = opts.behaviour ?? {};
   const seen = { plan: [] as unknown[], submit: 0 };
-  const png = await placeholderPng(210, 1, 1, 320, 480);
+  const png = await placeholderPng(210, 1, 1, ...(b.imageSize ?? [320, 480]));
   // NS-031: repair graphs go to a fake that executes the final composite (the painted area turns flat pink); everything else as before.
   const rf = fakeComfy();
   const isRepair = (g: Record<string, unknown>) => RN.composite in g;
@@ -257,6 +260,7 @@ export async function createFakeApp(opts: { fx: Awaited<ReturnType<typeof create
       return {
         plans: Array.from({ length: o.count }, (_, i) => {
           const p = planV3(`Fake concept ${seen.plan.length}-${i + 1}`, o.models);
+          if (b.planPositive) for (const f of p.frames) f.positive = b.planPositive(f.frame, f.positive);
           p.concept.titleRu = titles[i % titles.length];
           // NS-026: in auto pose mode pick from the offered sample like Codex would (the last frame invents its own pose).
           if (o.poses) p.frames.forEach((f, j) => (f.poseId = j < p.frames.length - 1 ? (o.poses!.sample[j]?.id ?? "free") : "free"));

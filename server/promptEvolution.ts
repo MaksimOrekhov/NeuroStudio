@@ -530,7 +530,7 @@ export async function buildMemory(dir: string, limit = COLLECTION_LIMIT): Promis
 
     const byKey = new Map<string, Img>();
     for (const f of c.frames) {
-      if (!f.image) continue; // only finished images carry signals
+      if (!f.image || f.includedOriginal) continue; // a copied original contributes no second signal
       const fb = c.imageFeedback[`${f.frame}-${f.variant}`];
       if (fb) addReview(fb, { scope: "image", frame: f.frame, variant: f.variant, verdict: fb.verdict });
       byKey.set(`${f.frame}-${f.variant}`, {

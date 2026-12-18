@@ -126,6 +126,9 @@ export async function loadSource(dir: string, id: string, frame: number, variant
   // NS-031: a repaired variant's graph is a local repair of another image, not a generation graph: regenerating it would run the wrong
   // graph. Refused explicitly; its source variant (or the original) is regenerated instead.
   if (rec.repair || side.repair) {
+    if (rec.includedOriginal) {
+      throw new RegenError("REPAIR_NOT_REGENERABLE", "Скопированный оригинал был создан ремонтом. Его граф нельзя использовать для регенерации.", 409);
+    }
     const from = rec.sourceVariant ?? (side as { sourceVariant?: number }).sourceVariant;
     throw new RegenError("REPAIR_NOT_REGENERABLE", `frame ${frame} variant ${variant} was made by local repair${from ? ` of variant ${from}` : ""}; regenerate the source variant instead`, 409);
   }

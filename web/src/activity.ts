@@ -11,7 +11,7 @@ export function elapsed(start?: string, end?: string, now?: number) {
 
 export function outcome(r: Pick<RunRecord, "errorCode">) {
   if (r.errorCode === "RUN_CANCELLED") return "Отменено";
-  if (r.errorCode?.startsWith("CODEX_") || r.errorCode === "PLAN_INVALID") return "Ошибка планирования Codex";
+  if (r.errorCode?.startsWith("CODEX_") || r.errorCode === "PLAN_INVALID" || r.errorCode === "PLAN_DUPLICATE_PROMPTS") return "Ошибка планирования Codex";
   return r.errorCode === "COMFY_UNREACHABLE" ? "ComfyUI недоступен" : "Ошибка генерации";
 }
 

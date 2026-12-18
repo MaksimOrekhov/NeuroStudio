@@ -13,9 +13,11 @@ defineEmits<{ move: [frame: number, variant: number]; panel: [section: "more" | 
 // (frame, variant) from planning through the last manifest refresh.
 const slots = computed(() => {
   const r = props.run;
-  return Array.from({ length: r.frames * r.variations }, (_, i) => {
-    const frame = r.regeneration?.frame ?? Math.floor(i / r.variations) + 1;
-    const variant = r.regeneration?.variant ?? i % r.variations + 1;
+  const offset = Number(!!r.includesOriginal);
+  return Array.from({ length: r.frames * r.variations + offset }, (_, i) => {
+    const original = offset === 1 && i === 0;
+    const frame = r.regeneration?.frame ?? (original ? 1 : Math.floor((i - offset) / r.variations) + 1 + offset);
+    const variant = r.regeneration?.variant ?? (original ? 1 : (i - offset) % r.variations + 1);
     const f = props.c?.frames.find(x => x.frame === frame && x.variant === variant);
     const failed = f?.status === "failed" || f?.status === "timeout";
     const active = r.status === "generating" && r.collectionId === props.c?.id && f?.status === "submitted";
@@ -23,14 +25,14 @@ const slots = computed(() => {
       : r.errorCode === "RUN_CANCELLED" ? "Отменено"
       : r.status === "failed" ? "Не создано"
       : active ? "Генерируется…" : r.status === "completed" ? "Загрузка…" : "В очереди";
-    return { frame, variant, f, failed, active, text };
+    return { frame, variant, f, failed, active, text, original };
   });
 });
 </script>
 
 <template>
   <div class="slots" :class="'n' + slots.length">
-    <article v-for="{ frame, variant, f, failed, active, text } in slots" :key="frame + '-' + variant">
+    <article v-for="{ frame, variant, f, failed, active, text, original } in slots" :key="frame + '-' + variant">
       <button v-if="c && f?.image && f.status === 'done'" class="picture" :aria-disabled="!loaded.has(f.image)" :aria-label="'Открыть кадр ' + frame + ', вариант ' + variant" @click="loaded.has(f.image) && $emit('move', frame, variant)">
         <Thumb :id="c.id" :file="f.image" @ready="loaded.add(f.image)" :alt="'Кадр ' + frame" />
       </button>
@@ -40,7 +42,7 @@ const slots = computed(() => {
         {{ text }}
       </div>
       <div class="caption">
-        <b>{{ pad2(frame) }}<template v-if="run.variations > 1 || run.regeneration"> · {{ variant }}</template></b>
+        <b>{{ pad2(frame) }}<template v-if="original"> · Оригинал</template><template v-else-if="run.variations > 1 || run.regeneration"> · {{ variant }}</template></b>
         <ImageActions v-if="c && f?.image && f.status === 'done' && loaded.has(f.image)" :c="c" :f="f" :multiple="c.frames.some(x => x.frame === frame && x.variant !== variant)"
           @panel="(section, target) => $emit('panel', section, target)" />
       </div>

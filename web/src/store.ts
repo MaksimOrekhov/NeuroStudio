@@ -1,7 +1,7 @@
 import { selectableSingles } from "./lib";
 // Shared reactive state of the production UI: navigation, the Create form, the server-owned run state,
 // the library and the history. The server is the source of truth for a run: nothing here simulates progress.
-import { computed, reactive, watch } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { AUTO, COMPOSITION_FIELDS, INHERIT, resolveComposition } from "../../src/composition";
 import {
   ApiError,
@@ -42,7 +42,7 @@ import type { Settings } from "../../src/composition";
 import { pairKey } from "./arena";
 import { needsSelection } from "./lib";
 import { MAX_FRAMES, assignModels, autoMix, totalImages, type ModelMode } from "./models";
-import { blank, buildStartRequest, compositionGuided, defaultForm } from "./request";
+import { blank, buildExpansionRequest, buildStartRequest, compositionGuided, defaultForm, newExpansion, type ExpansionDraft } from "./request";
 
 import { generationSettings, restoreGeneration, SETTINGS_KEY } from "./settings";
 
@@ -387,6 +387,17 @@ const store = {
   },
 };
 
+export const expansionDraft = ref<ExpansionDraft | null>(null);
+export function openExpansion(gallery: Parameters<typeof newExpansion>[0] = null) {
+  expansionDraft.value = newExpansion(gallery);
+  app.startError = null;
+  go("create");
+}
+export function closeExpansion() {
+  expansionDraft.value = null;
+  app.startError = null;
+}
+
 export const form = reactive(Object.assign(defaultForm(), restoreGeneration(store.get(SETTINGS_KEY))));
 watch(() => generationSettings(form), s => store.set(SETTINGS_KEY, JSON.stringify(s)), { deep: true });
 
@@ -598,7 +609,7 @@ export async function startGeneration(): Promise<boolean> {
   if (app.starting || running.value) return false; // double click / second tab state: no second request
   app.starting = true;
   app.startError = null;
-  const req = buildStartRequest(form);
+  const req = expansionDraft.value ? buildExpansionRequest(form, expansionDraft.value) : buildStartRequest(form);
   try {
     const state = await startRun(req);
     statusSeq++; // any status request that was in flight before the 202 is now stale
