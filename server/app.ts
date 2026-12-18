@@ -187,7 +187,8 @@ export function buildApp(d: AppDeps) {
   const activeId = () => (d.runner.active ? d.runner.state.collectionId : undefined);
 
   app.get("/api/collections", async (req) => {
-    const limit = Math.min(Number((req.query as { limit?: string }).limit) || 20, 50);
+    const { limit: requested } = req.query as { limit?: string };
+    const limit = requested === "all" ? Infinity : Math.min(Number(requested) || 20, 50);
     return listCollections(d.collectionsDir, limit, activeId());
   });
 

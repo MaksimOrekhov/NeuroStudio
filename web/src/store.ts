@@ -50,6 +50,7 @@ export type View = "create" | "library" | "activity" | "settings";
 export const ui = reactive({
   view: "create" as View,
   storageError: false,
+  library: { query: "", filter: "all", sort: "newest", scroll: 0, expanded: false },
   /** Scene whose composition editor is expanded (0-based), or null. */
   openScene: null as number | null,
   /** Collection id open in Library detail, or null for the grid. */
@@ -67,6 +68,8 @@ export function toast(text: string) {
 let detailSeq = 0;
 export function go(view: View, collectionId: string | null = null, scroll = true) {
   detailSeq++; // invalidate a request from the previous open/closed detail, including reopening the same id
+  if (typeof window !== "undefined" && ui.view === "library" && !ui.openCollection) ui.library.scroll = window.scrollY;
+  if (view === "library" && !collectionId) ui.library.expanded = true; // direct detail links can still use the small list
   ui.view = view;
   ui.openCollection = view === "library" ? collectionId : null;
   if (view === "library") {
@@ -128,7 +131,6 @@ export const canStart = computed(() => !app.starting && !running.value && comfyO
   !missingCodexModel.value && !unverifiedEffort.value);
 export const pendingSelection = computed(() => app.collections.filter(needsSelection).length);
 
-/** Library shows what the API returned; the API caps the list, so the UI must not claim it is the whole history. */
 /** Polling replaces the list objects; results of slow requests are written to the CURRENT object of that collection. */
 const live = (c: Collection): Collection => app.collections.find((x) => x.id === c.id) ?? (app.extra?.id === c.id ? app.extra : c);
 
@@ -136,7 +138,13 @@ const live = (c: Collection): Collection => app.collections.find((x) => x.id ===
 const collectionRevisions = new Map<string, number>();
 const changedCollection = (id: string) => collectionRevisions.set(id, (collectionRevisions.get(id) ?? 0) + 1);
 function mergeCollection(incoming: Collection, started: Map<string, number>): Collection {
-  if (collectionRevisions.get(incoming.id) === started.get(incoming.id)) return incoming;
+  if (collectionRevisions.get(incoming.id) === started.get(incoming.id)) {
+    // A GET may arrive while the editor is unmounted (e.g. browsing the grid in another tab).
+    const draft = drafts[incoming.id];
+    if (draft && !draft.saving) syncDraft(draft, incoming.feedback);
+    syncImageNotes(incoming);
+    return incoming;
+  }
   const current = live(incoming);
   return { ...incoming, selections: current.selections, export: current.export, imageFeedback: current.imageFeedback, feedback: current.feedback };
 }
@@ -172,7 +180,8 @@ export async function refreshStatus(): Promise<void> {
     }
     const was = before?.status === "planning" || before?.status === "generating";
     const now = s.run.status === "planning" || s.run.status === "generating";
-    if (now || was !== now || before?.runId !== s.run.runId || ui.view === "library") void loadCollections();
+    const refreshLibrary = ui.view === "library" && (ui.openCollection || Date.now() - lastIndexRead >= 30_000);
+    if (now || was !== now || before?.runId !== s.run.runId || refreshLibrary) void loadCollections();
     if (now && ui.view === "activity") void loadRuns(); // the run record is written just after the 202
     if (was !== now || before?.runId !== s.run.runId) {
       void loadRuns();
@@ -197,7 +206,7 @@ export function startPolling() {
   stopped = false;
   if (typeof location !== "undefined" && location.hash) applyHash();
   void refreshStatus().then(schedule);
-  void loadCollections();
+  if (ui.view !== "library") void loadCollections(); // applyHash already requested the library
   void loadRuns();
   void loadCodex();
 }
@@ -232,13 +241,30 @@ function coalesced(fn: () => Promise<void>): () => Promise<void> {
   };
 }
 
+let lastIndexRead = 0;
 export const loadCollections = coalesced(async () => {
   const started = new Map(collectionRevisions);
   try {
-    app.collections = (await getCollections()).map((c) => mergeCollection(c, started));
+    // The full index stays mounted in the store while viewing one collection.
+    // Refresh only that record on detail polls, including regeneration and changes from other tabs.
+    const id = ui.openCollection;
+    const known = id && (app.extra?.id === id || app.collections.some(c => c.id === id));
+    if (ui.view === "library" && id && known && app.collections.length) {
+      const seq = detailSeq;
+      const updated = await getCollection(id);
+      if (seq !== detailSeq) return;
+      const index = app.collections.findIndex(c => c.id === id);
+      if (index >= 0) app.collections[index] = mergeCollection(updated, started);
+      else app.extra = mergeCollection(updated, started);
+      app.collectionsError = null;
+      return;
+    }
+    lastIndexRead = Date.now();
+    app.collections = (await getCollections(ui.library.expanded ? "all" : undefined)).map((c) => mergeCollection(c, started));
     app.collectionsLoaded = true;
     app.collectionsError = null;
   } catch (e) {
+    lastIndexRead = 0;
     app.collectionsError = describeError(e);
   }
   // Only the open detail needs an extra request when it is outside the current page, including during/after regeneration.
@@ -720,34 +746,53 @@ export interface FeedbackDraft {
   note: string;
   saving: boolean;
   error: string;
-  dirty: boolean;
+  /** Last confirmed note, independent of the current text and any pending PUT. */
+  savedNote: string;
 }
 export const drafts = reactive<Record<string, FeedbackDraft>>({});
 
-export function draftOf(c: Collection): FeedbackDraft {
-  return (drafts[c.id] ??= { rating: c.feedback?.rating ?? null, tags: [...(c.feedback?.tags ?? [])], note: c.feedback?.note ?? "", saving: false, error: "", dirty: false });
+function syncDraft(d: FeedbackDraft, feedback: Feedback | null) {
+  d.rating = feedback?.rating ?? null;
+  d.tags = [...(feedback?.tags ?? [])];
+  if (d.note === d.savedNote) d.note = feedback?.note ?? "";
+  d.savedNote = feedback?.note ?? "";
 }
 
-/** Sends the latest draft; if it changed while a request was in flight, sends once more afterwards. One request at a time. */
+export function draftOf(c: Collection): FeedbackDraft {
+  if (!drafts[c.id]) {
+    const d = { rating: null, tags: [], note: "", savedNote: "", saving: false, error: "" };
+    syncDraft(d, live(c).feedback);
+    drafts[c.id] = d;
+  }
+  return drafts[c.id];
+}
+
+/** Compare against what was actually sent. The previous server value may itself be
+ * the user's new choice (especially when clearing a note while a save is pending). */
 export async function persistFeedback(c: Collection): Promise<void> {
   const d = draftOf(c);
-  d.dirty = true;
   if (d.saving) return;
   d.saving = true;
   d.error = "";
   try {
-    while (d.dirty) {
-      d.dirty = false;
+    for (;;) {
       const sent = { rating: d.rating, tags: [...d.tags], note: d.note };
+      const changed = () => d.note !== sent.note || d.rating !== sent.rating ||
+        d.tags.length !== sent.tags.length || d.tags.some((tag, i) => tag !== sent.tags[i]);
       try {
-        const r = await saveFeedback(c.id, sent);
+        const { feedback } = await saveFeedback(c.id, sent);
         changedCollection(c.id);
-        live(c).feedback = r.feedback as Feedback | null;
+        live(c).feedback = feedback;
+        d.savedNote = feedback?.note ?? "";
+        if (changed()) continue;
+        d.note = d.savedNote;
+        return;
       } catch (e) {
+        if (changed()) continue; // submit the newer snapshot, never retry the failed one
         const u = describeError(e);
         d.error = u.message + (u.details ? ` (${u.details})` : "");
-        d.dirty = false; // no automatic retry: the next user change sends the then-current draft again
-        break;
+        syncDraft(d, live(c).feedback);
+        return;
       }
     }
   } finally {
@@ -769,7 +814,7 @@ export function toggleTag(c: Collection, tag: string) {
 }
 export function saveNote(c: Collection) {
   const d = draftOf(c);
-  if (d.note !== (c.feedback?.note ?? "")) void persistFeedback(c);
+  if (d.note !== d.savedNote) void persistFeedback(c);
 }
 
 // ---------- Image feedback (NS-018): like / dislike + reasons for one image; independent of Best ----------
@@ -813,6 +858,49 @@ export const toggleImageTag = (c: Collection, frame: number, variant: number, ta
   queueImageFeedback(c, frame, variant, (cur) => (cur ? { verdict: cur.verdict, tags: cur.tags.includes(tag) ? cur.tags.filter((t) => t !== tag) : [...cur.tags, tag] } : null));
 export const saveImageNote = (c: Collection, frame: number, variant: number, note: string): Promise<void> =>
   queueImageFeedback(c, frame, variant, (cur) => cur && (cur.note ?? "") !== note.trim() ? { note } : null);
+
+// Keep a failed or in-flight note across panel closure and navigation. Never apply it to another variant.
+export const imageNotes = reactive<Record<string, string>>({});
+const pendingNotes = new Map<string, Promise<void>>();
+// A field edited back to its saved value should follow the next server refresh.
+function syncImageNotes(incoming: Collection) {
+  const prefix = incoming.id + "/";
+  for (const key of Object.keys(imageNotes)) {
+    if (!key.startsWith(prefix) || pendingNotes.has(key)) continue;
+    const slot = key.slice(prefix.length);
+    const previous = live(incoming).imageFeedback[slot];
+    const next = incoming.imageFeedback[slot];
+    if ((previous && imageNotes[key] === (previous.note ?? "")) ||
+        (next && imageNotes[key] === (next.note ?? ""))) delete imageNotes[key];
+  }
+}
+
+export function persistImageNote(c: Collection, frame: number, variant: number): Promise<void> {
+  const slot = frame + "-" + variant;
+  const key = c.id + "/" + slot;
+  const pending = pendingNotes.get(key);
+  if (pending) return pending;
+  if (imageNotes[key] === undefined) return Promise.resolve();
+
+  const save = async () => {
+    while (imageNotes[key] !== undefined) {
+      const sent = imageNotes[key];
+      await saveImageNote(c, frame, variant, sent);
+      if (imageNotes[key] !== sent) continue;
+      const saved = live(c).imageFeedback[slot];
+      if (!saved) {
+        // A second tab may have removed the verdict. Never recreate it or discard the text.
+        imageFbError[c.id] ??= "Оценка изображения снята. Комментарий остался в черновике.";
+      } else if ((saved.note ?? "") === sent.trim()) {
+        delete imageNotes[key];
+      }
+      return;
+    }
+  };
+  const task = save().finally(() => pendingNotes.delete(key));
+  pendingNotes.set(key, task);
+  return task;
+}
 
 // ---------- Image Arena (NS-019): pairwise comparisons of variants of one frame; independent of Best and image feedback ----------
 

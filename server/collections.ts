@@ -347,9 +347,13 @@ export async function listCollections(dir: string, limit = 20, activeId?: string
   } catch {
     return [];
   }
-  const all = (await Promise.all(names.filter((n) => ID.test(n)).map((n) => readCollection(dir, n, activeId)))).filter(
-    (c): c is CollectionView => c !== null,
-  );
+  // Bound concurrent file reads even when the library holds hundreds of collections.
+  const ids = names.filter(n => ID.test(n));
+  const all: CollectionView[] = [];
+  for (let i = 0; i < ids.length; i += 16) {
+    const group = await Promise.all(ids.slice(i, i + 16).map(id => readCollection(dir, id, activeId)));
+    for (const c of group) if (c) all.push(c);
+  }
   return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
 }
 
