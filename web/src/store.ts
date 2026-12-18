@@ -809,7 +809,12 @@ async function saveSelections(c: Collection, changes: { frame: number; variant: 
   if (bestBusy[c.id] || !changes.length) return;
   bestBusy[c.id] = true;
   delete bestError[c.id];
-  pendingExportCount[c.id] = Object.keys(c.selections).length + (changes[0].variant === null ? -1 : changes.length);
+  const selectedFrames = new Set(Object.keys(c.selections));
+  for (const { frame, variant } of changes) {
+    if (variant === null) selectedFrames.delete(String(frame));
+    else selectedFrames.add(String(frame));
+  }
+  pendingExportCount[c.id] = selectedFrames.size;
   try {
     for (const { frame, variant } of changes) {
       const r = await apiSelectBest(c.id, frame, variant);
