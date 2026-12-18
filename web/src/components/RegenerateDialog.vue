@@ -35,7 +35,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
             <span class="muted">Модель изображения:</span>
             <span class="dot" :style="{ background: model?.color }" /> <b>{{ model?.name ?? regen.model }}</b>
           </p>
-          <label class="lab" for="rg-text">Positive prompt<span v-if="regen.edited" class="tagc">Промпт изменён</span></label>
+          <label class="lab" for="rg-text">Промпт<span v-if="regen.edited" class="tagc">Промпт изменён</span></label>
           <textarea id="rg-text" v-model="regen.text" lang="en" spellcheck="false" rows="9" :disabled="blocked" />
           <template v-if="regen.depth">
             <label class="sw">

@@ -7,7 +7,7 @@ const props = defineProps<{ c: Collection; f: Frame; multiple: boolean; viewer?:
 defineEmits<{ panel: [section: "more" | "feedback" | "prompt", f: Frame] }>();
 const feedback = computed(() => props.c.imageFeedback[props.f.frame + "-" + props.f.variant]);
 const best = computed(() => props.c.selections[props.f.frame] === props.f.variant);
-const bestLabel = computed(() => props.multiple ? best.value ? "Снять Best" : "Выбрать лучшим (Best)" : best.value ? "Исключить из ZIP" : "Включить в ZIP");
+const bestLabel = computed(() => props.multiple ? best.value ? "Снять отметку «Лучший вариант»" : "Лучший вариант" : best.value ? "Исключить из ZIP" : "Включить в ZIP");
 </script>
 
 <template>
@@ -16,7 +16,7 @@ const bestLabel = computed(() => props.multiple ? best.value ? "Снять Best"
     <button class="dislike" :aria-pressed="feedback?.verdict === 'dislike'" aria-label="Не нравится" title="Не нравится (D)" @click="toggleVerdict(c, f.frame, f.variant, 'dislike')"><ReviewIcon name="dislike" /></button>
     <button v-if="feedback" class="why" :class="{ annotated: feedback.tags.length || feedback.note }" aria-label="Причины и комментарий" title="Причины и комментарий" @click="$emit('panel', 'feedback', f)"><ReviewIcon name="note" /></button>
     <button class="best" :disabled="bestBusy[c.id]" :aria-pressed="best" :title="bestLabel + ' (B)'" :aria-label="bestLabel" @click="chooseBest(c, f.frame, f.variant)"><ReviewIcon :name="multiple ? 'star' : 'check'" /></button>
-    <button v-if="viewer" title="Positive prompt" aria-label="Positive prompt" @click="$emit('panel', 'prompt', f)"><ReviewIcon name="text" /></button>
+    <button v-if="viewer" title="Промпт" aria-label="Промпт" @click="$emit('panel', 'prompt', f)"><ReviewIcon name="text" /></button>
     <a v-if="viewer && f.image" :href="imageUrl(c.id, f.image, true)" download title="Скачать оригинал" aria-label="Скачать оригинал"><ReviewIcon name="download" /></a>
     <button :disabled="running || regen.submitting || repair.submitting || !!f.repair"
       :title="f.repair ? 'Перегенерируйте исходный вариант ' + f.sourceVariant : running ? 'Идёт генерация' : 'Перегенерировать кадр'"

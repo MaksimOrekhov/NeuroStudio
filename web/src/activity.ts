@@ -15,6 +15,11 @@ export function outcome(r: Pick<RunRecord, "errorCode">) {
   return r.errorCode === "COMFY_UNREACHABLE" ? "ComfyUI недоступен" : "Ошибка генерации";
 }
 
+export function failedBeforeImages(r?: RunState | null) {
+  return r?.status === "failed" && r.errorCode !== "RUN_CANCELLED" &&
+    !r.done && !r.collectionId && !r.finished.length;
+}
+
 export function stage(r: RunState) {
   if (r.status === "failed") return outcome(r);
   if (r.status === "completed") return "Генерация завершена";

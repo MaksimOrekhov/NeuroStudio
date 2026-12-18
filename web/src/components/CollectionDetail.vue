@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
-import { exportUrl, imageUrl, type Collection, type Frame } from "../api";
-import { badgeOf, descriptionOf, exportInfo, isRegenerating, pad2, scenesOf, titleOf, unknownFrames, type Scene } from "../lib";
+import { imageUrl, type Collection, type Frame } from "../api";
+import { badgeOf, descriptionOf, isRegenerating, pad2, scenesOf, titleOf, unknownFrames, type Scene } from "../lib";
 import { REPAIR_MODELS } from "../models";
 import { BAD_TAGS, GOOD_TAGS, nPlural, W } from "../ru";
 import { bestError, closeRegen, closeRepair, draftOf, go, imageFbError, openRepair, rate, regen, repair, run, running, saveNote, toggleTag } from "../store";
@@ -16,12 +16,12 @@ import RegenerateDialog from "./RegenerateDialog.vue";
 import RepairDialog from "./RepairDialog.vue";
 import Thumb from "./Thumb.vue";
 import Viewer from "./Viewer.vue";
+import ExportActions from "./ExportActions.vue";
 import LiveGrid from "./LiveGrid.vue";
 
 const props = defineProps<{ c: Collection; live?: boolean }>();
 
 const scenes = computed(() => scenesOf(props.c));
-const exp = computed(() => exportInfo(props.c));
 const badge = computed(() => badgeOf(props.c));
 const unknown = computed(() => unknownFrames(props.c));
 
@@ -55,7 +55,7 @@ const repairable = (f: Frame) => (REPAIR_MODELS as readonly string[]).includes(f
 const hover = ref(0);
 const draft = computed(() => draftOf(props.c));
 
-const titles = { more: "Действия", feedback: "Оценка изображения", prompt: "Positive prompt", info: "Параметры генерации" };
+const titles = { more: "Действия", feedback: "Оценка изображения", prompt: "Промпт", info: "Параметры генерации" };
 const panel = ref<keyof typeof titles | "collection" | "concept" | null>(null);
 const target = ref<Frame>();
 const item = computed(() => props.c.frames.find(f => f.frame === target.value?.frame && f.variant === target.value.variant));
@@ -96,11 +96,9 @@ onBeforeUnmount(() => {
           <button v-for="n in 5" :key="n" class="star" :class="{ on: n <= (hover || draft.rating || 0) }" role="radio" :aria-checked="draft.rating === n" :title="draft.rating === n ? 'Снять оценку' : n + ' из 5'" :aria-label="`${n} из 5`" @mouseenter="hover = n" @click="rate(c, n)">★</button>
           </div>
           <button class="icon" aria-label="Отзыв о коллекции" title="Теги и комментарий к коллекции" @click="panel = 'collection'"><ReviewIcon name="note" /></button>
-          <a v-if="exp.ready" class="download" :href="exportUrl(c.id)" download :title="exp.message"><ReviewIcon name="download" /> Скачать ZIP · {{ exp.resolved }}</a>
-          <button v-else class="download" disabled :title="exp.message"><ReviewIcon name="download" /> Скачать ZIP</button>
+          <ExportActions :c="c" />
         </div>
       </div>
-      <p v-if="!exp.ready" class="hint">{{ exp.message }}</p>
       <details v-if="c.status === 'failed' || c.status === 'interrupted'" class="note warn">
         <summary>Сохранено {{ c.doneFrames }} из {{ c.frames.length }} · Подробности</summary>
         {{ c.frames.find(f => f.error)?.error }} Недостающие изображения не создаются автоматически.
@@ -134,7 +132,7 @@ onBeforeUnmount(() => {
                   :aria-label="'Вариант ' + v.variant" :title="v.image ? 'Вариант ' + v.variant : stateText(v.status, v)" @click="viewing[s.frame] = v.variant">
                   <Thumb v-if="v.image" :id="c.id" :file="v.image" />
                   <span v-else>{{ v.variant }}</span>
-                  <span v-if="c.selections[s.frame] === v.variant" class="selected" title="Best">★</span>
+                  <span v-if="c.selections[s.frame] === v.variant" class="selected" title="Лучший вариант">★</span>
                 </button>
               </div>
               <button v-if="s.variants.filter(v => v.image).length > 1" class="arena" title="Сравнить варианты в Arena" @click="arenaFrame = s.frame">
@@ -164,7 +162,7 @@ onBeforeUnmount(() => {
     <ReviewPanel v-else-if="panel && item" :title="titles[panel] + ' · ' + item.frame + ' / ' + item.variant" @close="closePanel">
       <div v-if="panel === 'more'" class="menu">
         <a v-if="item.image" :href="imageUrl(c.id, item.image, true)" download><ReviewIcon name="download" /> Скачать оригинал PNG</a>
-        <button @click="panel = 'prompt'"><ReviewIcon name="text" /> Positive prompt</button>
+        <button @click="panel = 'prompt'"><ReviewIcon name="text" /> Промпт</button>
         <button @click="panel = 'info'"><ReviewIcon name="info" /> Параметры генерации</button>
         <button :disabled="busyRegen || !repairable(item)" @click="startRepair(item)"><ReviewIcon name="repair" /> Исправить область</button>
         <small v-if="!repairable(item)" class="muted">Ремонт доступен только для Crimson Oath v0.3.</small>
@@ -183,7 +181,7 @@ onBeforeUnmount(() => {
 <style scoped>
 :global(body:has(.detail [aria-modal=true], .detail dialog[open])) { overflow: hidden; }
 .detail { margin: auto; }
-.backlink, .icon, .arena, .download, .menu > :is(a,button) {
+.backlink, .icon, .arena, .menu > :is(a,button) {
   display: inline-flex; gap: 7px; align-items: center; padding: 8px; border-radius: 9px;
   background: none; border: 0; color: var(--text-2); text-decoration: none;
 }
@@ -193,10 +191,6 @@ onBeforeUnmount(() => {
 .head, .tools { flex-wrap: wrap; }
 h1 { font-size: clamp(24px, 2vw, 32px); line-height: 1.2; letter-spacing: -.8px; overflow-wrap: anywhere; }
 .tools { margin-left: auto; }
-.download { background: #b4a2ff; color: #181229; font-weight: 600; padding: 10px 16px; margin-left: 10px; }
-a.download:hover { background: #cbbfff; }
-.download:disabled { background: #272837; color: #a4a4b8; }
-.hint { color: #adb0c0; font-size: 13px; text-align: right; margin-top: 5px; }
 .note { margin-top: 12px; overflow-wrap: anywhere; }
 summary { cursor: pointer; }
 .scenes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(10px, 1.1vw, 24px); margin-top: 22px; justify-content: center; }
@@ -237,7 +231,6 @@ button.img:hover { box-shadow: 0 0 0 2px var(--accent-2); }
 }
 @media (max-width: 800px) {
   .tools { width: 100%; margin-top: 6px; gap: 3px; }
-  .download { margin-left: auto; font-size: 13px; padding: 9px; }
   .star { font-size: 22px; padding: 0 1px; }
   .icon { padding: 6px; }
 }

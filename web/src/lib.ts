@@ -5,7 +5,7 @@ import { W, nPlural } from "./ru";
 export const pad2 = (n: number) => String(n).padStart(2, "0");
 
 /** Russian title if the plan had one, else the original (older collections). */
-export const titleOf = (c: Pick<Collection, "title" | "titleRu">) => c.titleRu || c.title;
+export { titleOf } from "../../src/displayTitle";
 export const descriptionOf = (c: Pick<Collection, "description" | "descriptionRu">) => c.descriptionRu || c.description;
 /** Russian shot brief if present, else the original English one. */
 export const summaryOf = (f: Pick<Frame, "summary" | "summaryRu">) => f.summaryRu || f.summary;
@@ -37,9 +37,9 @@ export function exportInfo(c: Collection): { ready: boolean; resolved: number; t
   const total = c.frameCount;
   const resolved = c.export.resolved;
   if (c.export.ready) return { ready: true, resolved, total, message: `Выбрано: ${resolved} из ${total} · исходные PNG` };
-  if (resolved > 0) return { ready: false, resolved, total, message: "Выбранное изображение недоступно на диске" };
+  if (resolved > 0 || Object.keys(c.selections).length) return { ready: false, resolved, total, message: "Выбранное изображение недоступно на диске" };
   if (!c.frames.some((f) => f.image)) return { ready: false, resolved, total, message: "Нет готового изображения: нечего выбирать" };
-  return { ready: false, resolved, total, message: "Выберите хотя бы одно изображение." };
+  return { ready: false, resolved, total, message: "Выберите изображения для скачивания" };
 }
 
 /** Variants differ per frame after regeneration: "× 2 варианта" when all frames have the same number, else a range. */
@@ -83,4 +83,11 @@ export function filterLibrary(collections: Collection[], { query, filter, sort }
     const score = sort === "rating" ? (b.feedback?.rating ?? 0) - (a.feedback?.rating ?? 0) : 0;
     return score || (sort === "oldest" ? 1 : -1) * a.createdAt.localeCompare(b.createdAt);
   });
+}
+
+/** Never infer a winner in a collection with alternatives, including regenerations. */
+export function selectableSingles(c: Collection) {
+  const scenes = scenesOf(c);
+  if (c.variations > 1 || scenes.some(s => s.variants.length > 1)) return [];
+  return c.frames.filter(f => f.image && f.status === "done" && c.selections[f.frame] === undefined);
 }

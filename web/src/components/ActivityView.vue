@@ -5,11 +5,11 @@ const tasteReason: Record<string, string> = {
   "no-eligible": "Нет подходящих рекомендаций для этого запуска",
 };
 import { computed, ref, watch } from "vue";
-import { elapsed, stage } from "../activity";
-import { exportUrl } from "../api";
+import { elapsed, failedBeforeImages, stage } from "../activity";
+import ExportActions from "./ExportActions.vue";
 import { describeRunError } from "../errors";
 import { formats } from "../formats";
-import { exportInfo, pad2, titleOf } from "../lib";
+import { pad2, titleOf } from "../lib";
 import { formula, modelUsage, sceneList } from "../models";
 import { dateFullRu, effortRu } from "../ru";
 import { app, cancelGeneration, go, resultCollection, run as r, running } from "../store";
@@ -29,9 +29,10 @@ watch(running, (active, _, cleanup) => {
 
 const cancelled = computed(() => r.value?.errorCode === "RUN_CANCELLED");
 const failed = computed(() => r.value?.status === "failed" && !cancelled.value);
+const planningFailed = computed(() => failedBeforeImages(r.value));
 const groups = computed(() => {
   const x = r.value;
-  if (!x || x.status === "idle") return [];
+  if (!x || x.status === "idle" || planningFailed.value) return [];
   return Array.from({ length: x.collections }, (_, i) => {
     const id = x.finished[i] ?? (x.collection === i + 1 ? x.collectionId : undefined);
     const c = id ? resultCollection(id) : undefined;
@@ -54,9 +55,9 @@ const groups = computed(() => {
           <button v-if="running && !r.regeneration && r.runId" class="btn sm cancel"
             :disabled="app.cancelling || r.cancelRequested || app.connection !== 'ok' || (r.done + 1 === r.total && !!r.currentFrame)"
             @click="cancelGeneration">{{ r.cancelRequested ? "Останавливаем…" : "Отменить" }}</button>
-          <button v-if="!running" class="btn primary sm create" @click="go('create')">Создать коллекцию</button>
+          <button v-if="!running" class="btn primary sm create" @click="go('create')">{{ planningFailed ? "Вернуться к созданию" : "Создать коллекцию" }}</button>
         </div>
-        <div class="track" role="progressbar" aria-label="Готовые изображения" :aria-valuenow="r.done" :aria-valuemax="r.total">
+        <div v-if="!planningFailed" class="track" role="progressbar" aria-label="Готовые изображения" :aria-valuenow="r.done" :aria-valuemax="r.total">
           <div :style="{ width: (100 * r.done / r.total) + '%' }" />
         </div>
         <ErrorNote v-if="failed" :error="describeRunError(r.error, r.errorCode)" />
@@ -71,8 +72,7 @@ const groups = computed(() => {
           <h2 :title="group.title">{{ group.title }}</h2>
           <template v-if="group.c">
             <button class="library" @click="go('library', group.c.id)">В библиотеку <ReviewIcon name="right" /></button>
-            <a v-if="group.c.export.ready" class="zip" :href="exportUrl(group.c.id)" download><ReviewIcon name="download" /> ZIP · {{ group.c.export.resolved }}</a>
-            <button v-else class="zip" :title="exportInfo(group.c).message" disabled><ReviewIcon name="download" /> ZIP</button>
+            <ExportActions :c="group.c" />
           </template>
         </header>
         <CollectionDetail v-if="group.c" :key="group.c.id" :c="group.c" live />
@@ -105,7 +105,7 @@ const groups = computed(() => {
 
 <style scoped>
 .activity { max-width:1770px; margin:auto; }
-.headline, header, .metrics, .library, .zip { display:flex; align-items:center; gap:12px; }
+.headline, header, .metrics, .library { display:flex; align-items:center; gap:12px; }
 .headline { min-height:40px; }
 h1 { margin-right:auto; font-size:clamp(23px,2.1vw,32px); line-height:1.2; letter-spacing:-.7px; }
 .metrics { font-size:17px; font-variant-numeric:tabular-nums; white-space:nowrap; gap:20px; margin-right:12px; }
@@ -121,10 +121,8 @@ header { min-height:38px; margin-bottom:13px; gap:10px; }
 .index { padding:4px 8px; font-size:13px; background:var(--panel-2); color:var(--muted); border-radius:7px; }
 .current .index { background:var(--accent-soft); color:var(--accent-2); }
 h2 { font-size:clamp(18px,1.45vw,23px); letter-spacing:-.35px; margin-right:auto; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.library, .zip { text-decoration:none; white-space:nowrap; background:none; border:none; font-size:14px; gap:3px; color:var(--text-2); padding:7px; border-radius:8px; }
-.library:hover, .zip:hover:not(:disabled) { color:var(--accent-2); background:var(--panel-2); }
-.zip { color:var(--accent-2); gap:7px; background:var(--accent-soft); padding:7px 12px; }
-.zip:disabled { background:var(--panel-2); color:var(--muted); }
+.library { text-decoration:none; white-space:nowrap; background:none; border:none; font-size:14px; gap:3px; color:var(--text-2); padding:7px; border-radius:8px; }
+.library:hover { color:var(--accent-2); background:var(--panel-2); }
 .params { margin-top:25px; color:var(--text-2); font-size:14px; overflow-wrap:anywhere; }
 .params p { margin-top:8px; white-space:pre-wrap; }
 summary { cursor:pointer; width:fit-content; }

@@ -1,3 +1,4 @@
+import { titleOf } from "../src/displayTitle.ts";
 import { isCollectionFormat, type CollectionFormat } from "../src/collectionFormat.ts";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -62,8 +63,7 @@ export async function readRun(dir: string, id: string, activeRunId?: string): Pr
   }
 }
 
-// Only on explicit history reads. Read the small manifests, not full collection
-// views, feedback, prompts or original PNGs. Later repairs are not batch output.
+// Only on explicit history reads. Older collections may lack a localized plan.
 async function summarize(run: RunView, batches: string, collections: string) {
   run.results = [];
   for (const id of run.collectionIds) {
@@ -72,7 +72,11 @@ async function summarize(run: RunView, batches: string, collections: string) {
       const m = JSON.parse(await readFile(join(collections, id, "collection.json"), "utf8"));
       const ready = m.frames.filter((f: { status: string; png?: string; variant: number; sourceVariant?: number }) =>
         f.status === "done" && !f.sourceVariant && (f.variant ?? 1) <= run.variations && typeof f.png === "string");
-      run.results.push({ id, title: m.title, count: ready.length, preview: ready[0]?.png });
+      let titleRu: string | undefined;
+      try {
+        titleRu = JSON.parse(await readFile(join(collections, id, "prompt-plan.json"), "utf8")).concept?.titleRu;
+      } catch { /* Optional, as in readCollection. */ }
+      run.results.push({ id, title: titleOf({ titleRu, title: m.title, id }), count: ready.length, preview: ready[0]?.png });
     } catch { /* Missing or unreadable collection: keep the batch in history. */ }
   }
   try {
