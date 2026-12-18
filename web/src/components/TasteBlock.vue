@@ -61,13 +61,13 @@ watch(() => form.collectionFormat, () => load(), { immediate: true });
       </label>
       <p class="muted small" aria-live="polite">
         {{ formats[form.collectionFormat].name }} · {{ view.enabled ? 'В запросе ' + view.stats.applied : 'Профиль выключен' }}
-        · новых или обновлённых отзывов {{ view.stats.pending }} · снято {{ view.stats.removed }} · изменений Best и Arena {{ view.stats.pendingChoices }}
+        · новых или обновлённых отзывов {{ view.stats.pending }} · снято {{ view.stats.removed }} · изменений выбора лучших вариантов и Arena {{ view.stats.pendingChoices }}
       </p>
       <details @toggle="($event.target as HTMLDetailsElement).open && !busy && load()">
         <summary>Профиль и основания · проверенных выводов {{ view.findings.length }}</summary>
         <p class="muted small">Всего коллекций {{ view.stats.collections }} · с обратной связью {{ view.stats.withFeedback }} · с основаниями {{ view.stats.withReasons }}</p>
         <p v-if="view.invalid.length">Пропущено из-за изменения или удаления источников · {{ view.invalid.length }} ({{ view.invalid.join(", ") }})</p>
-        <p class="muted small">{{ view.stats.likes }} Like · {{ view.stats.dislikes }} Dislike · {{ view.stats.stars }} со звёздами · {{ view.stats.notes }} заметок · {{ view.stats.best }} Best · {{ view.stats.arena }} пар Arena</p>
+        <p class="muted small">{{ view.stats.likes }} Like · {{ view.stats.dislikes }} Dislike · {{ view.stats.stars }} со звёздами · {{ view.stats.notes }} заметок · {{ view.stats.best }} лучших вариантов · {{ view.stats.arena }} пар Arena</p>
         <p v-if="view.createdAt">{{ view.mode === 'local' ? 'Локальные теги' : 'Анализ Codex' }} · {{ new Date(view.createdAt).toLocaleString('ru') }}</p>
         <div class="line">
           <button class="link" :disabled="busy" @click="load({ action: 'local' })">Собрать по тегам локально</button>

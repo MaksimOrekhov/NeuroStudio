@@ -23,7 +23,7 @@ const status = (h: RunRecord) => h.status === "completed" ? "Завершено"
     <article v-for="h in records" :key="h.id">
       <div class="info">
         <time>{{ Number.isFinite(Date.parse(h.createdAt)) ? dateFullRu(h.createdAt) : "Дата неизвестна" }}</time>
-        <h3>{{ h.theme || h.results?.[0]?.title || "Без темы" }}</h3>
+        <h3>{{ h.theme || (h.collections > 1 ? "Коллекций: " + h.collections : h.results?.[0]?.title || "Без темы") }}</h3>
         <div class="stats">
           <span :class="h.errorCode === 'RUN_CANCELLED' ? '' : h.status">{{ status(h) }}</span>
           <span>{{ historyCount(h) }} из {{ h.totalImages }}</span>
@@ -32,7 +32,7 @@ const status = (h: RunRecord) => h.status === "completed" ? "Завершено"
       </div>
       <div class="links">
         <button v-for="c in h.results" :key="c.id" @click="go('library', c.id)">
-          <span v-if="c.preview" class="mini"><Thumb :id="c.id" :file="c.preview" preview :online="app.connection === 'ok'" /></span>
+          <span v-if="c.preview" class="mini"><Thumb :id="c.id" :file="c.preview" /></span>
           <span>{{ c.title }}</span>
         </button>
       </div>

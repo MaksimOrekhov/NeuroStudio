@@ -296,7 +296,7 @@ test("library: 1, 2, 3 and 4 frame collections and an old collection without new
   assert.equal(lib.titleOf(by("2026-11-10-ferry")), "Утренний паром");
   assert.equal(old.generation, undefined);
   assert.equal(old.export.ready, false); // nothing selected: the server says not ready, no auto-selection
-  assert.equal(lib.exportInfo(old).message, "Выберите хотя бы одно изображение.");
+  assert.equal(lib.exportInfo(old).message, "Выберите изображения для скачивания");
   // single-variant frames also need an explicit Best
   assert.equal(lib.exportInfo(by("2026-11-10-ovation")).ready, false);
   // ferry has Best on 2 of 4 frames: exactly those 2 are exported
@@ -306,7 +306,7 @@ test("library: 1, 2, 3 and 4 frame collections and an old collection without new
   assert.equal(lib.needsSelection(by("2026-11-10-ferry")), false);
   assert.equal(lib.needsSelection(by("2026-11-10-ovation")), true);
   assert.equal(lib.hasIssues(by("2026-11-08-lemon")), true);
-  assert.match(lib.exportInfo(by("2026-11-08-lemon")).message, /Выберите хотя бы одно изображение/); // has finished images, none selected
+  assert.match(lib.exportInfo(by("2026-11-08-lemon")).message, /Выберите изображения для скачивания/); // has finished images, none selected
 });
 
 test("Best: shown as saved only after the server confirms; a failed save changes nothing", async () => {

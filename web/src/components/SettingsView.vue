@@ -15,7 +15,7 @@ const sections = {
 const section = ref<keyof typeof sections>("generation");
 
 function restore() {
-  if (confirm("Восстановить стандартные настройки этого браузера, включая Codex и Prompt Evolution? Профиль вкуса, оценки и история сохранятся.")) resetSettings();
+  if (confirm("Вернуть настройки по умолчанию, включая Codex и Prompt Evolution? Профиль вкуса, оценки и история сохранятся.")) resetSettings();
 }
 </script>
 
@@ -47,7 +47,7 @@ function restore() {
           <div v-else-if="section === 'models'" class="models">
             <label>
               <input v-model="form.modelMode" type="radio" name="model" value="auto" />
-              <span>Mixed <small>{{ AUTO_MIX_MODELS.map(id => modelName(id)).join(" + ") }}</small></span>
+              <span>Обе модели <small>{{ AUTO_MIX_MODELS.map(id => modelName(id)).join(" + ") }}</small></span>
             </label>
             <label v-for="id in AUTO_MIX_MODELS" :key="id">
               <input v-model="form.modelMode" type="radio" name="model" :value="'only:' + id" />
@@ -59,7 +59,7 @@ function restore() {
         <footer>
           <span v-if="ui.storageError" class="note warn" role="alert">Браузер не смог сохранить настройки.</span>
           <span v-else>Изменения сохраняются автоматически</span>
-          <button class="link" @click="restore">Восстановить настройки браузера</button>
+          <button class="link" @click="restore">Вернуть настройки по умолчанию</button>
         </footer>
       </div>
     </div>

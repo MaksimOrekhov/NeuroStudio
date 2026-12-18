@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { CodexError } from "../src/codex.ts";
-import { elapsed, historyCount, stage } from "../web/src/activity.ts";
+import { elapsed, failedBeforeImages, historyCount, stage } from "../web/src/activity.ts";
 import { defaultForm } from "../web/src/request.ts";
 import * as S from "../web/src/store.ts";
 import { deferred, H, until } from "./fixtures/reliability.ts";
@@ -176,6 +176,7 @@ test("distinguish planning and execution failures, keep finished images, no auto
   assert.ok(await S.startGeneration());
   await until(() => !e.runner.active);
   await e.tick();
+  assert.ok(failedBeforeImages(S.run.value));
   assert.equal(stage(S.run.value!), "Ошибка планирования Codex");
   assert.equal(e.seen.submit, 0);
   delete behaviour.planError;
@@ -183,6 +184,7 @@ test("distinguish planning and execution failures, keep finished images, no auto
   assert.ok(await S.startGeneration());
   await until(() => !e.runner.active);
   await e.tick();
+  assert.ok(!failedBeforeImages(S.run.value));
   assert.equal(stage(S.run.value!), "Ошибка генерации");
   assert.equal(e.seen.submit, 2);
   const c = S.resultCollection(e.runner.state.collectionId!)!;

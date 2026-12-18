@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive } from "vue";
 import type { Collection, Frame, RunState } from "../api";
-import { app } from "../store";
 import { pad2 } from "../lib";
 import ImageActions from "./ImageActions.vue";
 import Thumb from "./Thumb.vue";
@@ -32,8 +31,8 @@ const slots = computed(() => {
 <template>
   <div class="slots" :class="'n' + slots.length">
     <article v-for="{ frame, variant, f, failed, active, text } in slots" :key="frame + '-' + variant">
-      <button v-if="c && f?.image && f.status === 'done'" class="picture" :disabled="!loaded.has(f.image)" :aria-label="'Открыть кадр ' + frame + ', вариант ' + variant" @click="$emit('move', frame, variant)">
-        <Thumb :id="c.id" :file="f.image" preview :online="app.connection === 'ok'" @ready="loaded.add(f.image)" :alt="'Кадр ' + frame" />
+      <button v-if="c && f?.image && f.status === 'done'" class="picture" :aria-disabled="!loaded.has(f.image)" :aria-label="'Открыть кадр ' + frame + ', вариант ' + variant" @click="loaded.has(f.image) && $emit('move', frame, variant)">
+        <Thumb :id="c.id" :file="f.image" @ready="loaded.add(f.image)" :alt="'Кадр ' + frame" />
       </button>
       <div v-else class="picture waiting" :class="{ active, failed }">
         <span v-if="active" class="spinner" />
@@ -57,7 +56,7 @@ const slots = computed(() => {
 article { width:100%; min-width:0; max-width:max(360px,calc((100dvh - 292px) * .662)); justify-self:center; }
 .picture { display:block; position:relative; width:100%; padding:0; border:0; border-radius:12px; overflow:hidden; background:#101115; aspect-ratio:45/68; }
 .picture :deep(img) { position:absolute; inset:0; }
-button.picture:enabled { cursor:zoom-in; }
+button.picture[aria-disabled=false] { cursor:zoom-in; }
 button.picture:hover { outline:2px solid var(--accent-2); }
 .waiting { display:grid; place-content:center; justify-items:center; gap:9px; color:var(--muted); font-size:14px; background:#121319; border:1px solid #22242d; }
 .number { font-size:26px; font-weight:500; color:#515462; letter-spacing:-1px; }

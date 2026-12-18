@@ -376,6 +376,9 @@ export function buildApp(d: AppDeps) {
     }
   });
 
-  if (d.webDist) void app.register(fastifyStatic, { root: resolve(d.webDist) });
+  if (d.webDist) {
+    void app.register(fastifyStatic, { root: resolve(d.webDist) });
+    app.get("/favicon.ico", (_, reply) => reply.redirect("/favicon.svg"));
+  }
   return app;
 }

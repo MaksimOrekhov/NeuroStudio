@@ -1,3 +1,4 @@
+import { selectableSingles } from "./lib";
 // Shared reactive state of the production UI: navigation, the Create form, the server-owned run state,
 // the library and the history. The server is the source of truth for a run: nothing here simulates progress.
 import { computed, reactive, watch } from "vue";
@@ -793,21 +794,39 @@ export async function submitRepair(mask: string): Promise<boolean> {
 export const bestBusy = reactive<Record<string, boolean>>({});
 export const bestError = reactive<Record<string, string>>({});
 
-/** Selects `variant` as Best of `frame`, or clears it when it already is Best. The UI changes only after the server answers. */
-export async function chooseBest(c: Collection, frame: number, variant: number): Promise<void> {
-  if (bestBusy[c.id]) return;
+export const pendingExportCount = reactive<Record<string, number>>({});
+
+export function chooseBest(c: Collection, frame: number, variant: number) {
+  return saveSelections(c, [{ frame, variant: c.selections[frame] === variant ? null : variant }]);
+}
+
+export function selectAll(c: Collection) {
+  return saveSelections(c, selectableSingles(c));
+}
+
+// One lock per collection. A partial failure retains the choices already confirmed.
+async function saveSelections(c: Collection, changes: { frame: number; variant: number | null }[]) {
+  if (bestBusy[c.id] || !changes.length) return;
   bestBusy[c.id] = true;
   delete bestError[c.id];
+  const selectedFrames = new Set(Object.keys(c.selections));
+  for (const { frame, variant } of changes) {
+    if (variant === null) selectedFrames.delete(String(frame));
+    else selectedFrames.add(String(frame));
+  }
+  pendingExportCount[c.id] = selectedFrames.size;
   try {
-    const isBest = c.selections[String(frame)] === variant;
-    const r = await apiSelectBest(c.id, frame, isBest ? null : variant);
-    changedCollection(c.id);
-    const cur = live(c);
-    cur.selections = r.selections;
-    if (r.export) cur.export = r.export;
+    for (const { frame, variant } of changes) {
+      const r = await apiSelectBest(c.id, frame, variant);
+      changedCollection(c.id);
+      const cur = live(c);
+      cur.selections = r.selections;
+      if (r.export) cur.export = r.export;
+    }
   } catch (e) {
     bestError[c.id] = describeError(e).message + (describeError(e).details ? ` (${describeError(e).details})` : "");
   } finally {
+    delete pendingExportCount[c.id];
     bestBusy[c.id] = false;
   }
 }

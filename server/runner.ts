@@ -1,3 +1,4 @@
+import { titleOf } from "../src/displayTitle.ts";
 import { resolveCollectionFormat, type CollectionFormat } from "../src/collectionFormat.ts";
 import { randomInt } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
@@ -510,7 +511,7 @@ export class AutopilotRunner {
       codexMeta.seconds = r.ms / 1000;
       codexMeta.tokens = r.tokens;
       batch.plans = r.plans;
-      this.state = { ...this.state, titles: r.plans.map(p => p.concept.titleRu || p.concept.title) };
+      this.state = { ...this.state, titles: r.plans.map(p => titleOf(p.concept)) };
       await saveBatch();
 
       for (const [i, plan] of r.plans.entries()) {
@@ -518,7 +519,7 @@ export class AutopilotRunner {
         const slug = slugify(plan.concept.title);
         const id = `${new Date().toISOString().slice(0, 10)}-${slug}-${Date.now().toString(36)}`;
         const base = i * frames * variations;
-        this.state = { ...this.state, status: "generating", collectionId: id, manifestReady: false, title: plan.concept.title, collection: i + 1, currentFrame: undefined };
+        this.state = { ...this.state, status: "generating", collectionId: id, manifestReady: false, title: titleOf(plan.concept), collection: i + 1, currentFrame: undefined };
         batch.collectionIds.push(id);
         await saveBatch();
         const frameDepth = depthRun ? await this.decideDepth(plan, composition, frames, depthRun) : undefined;
