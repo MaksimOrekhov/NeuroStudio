@@ -5,9 +5,12 @@ import type { ImageModelAssignment } from "../../src/imageModels";
 import type { Conditioning, DepthSpec } from "../../src/depth";
 import type { Settings } from "../../src/composition";
 
+import type { ExpansionRecord, ExpansionRequest } from "../../src/promptExpansion";
+
 // Types mirror server/collections.ts (CollectionView), server/runner.ts (RunState) and server/runs.ts (RunView).
 
 export interface Frame {
+  includedOriginal?: true;
   heroine?: string;
   frame: number;
   variant: number;
@@ -75,6 +78,7 @@ export interface ExportStatus {
 }
 
 export interface GenerationMeta {
+  expansion?: ExpansionRecord;
   theme: string | null;
   imageModels: ImageModelAssignment;
   /** Resolved composition per frame (after inheritance); {} = Auto. */
@@ -109,6 +113,7 @@ export interface Collection {
 }
 
 export interface RunState {
+  includesOriginal?: true;
   collectionFormat?: CollectionFormat;
   status: "idle" | "planning" | "generating" | "completed" | "failed";
   theme?: string;
@@ -151,6 +156,7 @@ export interface ApiStatus {
 
 /** One record of GET /api/runs (output/batches/<id>/batch-plan.json). */
 export interface RunRecord {
+  includesOriginal?: true;
   collectionFormat?: CollectionFormat;
   id: string;
   createdAt: string;
@@ -226,12 +232,13 @@ export const getRuns = (limit = RUNS_LIMIT) => json<RunRecord[]>(`/api/runs?limi
 
 /** Body of POST /api/autopilot/start (NS-014 contract). */
 export interface StartRequest {
+  expansion?: ExpansionRequest;
+  imageModels?: { mode: "auto" } | { mode: "only"; model: string } | { mode: "custom"; perScene: string[] };
   collectionFormat?: CollectionFormat;
   theme: string;
   collections: number;
   frames: number;
   variations: number;
-  imageModels: { mode: "auto" } | { mode: "only"; model: string } | { mode: "custom"; perScene: string[] };
   composition?: Composition;
   codexModel?: string;
   codexReasoningEffort?: string;
@@ -268,6 +275,13 @@ export type VariantPrompt =
   | { frame: number; variant: number; available: true; model: string; positive: string; promptEdited: boolean; depth?: { applied: true; mapId?: string; spec?: DepthSpec; requirements: Settings } }
   | { frame: number; variant: number; available: false; code: ErrorCode; reason: string };
 const base = (id: string) => `/api/collections/${encodeURIComponent(id)}`;
+export interface ExpansionPreview {
+  source: Extract<ExpansionRecord["source"], { kind: "gallery" }>;
+  positive: string;
+  modelAvailable: boolean;
+}
+export const getExpansionSource = (id: string, frame: number, variant: number) =>
+  json<ExpansionPreview>(`${base(id)}/frames/${frame}/variants/${variant}/expansion-source`);
 export const getVariantPrompt = (id: string, frame: number, variant: number) => json<VariantPrompt>(`${base(id)}/frames/${frame}/variants/${variant}/prompt`);
 /** One new variant of one frame; `positive` only when the user edited the prompt. */
 export const startRegeneration = (id: string, frame: number, req: { sourceVariant: number; positive?: string; depth?: "keep" | "drop" }) =>

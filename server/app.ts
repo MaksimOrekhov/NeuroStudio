@@ -16,7 +16,7 @@ import { parseComposition } from "../src/composition.ts";
 import { loadCatalog, resolveSelection, CodexSelectionError, effortLabel, type Catalog } from "../src/codexModels.ts";
 import { parseCount, parseFrames, parseVariations } from "../src/promptPlan.ts";
 import { parsePoseMode, type PoseMode } from "../src/poses.ts";
-import { resolveImageModels } from "../src/imageModels.ts";
+import { MAX_FRAMES, resolveImageModels } from "../src/imageModels.ts";
 import type { ErrorCode } from "../src/errors.ts";
 import { ComparisonError, readComparisons, setComparison } from "./comparisons.ts";
 import { tasteView, updateTaste, type TasteAction } from "./taste.ts";
@@ -25,6 +25,8 @@ import { listRuns } from "./runs.ts";
 import { RunError, type AutopilotRunner } from "./runner.ts";
 import { RegenError, frameCountOf, loadSource, parseFrame, parseVariant } from "../src/regenerate.ts";
 import { REPAIR_ADAPTER, REPAIR_MODELS, repairEnvironment, repairInfo, repairInstructions } from "../src/repair.ts";
+import type { ExpansionRecord, ExpansionRequest } from "../src/promptExpansion.ts";
+import { parseExpansion, readGalleryPrompt, sourceModelAvailable } from "./promptExpansion.ts";
 
 export interface AppDeps {
   runner: AutopilotRunner;
@@ -101,9 +103,13 @@ export function buildApp(d: AppDeps) {
     let promptEvolution = false;
     let poseSelection: PoseMode;
     let depth: DepthMode;
+    let expansion: ExpansionRequest | undefined;
     // Everything is validated here, before ComfyUI is contacted and before Codex is started.
     try {
-      collectionFormat = resolveCollectionFormat(body.collectionFormat, directorMode());
+      expansion = parseExpansion(body.expansion);
+      collectionFormat = expansion
+        ? expansion.mode === "inspired" ? "free" : expansion.mode === "develop" ? "transformation" : "same-heroine"
+        : resolveCollectionFormat(body.collectionFormat, directorMode());
       count = parseCount(body.collections);
       frames = parseFrames(body.frames);
       variations = parseVariations(body.variations);
@@ -111,6 +117,10 @@ export function buildApp(d: AppDeps) {
       promptEvolution = body.promptEvolution === true;
       poseSelection = parsePoseMode(body.poseSelection); // NS-026: absent = "free", the pre-NS-026 behaviour
       depth = parseDepthMode(body.depthConditioning, poseSelection); // NS-027: absent = "off", the pre-NS-027 behaviour
+      if (expansion && (count !== 1 || frames + Number(expansion.includeOriginal) > MAX_FRAMES ||
+          poseSelection !== "free" || depth !== "off" || body.composition != null)) {
+        throw new Error("Prompt expansion needs one collection, at most four frames including the original, and free poses");
+      }
       images = resolveImageModels(body.imageModels, frames);
       composition = parseComposition(body.composition, frames);
       codex = body.codexModel == null && body.codexReasoningEffort == null ? {} : resolveSelection(await catalog(), body.codexModel, body.codexReasoningEffort); // old calls never touch the catalog
@@ -119,9 +129,35 @@ export function buildApp(d: AppDeps) {
     }
     const theme = typeof body.theme === "string" ? body.theme.trim().slice(0, 200) : "";
     try {
-      return reply.code(202).send(await d.runner.start(theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth, collectionFormat));
+      if (d.runner.active) throw new RunError("ALREADY_RUNNING", "An Autopilot run is already in progress", 409);
+      let context: ExpansionRecord | undefined;
+      let original: Awaited<ReturnType<typeof readGalleryPrompt>> | undefined;
+      if (expansion?.source.kind === "text") {
+        context = { ...expansion, source: { kind: "text" }, positive: expansion.source.positive };
+      } else if (expansion?.source.kind === "gallery") {
+        const source = await readGalleryPrompt(d.collectionsDir, expansion.source);
+        context = { ...expansion, source: source.ref, positive: source.positive };
+        if (expansion.includeOriginal) original = source;
+        if (body.imageModels == null && await sourceModelAvailable(depthClient, source.ref.model)) {
+          images = resolveImageModels({ mode: "only", model: source.ref.model }, frames);
+        }
+      }
+      return reply.code(202).send(await d.runner.start(context ? undefined : theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth, collectionFormat, context, original));
     } catch (e) {
-      if (e instanceof RunError) return fail(reply, e.httpStatus, e.code, e.message);
+      if (e instanceof RunError || e instanceof RegenError) return fail(reply, e.httpStatus, e.code, e.message);
+      throw e;
+    }
+  });
+
+  app.get("/api/collections/:id/frames/:frame/variants/:variant/expansion-source", async (req, reply) => {
+    const p = req.params as { id: string; frame: string; variant: string };
+    try {
+      const source = await readGalleryPrompt(d.collectionsDir, {
+        kind: "gallery", collectionId: p.id, frame: parseFrame(p.frame, MAX_FRAMES), variant: parseVariant(p.variant),
+      });
+      return { source: source.ref, positive: source.positive, modelAvailable: await sourceModelAvailable(depthClient, source.ref.model) };
+    } catch (e) {
+      if (e instanceof RegenError) return fail(reply, e.httpStatus, e.code, e.message);
       throw e;
     }
   });

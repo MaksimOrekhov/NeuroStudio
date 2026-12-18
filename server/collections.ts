@@ -9,6 +9,7 @@ import { FREE_POSE, poseById, readFramePose, loadPoseCatalog } from "../src/pose
 import { readConditioning, type Conditioning } from "../src/depth.ts";
 
 export interface FrameView {
+  includedOriginal?: true;
   heroine?: string;
   frame: number;
   /** 1 for collections created before seed variations existed. */
@@ -275,6 +276,7 @@ export async function readCollection(dir: string, id: string, activeId?: string)
         error: f.error,
         sourceVariant: f.sourceVariant,
         promptEdited: f.promptEdited,
+        ...(f.includedOriginal ? { includedOriginal: true as const } : {}),
         ...poseView(f.pose),
         ...conditioningView(f.conditioning),
         ...(f.repair && typeof f.repair === "object" ? { repair: f.repair } : {}),

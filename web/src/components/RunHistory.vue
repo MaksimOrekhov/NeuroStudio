@@ -39,7 +39,7 @@ const status = (h: RunRecord) => h.status === "completed" ? "Завершено"
       <details class="more">
         <summary>Подробнее</summary>
         <div>
-          <p>{{ formula(h.collections,h.frames,h.variations) }} <template v-if="h.collectionFormat"> · {{ formats[h.collectionFormat].name }}</template></p>
+          <p>{{ formula(h.collections,h.frames,h.variations) }} <template v-if="h.includesOriginal">+ 1 оригинал</template> <template v-if="h.collectionFormat"> · {{ formats[h.collectionFormat].name }}</template></p>
           <p v-if="h.imageModels">{{ h.imageModels.models.join(" · ") }}</p>
           <p v-if="h.codex">Codex · {{ h.codex.model || "По умолчанию" }} <template v-if="h.codex.reasoningEffort">· {{ effortRu(h.codex.reasoningEffort) }}</template> <template v-if="h.codex.seconds != null">· {{ Number(h.codex.seconds).toFixed(1) }} с</template></p>
           <p v-if="h.personalized != null">Профиль вкуса {{ h.personalized ? "добавлен в запрос" : "не использован" }}</p>

@@ -48,6 +48,8 @@ export interface ValidateOptions {
   models?: readonly string[];
   /** Only classic generation requires a number. */
   requireAge?: boolean;
+  /** Expansion follows the source appearance and accepts natural phrasing. */
+  sourceDriven?: boolean;
   requireFrameProfiles?: boolean;
   collectionFormat?: CollectionFormat;
   /**
@@ -108,7 +110,7 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
       ru(f.summaryRu, `frames[${i}].summaryRu`);
       if (f.negative !== undefined && typeof f.negative !== "string") errs.push(`frames[${i}].negative must be a string`);
       const text = `${f.positive} ${f.negative ?? ""}`.toLowerCase();
-      for (const w of BANNED) if (text.includes(w)) errs.push(`frames[${i}] contains banned phrase "${w}"`);
+      for (const w of opts.sourceDriven ? [] : BANNED) if (text.includes(w)) errs.push(`frames[${i}] contains banned phrase "${w}"`);
       if (opts.poseIds) {
         const own = opts.framePoseIds?.[i];
         if (typeof f.poseId !== "string" || (f.poseId !== FREE_POSE && !opts.poseIds.includes(f.poseId))) errs.push(`frames[${i}].poseId must be one of the offered poses or "${FREE_POSE}", got ${JSON.stringify(f.poseId)}`);
@@ -117,12 +119,12 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
       if (POSE_ID_TEXT.test(`${f.positive} ${f.summary} ${f.summaryRu ?? ""}`)) errs.push(`frames[${i}] must not mention a pose id in its prompt or summary`);
       if (!opts.legacy && str(f.positive)) {
         const pos = f.positive;
-        if (!/\badult woman\b/i.test(pos)) errs.push(`frames[${i}] must say "adult woman"`);
+        if (!opts.sourceDriven && !/\badult woman\b/i.test(pos)) errs.push(`frames[${i}] must say "adult woman"`);
         const a = ages(pos);
         if (opts.requireAge && !a.length) errs.push(`frames[${i}] must state a concrete adult age (21+)`);
         if (a.some((n) => n < 21)) errs.push(`frames[${i}] any stated adult age must be 21+`);
         const hb = (pos.match(/\bhuge breast\b/gi) ?? []).length;
-        if (hb !== 1 || /huge breasts/i.test(pos)) errs.push(`frames[${i}] must contain the exact phrase "huge breast" exactly once (found ${hb})`);
+        if (!opts.sourceDriven && (hb !== 1 || /huge breasts/i.test(pos))) errs.push(`frames[${i}] must contain the exact phrase "huge breast" exactly once (found ${hb})`);
       }
     });
     if (!v3) {

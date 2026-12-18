@@ -22,6 +22,7 @@ export const ERROR_CODES = [
   "COLLECTION_NOT_FOUND", // 404
   "INVALID_REQUEST", // 400: bad selection / feedback / regeneration body
   "SOURCE_UNAVAILABLE", // 409: regeneration source variant (image, saved graph) is missing, unfinished or damaged
+  "EXPANSION_SOURCE_UNAVAILABLE",
   "FEEDBACK_FILE_UNREADABLE", // 409: image-feedback.json exists but cannot be read/parsed; saving is refused, the file is left untouched
   "COMPARISON_FILE_UNREADABLE", // 409: comparisons.json exists but cannot be read/validated; saving is refused, the file is left untouched
   "PREFERENCE_MEMORY_FAILED", // 500: Prompt Evolution preview could not be built (a run continues without the memory)

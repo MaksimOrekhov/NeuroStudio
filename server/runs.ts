@@ -19,6 +19,7 @@ export interface RunView {
   variations: number;
   /** collections x frames x variations */
   totalImages: number;
+  includesOriginal?: true;
   /** Null for batches written before NS-014. */
   imageModels: ImageModelAssignment | null;
   collectionIds: string[];
@@ -51,7 +52,8 @@ export async function readRun(dir: string, id: string, activeRunId?: string): Pr
       collections,
       frames,
       variations,
-      totalImages: collections * frames * variations,
+      totalImages: Number.isInteger(b.totalImages) ? b.totalImages : collections * frames * variations,
+      ...(b.expansion?.includeOriginal === true ? { includesOriginal: true } : {}),
       imageModels: b.imageModels ?? null,
       collectionIds: Array.isArray(b.collectionIds) ? b.collectionIds : [],
       error: typeof b.error === "string" ? b.error : undefined,

@@ -6,6 +6,7 @@ import { ApiError } from "./api";
 
 export const ERROR_RU: Record<ErrorCode, string> = {
   INVALID_GENERATION_SETTINGS: "Настройки генерации не приняты. Проверьте число кадров, модели изображений, композицию и выбор модели Codex.",
+  EXPANSION_SOURCE_UNAVAILABLE: "Не удалось получить фактический промпт, модель или PNG выбранного варианта.",
   ALREADY_RUNNING: "Генерация уже идёт. Дождитесь её завершения — одновременно выполняется только одна.",
   COMFY_UNREACHABLE: "ComfyUI недоступен. Запустите ComfyUI и повторите попытку.",
   PLAN_INVALID: "Codex вернул план, который не прошёл проверку. Ни одно изображение не создавалось. Запустите генерацию заново.",

@@ -81,7 +81,7 @@ const groups = computed(() => {
 
       <details class="params">
         <summary>Параметры запуска</summary>
-        <p v-if="r.startedAt">{{ dateFullRu(r.startedAt) }} · {{ formula(r.collections, r.frames, r.variations) }}</p>
+        <p v-if="r.startedAt">{{ dateFullRu(r.startedAt) }} · {{ formula(r.collections, r.frames, r.variations) }} <template v-if="r.includesOriginal">+ 1 оригинал</template></p>
         <p v-if="r.theme">{{ r.theme }}</p>
         <p v-if="r.collectionFormat">{{ formats[r.collectionFormat].name }}</p>
         <p v-if="r.regeneration">Кадр {{ r.regeneration.frame }} · вариант {{ r.regeneration.variant }} из варианта {{ r.regeneration.sourceVariant }}</p>

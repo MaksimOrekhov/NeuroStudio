@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
-import { imageUrl, type Collection, type Frame } from "../api";
+import { getExpansionSource, imageUrl, type Collection, type Frame } from "../api";
 import { badgeOf, descriptionOf, isRegenerating, pad2, scenesOf, titleOf, unknownFrames, type Scene } from "../lib";
 import { REPAIR_MODELS } from "../models";
 import { BAD_TAGS, GOOD_TAGS, nPlural, W } from "../ru";
-import { bestError, closeRegen, closeRepair, draftOf, go, imageFbError, openRepair, rate, regen, repair, run, running, saveNote, toggleTag } from "../store";
+import { describeError } from "../errors";
+import { openExpansion, bestError, closeRegen, closeRepair, draftOf, go, imageFbError, openRepair, rate, regen, repair, run, running, saveNote, toggleTag } from "../store";
 import ImageArena from "./ImageArena.vue";
 import ImageRating from "./ImageRating.vue";
 import ImageActions from "./ImageActions.vue";
@@ -58,11 +59,41 @@ const draft = computed(() => draftOf(props.c));
 const titles = { more: "Действия", feedback: "Оценка изображения", prompt: "Промпт", info: "Параметры генерации" };
 const panel = ref<keyof typeof titles | "collection" | "concept" | null>(null);
 const target = ref<Frame>();
+const expansionLoading = ref(false);
+const expansionError = ref("");
+let expansionRequest = 0;
 const item = computed(() => props.c.frames.find(f => f.frame === target.value?.frame && f.variant === target.value.variant));
 function show(section: keyof typeof titles, f: Frame) {
+  resetExpansionRequest();
   target.value = f;
   panel.value = section;
 }
+function resetExpansionRequest() {
+  expansionRequest++;
+  expansionLoading.value = false;
+  expansionError.value = "";
+}
+
+async function expand(f: Frame) {
+  const request = ++expansionRequest;
+  const collectionId = props.c.id;
+  const stillOpen = () => request === expansionRequest && props.c.id === collectionId && panel.value === "more";
+  expansionLoading.value = true;
+  expansionError.value = "";
+  try {
+    const source = await getExpansionSource(collectionId, f.frame, f.variant);
+    if (stillOpen()) {
+      closePanel();
+      viewer.value = null;
+      openExpansion(source);
+    }
+  } catch (e) {
+    if (stillOpen()) expansionError.value = describeError(e).message;
+  } finally {
+    if (request === expansionRequest) expansionLoading.value = false;
+  }
+}
+
 function move(frame: number, variant: number) {
   viewing[frame] = variant;
   viewer.value = { frame, variant };
@@ -72,6 +103,7 @@ function startRepair(f: Frame) {
   void openRepair(props.c, f.frame, f.variant);
 }
 function closePanel() {
+  resetExpansionRequest();
   if (panel.value === "collection") saveNote(props.c);
   panel.value = null;
 }
@@ -122,7 +154,7 @@ onBeforeUnmount(() => {
               {{ f ? stateText(f.status, f) : "Нет изображения" }}
             </div>
             <div class="cap">
-              <b>{{ pad2(s.frame) }}</b>
+              <b>{{ pad2(s.frame) }}<template v-if="f?.includedOriginal"> · Оригинал</template></b>
               <ImageActions v-if="f?.image" :c="c" :f="f" :multiple="s.variants.length > 1" @panel="show" />
               <button v-else-if="f" class="link" @click="show('info', f)">Параметры</button>
             </div>
@@ -158,12 +190,20 @@ onBeforeUnmount(() => {
     </ReviewPanel>
     <ReviewPanel v-else-if="panel === 'concept'" :title="titleOf(c)" @close="closePanel">
       <p>{{ descriptionOf(c) || c.shared }}</p>
+      <p v-if="c.generation?.expansion?.source.kind === 'gallery'" class="muted small">
+        Из коллекции «{{ c.generation.expansion.source.title }}», кадр {{ c.generation.expansion.source.frame }},
+        вариант {{ c.generation.expansion.source.variant }}.
+      </p>
     </ReviewPanel>
     <ReviewPanel v-else-if="panel && item" :title="titles[panel] + ' · ' + item.frame + ' / ' + item.variant" @close="closePanel">
       <div v-if="panel === 'more'" class="menu">
         <a v-if="item.image" :href="imageUrl(c.id, item.image, true)" download><ReviewIcon name="download" /> Скачать оригинал PNG</a>
         <button @click="panel = 'prompt'"><ReviewIcon name="text" /> Промпт</button>
         <button @click="panel = 'info'"><ReviewIcon name="info" /> Параметры генерации</button>
+        <button v-if="item.image" :disabled="expansionLoading" @click="expand(item)"><ReviewIcon name="text" />
+          {{ expansionLoading ? "Загрузка…" : "Развить в коллекцию" }}
+        </button>
+        <small v-if="expansionError" class="note warn" role="alert">{{ expansionError }}</small>
         <button :disabled="busyRegen || !repairable(item)" @click="startRepair(item)"><ReviewIcon name="repair" /> Исправить область</button>
         <small v-if="!repairable(item)" class="muted">Ремонт доступен только для Crimson Oath v0.3.</small>
       </div>

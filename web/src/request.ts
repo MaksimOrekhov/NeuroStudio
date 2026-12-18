@@ -1,7 +1,8 @@
 // Pure translation of the Create form into the NS-014 request. No Vue, no network: unit-tested without a browser.
 import type { CollectionFormat } from "../../src/collectionFormat";
 import { AUTO, COMPOSITION_FIELDS, INHERIT, type Composition, type CompositionField } from "../../src/composition";
-import type { StartRequest } from "./api";
+import type { ExpansionLock, ExpansionMode } from "../../src/promptExpansion";
+import type { ExpansionPreview, StartRequest } from "./api";
 import { MAX_FRAMES, assignModels, type ModelMode } from "./models";
 
 export type Fields = Record<CompositionField, string>;
@@ -27,6 +28,44 @@ export interface FormState {
   global: Fields;
   /** Settings of all MAX_FRAMES scenes; only the first `frames` are ever sent. */
   scenes: Fields[];
+}
+
+export interface ExpansionDraft {
+  gallery: ExpansionPreview | null;
+  positive: string;
+  mode: ExpansionMode;
+  locks: ExpansionLock[];
+  frames: number;
+  variations: number;
+  includeOriginal: boolean;
+  exactFirst: boolean;
+  models: "settings" | "source" | "auto" | "only:crimson-oath-v03" | "only:duskrose";
+}
+
+export function newExpansion(gallery: ExpansionPreview | null = null): ExpansionDraft {
+  return {
+    gallery, positive: gallery?.positive ?? "", mode: "preserve", locks: [],
+    frames: gallery ? 3 : 4, variations: 1, includeOriginal: !!gallery, exactFirst: false,
+    models: gallery?.modelAvailable ? "source" : "settings",
+  };
+}
+
+export function buildExpansionRequest(form: FormState, draft: ExpansionDraft): Readonly<StartRequest> {
+  const { gallery, positive, mode, locks, frames, variations, includeOriginal, exactFirst, models } = draft;
+  const settings = buildStartRequest({ ...form, frames, modelMode: models === "settings" || models === "source" ? form.modelMode : models });
+  const request: StartRequest = {
+    theme: "", collections: 1, frames, variations,
+    ...(models !== "source" ? { imageModels: settings.imageModels } : {}),
+    codexModel: settings.codexModel,
+    codexReasoningEffort: settings.codexReasoningEffort,
+    promptEvolution: settings.promptEvolution,
+    expansion: {
+      source: gallery ? { kind: "gallery", collectionId: gallery.source.collectionId, frame: gallery.source.frame, variant: gallery.source.variant }
+        : { kind: "text", positive },
+      mode, locks: [...locks], includeOriginal, exactFirst,
+    },
+  };
+  return freeze(request);
 }
 
 export function defaultForm(): FormState {

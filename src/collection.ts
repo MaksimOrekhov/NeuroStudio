@@ -7,6 +7,7 @@ import { ComfyUnavailableError, MODELS, applyDepth, applyParams, type ComfyClien
 import type { Conditioning } from "./depth.ts";
 import type { PromptPlan } from "./promptPlan.ts";
 import { writeAtomic } from "./persistence.ts";
+import type { ExpansionRecord } from "./promptExpansion.ts";
 import { framePose, type FramePose } from "./poses.ts";
 
 const SEED_MAX = 2 ** 48 - 1;
@@ -69,6 +70,8 @@ export function slugify(title: string): string {
 }
 
 export interface FrameRecord {
+  /** Existing image included byte-for-byte, with no new generation or preference evidence. */
+  includedOriginal?: true;
   frame: number;
   /** Absent in collections made before NS-006: means variant 1. */
   variant?: number;
@@ -108,6 +111,7 @@ export interface RepairSummary {
 }
 
 export interface Generation {
+  expansion?: ExpansionRecord;
   theme: string | null;
   imageModels: ImageModelAssignment;
   /** Final per-frame composition requirements after inheritance (Auto fields absent); null = none given. */
@@ -149,6 +153,7 @@ export async function runCollection(opts: {
   client: Client;
   codex?: Manifest["codex"];
   generation?: Generation;
+  original?: { png: Uint8Array; graph: Graph; repair: boolean; seed: number };
   frameTimeoutMs?: number;
   log?: (s: string) => void;
   /** Cancellation boundary before changing a pending frame or submitting its graph. */
@@ -183,6 +188,16 @@ export async function runCollection(opts: {
   let failure: unknown;
 
   try {
+    if (opts.original) {
+      const { png, graph, repair, seed } = opts.original;
+      const model = plan.frames[0].model;
+      await writeAtomic(join(dir, "scene-01.png"), png);
+      await writeAtomic(join(dir, "scene-01.json"), JSON.stringify({
+        frame: 1, variant: 1, model, seed, graph, includedOriginal: true, ...(repair ? { repair: true } : {}),
+      }, null, 2));
+      m.frames.unshift({ frame: 1, variant: 1, model, seed, status: "done", png: "scene-01.png", includedOriginal: true });
+      await save();
+    }
     await client.systemStats();
     // One check per model, plus one per Depth map and model (NS-027): a Depth job uses nodes and files a plain job does not.
     const checked = new Set<string>();
@@ -197,7 +212,7 @@ export async function runCollection(opts: {
 
     for (const [i, job] of jobs.entries()) {
       opts.beforeSubmit?.();
-      const rec = m.frames[i];
+      const rec = m.frames[i + Number(!!opts.original)];
       current = rec;
       const name = job.file;
       const tj = Date.now();

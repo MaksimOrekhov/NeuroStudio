@@ -11,6 +11,7 @@ import { compositionPrompt, resolveComposition, type Composition } from "./compo
 import { MAX_FRAMES, MODEL_IDS, autoMix } from "./imageModels.ts";
 import { FREE_POSE, validateBatch, validatePlan, type PromptPlan } from "./promptPlan.ts";
 import { framePoseIds, listedIds, posePrompt, type PoseEntry } from "./poses.ts";
+import { expansionPrompt, type ExpansionRecord } from "./promptExpansion.ts";
 
 type CodexCode = Extract<ErrorCode, `CODEX_${string}`>;
 export class CodexError extends Error {
@@ -46,6 +47,7 @@ const SCHEMA = resolve(import.meta.dirname, "../schemas/prompt-plan.schema.json"
 export const INSTRUCTIONS_PATH = resolve(import.meta.dirname, "../prompts/CREATIVE_DIRECTOR.md");
 
 const FREEDOM_PATH = resolve(import.meta.dirname, "../prompts/CREATIVE_FREEDOM.md");
+const EXPANSION_PATH = resolve(import.meta.dirname, "../prompts/PROMPT_EXPANSION.md");
 export type Director = "freedom" | "classic";
 
 export function directorMode(value = process.env.NS_DIRECTOR): Director {
@@ -183,6 +185,7 @@ export interface CodexOptions {
 
 export interface BatchOptions extends CodexOptions {
   count: number;
+  expansion?: ExpansionRecord;
   /** NS-026 auto pose mode: the catalog sample for this request. Absent = free mode: request, schema and validation exactly as before. */
   poses?: { catalogVersion: number; sample: readonly PoseEntry[]; /** Soft view-history hint (server/poseHistory.ts). */ note?: string };
 }
@@ -294,8 +297,7 @@ export async function batchSchema(count: number, planSchemaPath = SCHEMA, models
 /** One Codex call for the whole batch; all plans are validated before anything is returned. */
 export async function generateBatch(opts: BatchOptions): Promise<BatchResult> {
   const models = opts.models ?? autoMix(MAX_FRAMES);
-  const director = opts.director ?? directorMode();
-  const instructions = await loadInstructions(director === "freedom" ? FREEDOM_PATH : INSTRUCTIONS_PATH);
+  const director = opts.expansion ? "freedom" : opts.director ?? directorMode();
   const lib = opts.poses?.sample.length ? opts.poses : undefined;
   const poseIds = lib ? listedIds(lib.sample, lib.catalogVersion) : undefined;
   // Each frame may only use ids that fit ITS explicit composition requirements (null = no requirements).
@@ -303,14 +305,21 @@ export async function generateBatch(opts: BatchOptions): Promise<BatchResult> {
   const perFrame = lib ? framePoseIds(listed, resolveComposition(opts.composition, models.length), models.length) : undefined;
   const poseText = lib ? posePrompt(lib.sample, lib.catalogVersion, perFrame, lib.note) : "";
   const collectionFormat = resolveCollectionFormat(opts.collectionFormat, director);
+  const prompt = opts.expansion
+    ? `${expansionPrompt(opts.expansion, await loadInstructions(EXPANSION_PATH))}
+
+Return a Batch Plan: JSON {"collections": [...]} with exactly one Prompt Plan matching the supplied schema.${framesPrompt(models)}
+${opts.preferences ? `\nOptional preferences subordinate to this source and mode:\n${opts.preferences}` : ""}`
+    : planPrompt(await loadInstructions(director === "freedom" ? FREEDOM_PATH : INSTRUCTIONS_PATH), opts.theme, opts.avoid, opts.count, opts.composition, models, true, opts.preferences, opts.history, poseText, director, collectionFormat);
   const r = await runCodex(
-    planPrompt(instructions, opts.theme, opts.avoid, opts.count, opts.composition, models, true, opts.preferences, opts.history, poseText, director, collectionFormat),
+    prompt,
     await batchSchema(opts.count, SCHEMA, models, poseIds, director),
     timeout(opts, opts.count), opts.launcher, selection(opts),
   );
   return {
     plans: validateBatch(r.json, opts.count, {
       models, collectionFormat, requireFrameProfiles: director === "freedom", requireAge: director === "classic",
+      ...(opts.expansion ? { sourceDriven: true } : {}),
       ...(poseIds ? { poseIds, framePoseIds: perFrame } : {}),
     }),
     raw: r.raw, ms: r.ms, tokens: r.tokens,

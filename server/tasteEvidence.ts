@@ -55,8 +55,13 @@ export async function tasteEvidence(dir: string) {
   for (const c of collections.sort((a, b) => a.id.localeCompare(b.id))) {
     if (c.imageFeedbackError) throw new Error(c.imageFeedbackError);
     const feedback = await loadFeedback(dir, c.id);
-    const best = await loadSelections(dir, c.id);
-    const arena = await loadComparisons(dir, c.id);
+    const selections = await loadSelections(dir, c.id);
+    const comparisons = await loadComparisons(dir, c.id);
+    const originals = c.frames.filter(f => f.includedOriginal);
+    const best = Object.fromEntries(Object.entries(selections).filter(([frame, variant]) =>
+      !originals.some(f => f.frame === Number(frame) && f.variant === variant)));
+    const arena = Object.fromEntries(Object.entries(comparisons).filter(([, pair]) =>
+      !originals.some(f => f.frame === pair.frame && [pair.variantA, pair.variantB].includes(f.variant))));
     const add = (e: Evidence) => {
       snapshot.reviews[sourceId(e)] = stamp(e);
       votes.push(e);
@@ -69,6 +74,7 @@ export async function tasteEvidence(dir: string) {
     }
     const done = c.frames.filter(f => f.image);
     for (const f of done) {
+      if (f.includedOriginal) continue;
       const fb = c.imageFeedback[f.frame + "-" + f.variant];
       if (best[f.frame] === f.variant) {
         stats.best++;
@@ -81,7 +87,7 @@ export async function tasteEvidence(dir: string) {
         date: fb.updatedAt || c.createdAt, verdict: fb.verdict, tags: fb.tags, note: fb.note ?? "" });
     }
     for (const [key, pair] of Object.entries(arena)) {
-      if (![pair.variantA, pair.variantB].every(v => done.some(f => f.frame === pair.frame && f.variant === v))) continue;
+      if (![pair.variantA, pair.variantB].every(v => done.some(f => !f.includedOriginal && f.frame === pair.frame && f.variant === v))) continue;
       stats.arena++;
       snapshot.choices[c.id + "/arena/" + key] = String(pair.winnerVariant);
     }
