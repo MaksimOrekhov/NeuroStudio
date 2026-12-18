@@ -50,6 +50,7 @@ export type View = "create" | "library" | "activity" | "settings";
 export const ui = reactive({
   view: "create" as View,
   storageError: false,
+  library: { query: "", filter: "all", sort: "newest", scroll: 0, expanded: false },
   /** Scene whose composition editor is expanded (0-based), or null. */
   openScene: null as number | null,
   /** Collection id open in Library detail, or null for the grid. */
@@ -67,6 +68,8 @@ export function toast(text: string) {
 let detailSeq = 0;
 export function go(view: View, collectionId: string | null = null, scroll = true) {
   detailSeq++; // invalidate a request from the previous open/closed detail, including reopening the same id
+  if (typeof window !== "undefined" && ui.view === "library" && !ui.openCollection) ui.library.scroll = window.scrollY;
+  if (view === "library" && !collectionId) ui.library.expanded = true; // direct detail links can still use the small list
   ui.view = view;
   ui.openCollection = view === "library" ? collectionId : null;
   if (view === "library") {
@@ -128,7 +131,6 @@ export const canStart = computed(() => !app.starting && !running.value && comfyO
   !missingCodexModel.value && !unverifiedEffort.value);
 export const pendingSelection = computed(() => app.collections.filter(needsSelection).length);
 
-/** Library shows what the API returned; the API caps the list, so the UI must not claim it is the whole history. */
 /** Polling replaces the list objects; results of slow requests are written to the CURRENT object of that collection. */
 const live = (c: Collection): Collection => app.collections.find((x) => x.id === c.id) ?? (app.extra?.id === c.id ? app.extra : c);
 
@@ -172,7 +174,8 @@ export async function refreshStatus(): Promise<void> {
     }
     const was = before?.status === "planning" || before?.status === "generating";
     const now = s.run.status === "planning" || s.run.status === "generating";
-    if (now || was !== now || before?.runId !== s.run.runId || ui.view === "library") void loadCollections();
+    const refreshLibrary = ui.view === "library" && (ui.openCollection || Date.now() - lastIndexRead >= 30_000);
+    if (now || was !== now || before?.runId !== s.run.runId || refreshLibrary) void loadCollections();
     if (now && ui.view === "activity") void loadRuns(); // the run record is written just after the 202
     if (was !== now || before?.runId !== s.run.runId) {
       void loadRuns();
@@ -197,7 +200,7 @@ export function startPolling() {
   stopped = false;
   if (typeof location !== "undefined" && location.hash) applyHash();
   void refreshStatus().then(schedule);
-  void loadCollections();
+  if (ui.view !== "library") void loadCollections(); // applyHash already requested the library
   void loadRuns();
   void loadCodex();
 }
@@ -232,13 +235,30 @@ function coalesced(fn: () => Promise<void>): () => Promise<void> {
   };
 }
 
+let lastIndexRead = 0;
 export const loadCollections = coalesced(async () => {
   const started = new Map(collectionRevisions);
   try {
-    app.collections = (await getCollections()).map((c) => mergeCollection(c, started));
+    // The full index stays mounted in the store while viewing one collection.
+    // Refresh only that record on detail polls, including regeneration and changes from other tabs.
+    const id = ui.openCollection;
+    const known = id && (app.extra?.id === id || app.collections.some(c => c.id === id));
+    if (ui.view === "library" && id && known && app.collections.length) {
+      const seq = detailSeq;
+      const updated = await getCollection(id);
+      if (seq !== detailSeq) return;
+      const index = app.collections.findIndex(c => c.id === id);
+      if (index >= 0) app.collections[index] = mergeCollection(updated, started);
+      else app.extra = mergeCollection(updated, started);
+      app.collectionsError = null;
+      return;
+    }
+    lastIndexRead = Date.now();
+    app.collections = (await getCollections(ui.library.expanded ? "all" : undefined)).map((c) => mergeCollection(c, started));
     app.collectionsLoaded = true;
     app.collectionsError = null;
   } catch (e) {
+    lastIndexRead = 0;
     app.collectionsError = describeError(e);
   }
   // Only the open detail needs an extra request when it is outside the current page, including during/after regeneration.
@@ -746,7 +766,11 @@ export async function persistFeedback(c: Collection): Promise<void> {
       } catch (e) {
         const u = describeError(e);
         d.error = u.message + (u.details ? ` (${u.details})` : "");
-        d.dirty = false; // no automatic retry: the next user change sends the then-current draft again
+        // Roll back quick actions to the last confirmed state. Keep the note for manual retry.
+        const saved = live(c).feedback;
+        d.rating = saved?.rating ?? null;
+        d.tags = [...(saved?.tags ?? [])];
+        d.dirty = false;
         break;
       }
     }
@@ -813,6 +837,19 @@ export const toggleImageTag = (c: Collection, frame: number, variant: number, ta
   queueImageFeedback(c, frame, variant, (cur) => (cur ? { verdict: cur.verdict, tags: cur.tags.includes(tag) ? cur.tags.filter((t) => t !== tag) : [...cur.tags, tag] } : null));
 export const saveImageNote = (c: Collection, frame: number, variant: number, note: string): Promise<void> =>
   queueImageFeedback(c, frame, variant, (cur) => cur && (cur.note ?? "") !== note.trim() ? { note } : null);
+
+// Keep a failed or in-flight note across panel closure and navigation. Never apply it to another variant.
+export const imageNotes = reactive<Record<string, string>>({});
+const pendingNotes = new Map<string, string>();
+export async function persistImageNote(c: Collection, frame: number, variant: number) {
+  const key = c.id + "/" + frame + "-" + variant;
+  const text = imageNotes[key];
+  if (text === undefined || pendingNotes.get(key) === text) return;
+  pendingNotes.set(key, text);
+  await saveImageNote(c, frame, variant, text);
+  if (pendingNotes.get(key) === text) pendingNotes.delete(key);
+  if (imageNotes[key] === text && !imageFbError[c.id]) delete imageNotes[key];
+}
 
 // ---------- Image Arena (NS-019): pairwise comparisons of variants of one frame; independent of Best and image feedback ----------
 

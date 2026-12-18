@@ -61,6 +61,7 @@ const differ = computed(() => {
 });
 
 function onKey(e: KeyboardEvent) {
+  if (e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === "Escape") emit("close");
   else flow.onKey(e.key, e.code);
 }
@@ -185,4 +186,16 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .list li { display: flex; gap: 14px; align-items: baseline; }
 kbd { font: 11px/1 inherit; padding: 2px 5px; border-radius: 4px; border: 1px solid var(--line-2); color: var(--muted); }
 .prog { white-space: nowrap; }
+@media (max-width: 760px) {
+  .arena-back { padding: 12px; }
+  .box { min-width: 0; }
+  header, .hr, .list li { flex-wrap: wrap; gap: 6px; }
+  .stage { gap: 6px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pic, .tight .pic { height: min(68vw, 44dvh); min-height: 0; }
+  figcaption { font-size: 11px; overflow-wrap: anywhere; }
+  .btn.big { font-size: 13px; padding: 9px; min-width: 0; }
+  .ctl { gap: 4px; }
+  .pr { grid-template-columns: minmax(0, 1fr); }
+  .sum { overflow: auto; }
+}
 </style>

@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { formats } from "../formats";
-import { computed, reactive, ref, watch } from "vue";
-import { COMPOSITION_FIELDS } from "../../../src/composition";
+import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { exportUrl, imageUrl, type Collection, type Frame } from "../api";
-import { badgeOf, descriptionOf, exportInfo, isRegenerating, pad2, scenesOf, titleOf, unknownFrames, variantsLine, type Scene } from "../lib";
-import { REPAIR_MODELS, modelById } from "../models";
-import { AUTO_RU, BAD_TAGS, dateFullRu, effortRu, FIELD_RU, GOOD_TAGS, nPlural, ofImages, optionRu, secondsRu, W } from "../ru";
-import { bestBusy, bestError, chooseBest, depthReasonRu, draftOf, go, imageFbError, openRegen, openRepair, rate, regen, repair, run, running, saveNote, toggleTag } from "../store";
+import { badgeOf, descriptionOf, exportInfo, isRegenerating, pad2, scenesOf, titleOf, unknownFrames, type Scene } from "../lib";
+import { REPAIR_MODELS } from "../models";
+import { BAD_TAGS, GOOD_TAGS, nPlural, W } from "../ru";
+import { bestError, closeRegen, closeRepair, draftOf, go, imageFbError, openRepair, rate, regen, repair, run, running, saveNote, toggleTag } from "../store";
 import ImageArena from "./ImageArena.vue";
 import ImageRating from "./ImageRating.vue";
+import ImageActions from "./ImageActions.vue";
+import ReviewIcon from "./ReviewIcon.vue";
+import ReviewPanel from "./ReviewPanel.vue";
+import GenerationInfo from "./GenerationInfo.vue";
+import PromptPanel from "./PromptPanel.vue";
 import RegenerateDialog from "./RegenerateDialog.vue";
 import RepairDialog from "./RepairDialog.vue";
 import Thumb from "./Thumb.vue";
@@ -16,7 +19,7 @@ import Viewer from "./Viewer.vue";
 
 const props = defineProps<{ c: Collection }>();
 
-const scenes = computed(() => scenesOf(props.c).filter((s) => s.variants.length));
+const scenes = computed(() => scenesOf(props.c));
 const exp = computed(() => exportInfo(props.c));
 const badge = computed(() => badgeOf(props.c));
 const unknown = computed(() => unknownFrames(props.c));
@@ -25,9 +28,8 @@ const unknown = computed(() => unknownFrames(props.c));
 const viewing = reactive<Record<number, number>>({});
 function current(s: Scene) {
   const want = viewing[s.frame] ?? props.c.selections[String(s.frame)];
-  return s.variants.find((v) => v.variant === want) ?? s.variants.find((v) => v.image) ?? s.variants[0];
+  return s.variants.find((v) => v.variant === want && (v.image || viewing[s.frame] !== undefined)) ?? s.variants.find((v) => v.image) ?? s.variants[0];
 }
-const isBest = (frame: number, variant: number) => props.c.selections[String(frame)] === variant;
 const stateText = (status: string, f?: Frame) =>
   f && isRegenerating(run.value, props.c, f) ? (run.value?.regeneration?.repair ? "Исправляется…" : "Перегенерируется…") : status === "pending" ? (props.c.status === "running" ? "В очереди" : "Не создано") : status === "submitted" ? (props.c.status === "running" ? "Генерируется…" : "Состояние неизвестно") : status === "timeout" ? "Состояние неизвестно" : "Ошибка";
 
@@ -44,281 +46,206 @@ watch(regenImage, (now, was) => {
   const r = run.value?.regeneration;
   if (now && !was && r) viewing[r.frame] = r.variant;
 });
-const variants = computed(() => variantsLine(props.c));
 const busyRegen = computed(() => running.value || regen.submitting || repair.submitting);
-const regenFrame = (frame: number) => run.value?.status === 'generating' && run.value.regeneration?.collectionId === props.c.id && run.value.regeneration.frame === frame;
 /** NS-031: local repair is verified only for these models; the server enforces the same list. */
 const repairable = (f: Frame) => (REPAIR_MODELS as readonly string[]).includes(f.model);
 
 // ---- Оценка (NS-010: same tag ids, same API, saved at once; requests are serialised per collection) ----
 const hover = ref(0);
+// Refresh saved ratings from another tab, but never replace a note being edited.
+watch(() => props.c.feedback, (value, previous) => {
+  const d = draftOf(props.c);
+  if (d.saving || d.error) return;
+  if (d.note === (previous?.note ?? "")) d.note = value?.note ?? "";
+  d.rating = value?.rating ?? null;
+  d.tags = [...(value?.tags ?? [])];
+});
 const draft = computed(() => draftOf(props.c));
 
-// ---- Параметры генерации ----
-const codex = computed(() => {
-  const m = props.c.codex;
-  if (!m || (m.model === undefined && m.reasoningEffort === undefined)) return "Нет данных (коллекция создана до учёта этих настроек)";
-  return `${m.model ?? "Модель по умолчанию"} · ${m.reasoningEffort ? `глубина: ${effortRu(m.reasoningEffort).toLowerCase()}` : "глубина по умолчанию"}`;
+const titles = { more: "Действия", feedback: "Оценка изображения", prompt: "Positive prompt", info: "Параметры генерации" };
+const panel = ref<keyof typeof titles | "collection" | "concept" | null>(null);
+const target = ref<Frame>();
+const item = computed(() => props.c.frames.find(f => f.frame === target.value?.frame && f.variant === target.value.variant));
+function show(section: keyof typeof titles, f: Frame) {
+  target.value = f;
+  panel.value = section;
+}
+function move(frame: number, variant: number) {
+  viewing[frame] = variant;
+  viewer.value = { frame, variant };
+}
+function startRepair(f: Frame) {
+  panel.value = null;
+  void openRepair(props.c, f.frame, f.variant);
+}
+function closePanel() {
+  if (panel.value === "collection") saveNote(props.c);
+  panel.value = null;
+}
+onBeforeUnmount(() => {
+  closePanel();
+  // Back/forward can unmount the detail without dismissing an overlay first.
+  if (regen.target?.id === props.c.id) closeRegen();
+  if (repair.target?.id === props.c.id) closeRepair();
 });
-const modeText = computed(() => {
-  const m = props.c.generation?.imageModels;
-  if (!m) return "";
-  return m.mode === "auto" ? "автоподбор" : m.mode === "only" ? "одна модель на все кадры" : "своя модель для каждого кадра";
-});
-const compLine = (i: number) => {
-  const s = props.c.generation?.composition?.[i] ?? {};
-  const parts = COMPOSITION_FIELDS.filter((f) => s[f]).map((f) => `${FIELD_RU[f]}: ${optionRu(f, s[f]!).toLowerCase()}`);
-  return parts.length ? parts.join(" · ") : AUTO_RU;
-};
-const date = computed(() => dateFullRu(props.c.createdAt));
-
 </script>
-
 <template>
   <div class="detail">
-    <button class="btn ghost sm back" @click="go('library')">← Библиотека</button>
-
-    <div class="head">
-      <div class="ht">
-        <div class="title">
-          <h1>{{ titleOf(c) }}</h1>
-          <span class="badge" :class="badge.cls"><span v-if="c.status === 'running'" class="spinner" />{{ badge.text }}</span>
+    <div :inert="!!viewer || arenaFrame !== null || !!regen.target || !!repair.target">
+      <button class="backlink" @click="go('library')"><ReviewIcon name="left" /> Библиотека</button>
+      <div class="head">
+        <h1>{{ titleOf(c) }}</h1>
+        <button v-if="descriptionOf(c) || c.shared" class="icon" title="О коллекции" aria-label="О коллекции" @click="panel = 'concept'"><ReviewIcon name="info" /></button>
+        <span v-if="c.status !== 'done'" class="badge" :class="badge.cls">{{ badge.text }}</span>
+        <div class="tools">
+          <div class="stars" role="radiogroup" aria-label="Оценка коллекции" @mouseleave="hover = 0">
+          <button v-for="n in 5" :key="n" class="star" :class="{ on: n <= (hover || draft.rating || 0) }" role="radio" :aria-checked="draft.rating === n" :title="draft.rating === n ? 'Снять оценку' : n + ' из 5'" :aria-label="`${n} из 5`" @mouseenter="hover = n" @click="rate(c, n)">★</button>
+          </div>
+          <button class="icon" aria-label="Отзыв о коллекции" title="Теги и комментарий к коллекции" @click="panel = 'collection'"><ReviewIcon name="note" /></button>
+          <a v-if="exp.ready" class="download" :href="exportUrl(c.id)" download :title="exp.message"><ReviewIcon name="download" /> Скачать ZIP · {{ exp.resolved }}</a>
+          <button v-else class="download" disabled :title="exp.message"><ReviewIcon name="download" /> Скачать ZIP</button>
         </div>
-        <p class="muted small">{{ date }} · {{ nPlural(c.frameCount, W.frame) }}<template v-if="variants">{{ (variants.startsWith("×") ? " " : " · ") + variants }}</template></p>
-        <p v-if="descriptionOf(c)" class="desc">{{ descriptionOf(c) }}</p>
       </div>
-      <div class="exp">
-        <a v-if="exp.ready" class="btn primary" :href="exportUrl(c.id)" download>Скачать выбранные · {{ exp.resolved }} PNG · ZIP</a>
-        <button v-else class="btn primary" disabled :title="exp.message">Скачать выбранные · ZIP</button>
-        <small :class="{ ok: exp.ready }">{{ exp.ready ? `✓ ${exp.message}` : exp.message }}</small>
-      </div>
-    </div>
+      <p v-if="!exp.ready" class="hint">{{ exp.message }}</p>
+      <details v-if="c.status === 'failed' || c.status === 'interrupted'" class="note warn">
+        <summary>Сохранено {{ c.doneFrames }} из {{ c.frames.length }} · Подробности</summary>
+        {{ c.frames.find(f => f.error)?.error }} Недостающие изображения не создаются автоматически.
+        <span v-if="unknown.length">Проверьте историю ComfyUI по prompt_id {{ unknown.map(f => f.promptId).join(", ") }}.</span>
+      </details>
+      <p v-if="c.imageFeedbackError" class="note warn">Файл оценок изображений недоступен. Сохранение отключено.</p>
+      <p v-if="draft.error || imageFbError[c.id] || bestError[c.id]" role="alert" class="note bad">
+        Не удалось сохранить изменения. {{ draft.error || imageFbError[c.id] || bestError[c.id] }}
+      </p>
 
-    <div v-if="c.status === 'failed' || c.status === 'interrupted'" class="note" :class="c.status === 'failed' ? 'bad' : 'warn'">
-      <b>{{ c.status === "failed" ? "Генерация завершилась с ошибкой." : "Генерация была прервана." }}</b>
-      Сохранено {{ c.doneFrames }} из {{ ofImages(c.frames.length) }} — ими можно пользоваться как обычно.
-      <template v-if="c.frames.find((f) => f.error)"> {{ c.frames.find((f) => f.error)?.error }}.</template>
-      Недостающие изображения не создаются и не возобновляются автоматически — при необходимости запустите новую генерацию.
-      <span v-if="unknown.length" class="ids">
-        Состояние неизвестно: {{ nPlural(unknown.length, W.image) }} (ComfyUI мог успеть их закончить). Проверьте историю ComfyUI по prompt_id: {{ unknown.map((f) => f.promptId).join(", ") }}.
-      </span>
-    </div>
-
-    <p v-if="c.imageFeedbackError" class="note warn">Оценки изображений сейчас нельзя сохранить: файл image-feedback.json в папке коллекции повреждён или недоступен. Он не изменён.</p>
-    <p v-if="imageFbError[c.id]" class="note bad">Не удалось сохранить оценку изображения: {{ imageFbError[c.id] }}</p>
-    <p v-if="bestError[c.id]" class="note bad">Не удалось сохранить выбор: {{ bestError[c.id] }}</p>
-
-    <div class="layout">
-      <div class="scenes" :class="`n${c.frameCount}`">
+      <div class="scenes" :class="'n' + c.frameCount">
         <section v-for="s in scenes" :key="s.frame" class="scene">
-          <template v-for="f in [current(s)]" :key="f.variant">
-            <button v-if="f.image" class="img" :class="{ best: isBest(s.frame, f.variant) }" :aria-label="`Открыть кадр ${s.frame}, вариант ${f.variant}`" @click="viewer = { frame: s.frame, variant: f.variant }">
-              <Thumb :id="c.id" :file="f.image" :alt="`Кадр ${s.frame}`" eager />
-              <span v-if="isBest(s.frame, f.variant)" class="bst">★ Лучший</span>
-              <span class="zoom">Открыть</span>
+          <template v-for="f in [current(s)]" :key="f?.variant">
+            <button v-if="f?.image" class="img" :aria-label="'Открыть кадр ' + s.frame + ', вариант ' + f.variant" @click="move(s.frame, f.variant)">
+              <Thumb :id="c.id" :file="f.image" :alt="'Кадр ' + s.frame" eager />
             </button>
-            <div v-else class="img ph" :class="f.status">
-              <span v-if="(f.status === 'submitted' && c.status === 'running') || isRegenerating(run, c, f)" class="spinner" />
-              <span>{{ stateText(f.status, f) }}</span>
+            <div v-else class="img ph">
+              <span v-if="f && isRegenerating(run, c, f)" class="spinner" />
+              {{ f ? stateText(f.status, f) : "Нет изображения" }}
             </div>
             <div class="cap">
               <b>{{ pad2(s.frame) }}</b>
-              <span class="dot" :style="{ background: modelById(s.model)?.color }" />
-              <span class="mn">{{ modelById(s.model)?.name ?? s.model }}</span>
-              <a v-if="f.image" class="link png" title="Скачать исходный PNG" :href="imageUrl(c.id, f.image, true)" download>PNG</a>
+              <ImageActions v-if="f?.image" :c="c" :f="f" :multiple="s.variants.length > 1" @panel="show" />
+              <button v-else-if="f" class="link" @click="show('info', f)">Параметры</button>
             </div>
-            <div v-if="s.variants.length > 1" class="vars" role="group" :aria-label="`Варианты кадра ${s.frame}`">
-              <button
-                v-for="v in s.variants"
-                :key="v.variant"
-                :class="{ on: v.variant === f.variant, best: isBest(s.frame, v.variant), off: !v.image }"
-                :title="v.image ? `Вариант ${v.variant} · seed ${v.seed}${v.promptEdited ? ' · промпт изменён' : ''}${v.repair ? ` · исправление области из варианта ${v.sourceVariant}` : ''}` : `Вариант ${v.variant} · ${stateText(v.status, v).toLowerCase()}`"
-                @click="viewing[s.frame] = v.variant"
-              >
-                <Thumb v-if="v.image" :id="c.id" :file="v.image" :alt="`Вариант ${v.variant}`" />
-                <span class="vl">{{ v.variant }}<template v-if="isBest(s.frame, v.variant)"> ★</template></span>
+            <div v-if="s.variants.length > 1" class="switcher">
+              <div class="vars" role="group" :aria-label="'Варианты кадра ' + s.frame">
+                <button v-for="v in s.variants" :key="v.variant" :aria-pressed="v.variant === f.variant"
+                  :aria-label="'Вариант ' + v.variant" :title="v.image ? 'Вариант ' + v.variant : stateText(v.status, v)" @click="viewing[s.frame] = v.variant">
+                  <Thumb v-if="v.image" :id="c.id" :file="v.image" />
+                  <span v-else>{{ v.variant }}</span>
+                  <span v-if="c.selections[s.frame] === v.variant" class="selected" title="Best">★</span>
+                </button>
+              </div>
+              <button v-if="s.variants.filter(v => v.image).length > 1" class="arena" title="Сравнить варианты в Arena" @click="arenaFrame = s.frame">
+                <ReviewIcon name="arena" /> Arena · {{ s.variants.length }}
               </button>
+              <span v-else class="muted small">{{ nPlural(s.variants.length, W.variant) }}</span>
             </div>
-            <button v-if="f.image" class="btn sm sel" :class="{ ok: isBest(s.frame, f.variant) }" :disabled="bestBusy[c.id]" @click="chooseBest(c, s.frame, f.variant)">
-              {{ isBest(s.frame, f.variant) ? "✓ Лучший" : s.variants.length > 1 ? `Выбрать вариант ${f.variant} лучшим` : "Выбрать лучшим" }}
-            </button>
-            <button v-if="s.variants.filter((v) => v.image).length > 1" class="btn sm sel" title="Сравнить варианты этого кадра попарно" @click="arenaFrame = s.frame">Сравнить варианты</button>
-            <ImageRating v-if="f.image" compact :c="c" :frame="s.frame" :variant="f.variant" />
-            <button
-              v-if="f.image"
-              class="btn sm sel"
-              :disabled="busyRegen || !!f.repair"
-              :title="f.repair ? `Вариант создан исправлением области — перегенерируйте исходный вариант ${f.sourceVariant}` : running ? 'Сейчас идёт другая генерация' : 'Создать ещё один вариант этого кадра (Codex не используется)'"
-              @click="openRegen(c, s.frame, f.variant)"
-            >
-              {{ regenFrame(s.frame) && !run?.regeneration?.repair ? "Перегенерируется…" : "Перегенерировать" }}
-            </button>
-            <button
-              v-if="f.image"
-              class="btn sm sel"
-              :disabled="busyRegen || !repairable(f)"
-              :title="!repairable(f) ? 'Исправление области пока проверено только для Crimson Oath v0.3' : running ? 'Сейчас идёт другая генерация' : 'Закрасить дефект и исправить только эту область (новый вариант)'"
-              @click="openRepair(c, s.frame, f.variant)"
-            >
-              {{ regenFrame(s.frame) && run?.regeneration?.repair ? "Исправляется…" : "Исправить область" }}
-            </button>
-            <small v-if="f.repair" class="edited" :title="`«${f.repair.text}» · denoise ${f.repair.denoise} · область ${f.repair.region} px`">Исправление области · из варианта {{ f.sourceVariant }}</small>
-            <small v-else-if="f.promptEdited" class="edited">Промпт изменён · из варианта {{ f.sourceVariant }}</small>
-            <small v-else-if="f.sourceVariant" class="edited">Перегенерация варианта {{ f.sourceVariant }}</small>
-            <p v-if="s.summary" class="sum">{{ s.summary }}</p>
-            <p v-if="f.pose" class="pose" :title="f.pose.description ? `${f.pose.description} — поза, заложенная в промпт; изображение автоматически не проверяется` : 'Поза, заложенная в промпт; изображение автоматически не проверяется'">
-              Поза по плану: {{ f.pose.label ?? (f.pose.id === "free" ? "своя (Codex)" : "из библиотеки") }}<template v-if="!f.pose.promptAsPlanned"> · промпт изменён после планирования</template>
-            </p>
-            <p v-if="f.conditioning?.mode === 'depth'" class="pose depth" :title="`Карта ${f.conditioning.mapId} · SHA-256 ${f.conditioning.mapSha256.slice(0, 12)}… · адаптер ${f.conditioning.adapter.file} (проверено только наличие в ComfyUI) · strength ${f.conditioning.strength}, ${f.conditioning.startPercent}–${f.conditioning.endPercent}. Карта задаёт силуэт; соответствие позы на изображении автоматически не проверяется.`">
-              Depth-карта применена: {{ f.conditioning.mapId }}<template v-if="f.conditioning.userDecision === 'keep'"> · сохранена при перегенерации</template><template v-if="f.conditioning.conflict"> · промпт расходится с картой</template>
-            </p>
-            <p v-else-if="f.conditioning?.mode === 'text' && 'depthRequested' in f.conditioning" class="pose" :title="f.conditioning.detail ?? ''">
-              Depth не применён: {{ depthReasonRu(f.conditioning.reason) }}
-            </p>
-            <p v-else-if="f.conditioning?.mode === 'text' && 'droppedFrom' in f.conditioning" class="pose">Depth-карта {{ f.conditioning.droppedFrom.mapId }} отключена при перегенерации</p>
           </template>
         </section>
       </div>
-
-      <aside class="side">
-        <section class="card panel">
-          <h3>Оценка</h3>
-          <div class="stars" role="radiogroup" aria-label="Оценка коллекции" @mouseleave="hover = 0">
-            <button v-for="n in 5" :key="n" class="star" :class="{ on: n <= (hover || draft.rating || 0) }" role="radio" :aria-checked="draft.rating === n" :aria-label="`${n} из 5`" @mouseenter="hover = n" @click="rate(c, n)">★</button>
-            <button v-if="draft.rating" class="link clr" @click="rate(c, draft.rating!)">Сбросить</button>
-          </div>
-          <div class="tags">
-            <button v-for="[k, l] in GOOD_TAGS" :key="k" class="tag good" :class="{ on: draft.tags.includes(k) }" :aria-pressed="draft.tags.includes(k)" @click="toggleTag(c, k)">{{ l }}</button>
-          </div>
-          <div class="tags">
-            <button v-for="[k, l] in BAD_TAGS" :key="k" class="tag bad" :class="{ on: draft.tags.includes(k) }" :aria-pressed="draft.tags.includes(k)" @click="toggleTag(c, k)">{{ l }}</button>
-          </div>
-          <textarea v-model="draft.note" rows="3" maxlength="500" placeholder="Заметка (что получилось, что нет) — необязательно" @blur="saveNote(c)" />
-          <small class="muted">{{ draft.note.length }}/500 · сохраняется, когда вы покидаете поле<template v-if="draft.saving"> · сохранение…</template></small>
-          <p v-if="draft.error" class="note bad">Не удалось сохранить оценку: {{ draft.error }}</p>
-        </section>
-
-        <section class="card panel">
-          <h3>Параметры генерации</h3>
-          <dl>
-            <div><dt>Создана</dt><dd>{{ date }}</dd></div>
-            <div v-if="c.collectionFormat"><dt>Формат</dt><dd>{{ formats[c.collectionFormat]?.name }}</dd></div>
-            <div><dt>Тема</dt><dd :class="{ muted: !c.generation?.theme }">{{ c.generation ? (c.generation.theme ?? "Не задана — концепцию придумал Codex") : "Нет данных (коллекция создана до учёта настроек)" }}</dd></div>
-            <div><dt>Генерация промптов</dt><dd>{{ codex }}</dd></div>
-            <div><dt>Модели изображений</dt><dd>{{ modeText || "Нет данных" }}</dd></div>
-            <div><dt>Затраченное время</dt><dd>Codex {{ secondsRu(c.codex?.seconds) }} · ComfyUI {{ secondsRu(c.comfySeconds) }}</dd></div>
-            <div>
-              <dt>Кадры</dt>
-              <dd>
-                <ol class="sl">
-                  <li v-for="(s, i) in scenes" :key="s.frame">
-                    <span class="dot" :style="{ background: modelById(s.model)?.color }" /> <b>{{ pad2(s.frame) }}</b> {{ modelById(s.model)?.name }}
-                    <span v-if="c.generation?.composition" class="muted">· {{ compLine(i) }}</span>
-                  </li>
-                </ol>
-              </dd>
-            </div>
-          </dl>
-          <details v-if="c.shared || c.frames.some(f => f.heroine)">
-            <summary>Замысел и героини по плану</summary>
-            <p v-if="c.shared">{{ c.shared }}</p>
-            <template v-for="s in scenes" :key="s.frame">
-              <p v-if="s.variants[0]?.heroine"><b>Кадр {{ s.frame }}</b> · {{ s.variants[0].heroine }}</p>
-            </template>
-          </details>
-          <details>
-            <summary>Seed и prompt_id</summary>
-            <table>
-              <tbody>
-                <tr v-for="f in c.frames" :key="`${f.frame}-${f.variant}`">
-                  <td>Кадр {{ pad2(f.frame) }} · вар. {{ f.variant }}</td>
-                  <td>{{ f.seed }}</td>
-                  <td class="pid">{{ f.promptId ?? "—" }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </details>
-          <p class="muted small fid">Папка: output/collections/{{ c.id }}</p>
-        </section>
-      </aside>
     </div>
+    <ReviewPanel v-if="panel === 'collection'" title="Отзыв о коллекции" @close="closePanel">
+      <div class="tags">
+        <button v-for="[k, l] in GOOD_TAGS" :key="k" class="tag good" :class="{ on: draft.tags.includes(k) }" :aria-pressed="draft.tags.includes(k)" @click="toggleTag(c, k)">{{ l }}</button>
+      </div>
+      <div class="tags">
+        <button v-for="[k, l] in BAD_TAGS" :key="k" class="tag bad" :class="{ on: draft.tags.includes(k) }" :aria-pressed="draft.tags.includes(k)" @click="toggleTag(c, k)">{{ l }}</button>
+      </div>
+      <textarea aria-label="Комментарий к коллекции" v-model="draft.note" rows="3" maxlength="500" placeholder="Заметка (что получилось, что нет) — необязательно" @blur="saveNote(c)" />
+      <small class="muted">{{ draft.note.length }}/500 · сохраняется, когда вы покидаете поле<template v-if="draft.saving"> · сохранение…</template></small>
 
-    <RegenerateDialog v-if="regen.target && regen.target.id === c.id" />
-    <RepairDialog v-if="repair.target && repair.target.id === c.id" />
+      <p v-if="draft.error" class="note bad">{{ draft.error }}</p>
+    </ReviewPanel>
+    <ReviewPanel v-else-if="panel === 'concept'" :title="titleOf(c)" @close="closePanel">
+      <p>{{ descriptionOf(c) || c.shared }}</p>
+    </ReviewPanel>
+    <ReviewPanel v-else-if="panel && item" :title="titles[panel] + ' · ' + item.frame + ' / ' + item.variant" @close="closePanel">
+      <div v-if="panel === 'more'" class="menu">
+        <a v-if="item.image" :href="imageUrl(c.id, item.image, true)" download><ReviewIcon name="download" /> Скачать оригинал PNG</a>
+        <button @click="panel = 'prompt'"><ReviewIcon name="text" /> Positive prompt</button>
+        <button @click="panel = 'info'"><ReviewIcon name="info" /> Параметры генерации</button>
+        <button :disabled="busyRegen || !repairable(item)" @click="startRepair(item)"><ReviewIcon name="repair" /> Исправить область</button>
+        <small v-if="!repairable(item)" class="muted">Ремонт доступен только для Crimson Oath v0.3.</small>
+      </div>
+      <PromptPanel v-else-if="panel === 'prompt'" :id="c.id" :f="item" />
+      <GenerationInfo v-else-if="panel === 'info'" :c="c" :f="item" />
+      <ImageRating v-else :c="c" :frame="item.frame" :variant="item.variant" />
+    </ReviewPanel>
+    <Viewer v-if="viewer" :c="c" :frame="viewer.frame" :variant="viewer.variant" :blocked="!!panel || !!regen.target || !!repair.target" @close="viewer = null" @move="move" @panel="show" />
+    <RegenerateDialog v-if="regen.target?.id === c.id" />
+    <RepairDialog v-if="repair.target?.id === c.id" />
     <ImageArena v-if="arenaFrame !== null" :c="c" :frame="arenaFrame" @close="arenaFrame = null" />
-    <Viewer v-if="viewer" :c="c" :frame="viewer.frame" :variant="viewer.variant" @close="viewer = null" @move="(f, v) => (viewer = { frame: f, variant: v })" />
   </div>
 </template>
 
 <style scoped>
-.detail { display: flex; flex-direction: column; gap: 16px; }
-.back { align-self: flex-start; margin-left: -8px; }
-.head { display: flex; justify-content: space-between; gap: 24px; align-items: flex-start; }
-.ht { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 960px; }
-.title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-h1 { font-size: 26px; }
-.desc { color: var(--text-2); margin-top: 4px; }
-.exp { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
-.exp small { color: var(--muted); font-size: 13px; }
-.exp small.ok { color: var(--ok); }
-.ids { display: block; margin-top: 6px; font-size: 12px; word-break: break-all; }
-/* Images first: the side panel is fixed at 380 px, everything else goes to the scenes. */
-.layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; align-items: start; }
-.scenes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
-.scenes.n1 { grid-template-columns: minmax(0, 520px); }
-.scenes.n2 { grid-template-columns: repeat(2, minmax(0, 480px)); }
-.scenes.n3 { grid-template-columns: repeat(3, minmax(0, 480px)); }
-.scene { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.img { position: relative; display: block; width: 100%; aspect-ratio: 2 / 3; padding: 0; border-radius: 12px; overflow: hidden; border: 2px solid var(--line); background: var(--panel-2); cursor: zoom-in; }
-.img.best { border-color: var(--ok); }
-.img:hover .zoom { opacity: 1; }
-.zoom { position: absolute; right: 8px; top: 8px; font-size: 12px; padding: 2px 8px; border-radius: 6px; background: rgba(10, 11, 15, 0.8); opacity: 0; transition: opacity 0.15s; }
-.bst { position: absolute; left: 8px; top: 8px; font-size: 12px; padding: 2px 8px; border-radius: 6px; background: rgba(16, 41, 31, 0.92); color: var(--ok); }
-.ph { cursor: default; display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: center; color: var(--muted); font-size: 14px; background: repeating-linear-gradient(135deg, var(--panel-2) 0 10px, #1c1f29 10px 20px); }
-.ph.failed { color: var(--bad); border-color: rgba(240, 80, 110, 0.35); }
-.ph.timeout { color: var(--warn); border-color: rgba(245, 165, 36, 0.35); }
-.cap { display: flex; align-items: center; gap: 7px; font-size: 14px; }
-.cap b { background: var(--panel-2); border-radius: 6px; padding: 0 7px; }
-.mn { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.png { margin-left: auto; font-size: 12px; }
-.vars { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.vars button { position: relative; aspect-ratio: 2 / 3; padding: 0; border-radius: 7px; overflow: hidden; border: 2px solid transparent; background: var(--panel-2); opacity: 0.7; transition: opacity 0.15s, border-color 0.15s; }
-.vars button:hover { opacity: 1; }
-.vars button.on { border-color: var(--accent); opacity: 1; }
-.vars button.best:not(.on) { border-color: rgba(62, 207, 142, 0.6); }
-.vars button.off { opacity: 0.4; background: repeating-linear-gradient(135deg, var(--panel-2) 0 6px, #1c1f29 6px 12px); }
-.vl { position: absolute; left: 0; right: 0; bottom: 0; font-size: 11px; background: rgba(10, 11, 15, 0.75); padding: 1px 0; text-align: center; }
-.vars button.best .vl { color: var(--ok); }
-.sel { width: 100%; }
-.edited { color: var(--muted); font-size: 12px; }
-.sum { font-size: 13px; color: var(--muted); }
-.side { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 88px; }
-.panel { padding: 18px; display: flex; flex-direction: column; gap: 10px; }
-.panel h3 { font-size: 15px; }
+:global(body:has(.detail [aria-modal=true], .detail dialog[open])) { overflow: hidden; }
+.detail { margin: auto; }
+.backlink, .icon, .arena, .download, .menu > :is(a,button) {
+  display: inline-flex; gap: 7px; align-items: center; padding: 8px; border-radius: 9px;
+  background: none; border: 0; color: var(--text-2); text-decoration: none;
+}
+.backlink { font-size: 14px; padding: 0; margin-bottom: 12px; }
+.backlink:hover, .arena:hover { color: #cabbff; }
+.head, .tools, .cap, .switcher, .vars { display: flex; align-items: center; gap: 8px; }
+.head, .tools { flex-wrap: wrap; }
+h1 { font-size: clamp(24px, 2vw, 32px); line-height: 1.2; letter-spacing: -.8px; overflow-wrap: anywhere; }
+.tools { margin-left: auto; }
+.download { background: #b4a2ff; color: #181229; font-weight: 600; padding: 10px 16px; margin-left: 10px; }
+a.download:hover { background: #cbbfff; }
+.download:disabled { background: #272837; color: #a4a4b8; }
+.hint { color: #adb0c0; font-size: 13px; text-align: right; margin-top: 5px; }
+.note { margin-top: 12px; overflow-wrap: anywhere; }
+summary { cursor: pointer; }
+.scenes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(10px, 1.1vw, 24px); margin-top: 22px; justify-content: center; }
+.scenes.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.scenes.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.scenes.n1 { grid-template-columns: minmax(0, 1fr); }
+.scene { width: 100%; max-width: max(360px, calc((100dvh - 260px) * .662)); justify-self: center; min-width: 0; }
+.img { display: block; position: relative; border: 0; padding: 0; width: 100%; aspect-ratio: 45/68; border-radius: 10px; overflow: hidden; background: #101115; }
+.img :deep(img) { position: absolute; inset: 0; }
+button.img { cursor: zoom-in; }
+button.img:hover { box-shadow: 0 0 0 2px var(--accent-2); }
+.ph { display: grid; place-content: center; color: var(--muted); justify-items: center; gap: 10px; }
+.cap, .switcher { justify-content: space-between; margin-top: 7px; }
+.cap b { font-size: 14px; font-variant-numeric: tabular-nums; color: #a6a8bb; margin-left: 5px; }
+.vars { padding: 4px; overflow-x: auto; }
+.vars button { position: relative; border: 0; padding: 0; background: #1c1d25; width: 38px; height: 57px; flex: none; border-radius: 5px; overflow: hidden; opacity: .7; }
+.vars button[aria-pressed=true] { outline: 2px solid #bcadff; outline-offset: 2px; opacity: 1; }
+.vars button:hover, .vars button:focus-visible { opacity: 1; }
+.selected { position: absolute; bottom: 0; right: 0; background: #13111ce6; color: #ffce75; border-radius: 5px 0 0; padding: 0 4px; font-size: 12px; }
+.arena { font-size: 13px; white-space: nowrap; }
+.menu { display: grid; gap: 3px; }
+.menu > :is(a,button) { padding: 12px; gap: 14px; color: var(--text); text-align: left; }
+.menu button:disabled { opacity: .5; }
+.icon:hover, .menu > :is(a,button):hover:not(:disabled) { background: #2b2c39; }
 .stars { display: flex; align-items: center; gap: 2px; }
-.star { background: none; border: 0; padding: 0 2px; font-size: 26px; line-height: 1; color: var(--line-2); border-radius: 4px; }
+.star { background: none; border: 0; padding: 0 2px; font-size: 26px; line-height: 1; color: #55576b; border-radius: 4px; }
 .star.on { color: #f5b942; }
-.clr { margin-left: 8px; font-size: 12px; }
-.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tags { margin-bottom: 14px; display: flex; flex-wrap: wrap; gap: 6px; }
 .tag { padding: 3px 10px; font-size: 13px; border-radius: 99px; background: var(--panel-2); color: var(--text-2); border: 1px solid var(--line); }
 .tag:hover { border-color: var(--line-2); color: var(--text); }
 .tag.good.on { background: var(--ok-soft); color: var(--ok); border-color: var(--ok); }
 .tag.bad.on { background: var(--bad-soft); color: var(--bad); border-color: var(--bad); }
-dl { margin: 0; display: flex; flex-direction: column; gap: 9px; }
-dt { font-size: 12px; color: var(--muted); }
-dd { margin: 0; font-size: 14px; }
-.sl { margin: 2px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
-.sl li { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
-details { font-size: 12px; }
-summary { cursor: pointer; color: var(--accent-2); }
-.pose { font-size: 12px; color: var(--muted); }
-.pose.depth { color: var(--accent-2); }
-table { width: 100%; border-collapse: collapse; margin-top: 6px; font-variant-numeric: tabular-nums; }
-td { padding: 3px 4px; border-top: 1px solid var(--line); color: var(--text-2); }
-.pid { word-break: break-all; color: var(--muted); }
-.fid { word-break: break-all; }
-@media (max-width: 1500px) {
-  .layout { grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; }
-  .scenes { gap: 12px; }
+
+@media (max-width: 1190px) {
+  .scenes:not(.n1) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .scene { max-width: 100%; }
+  .n1 .scene { max-width: 520px; }
+}
+@media (max-width: 800px) {
+  .tools { width: 100%; margin-top: 6px; gap: 3px; }
+  .download { margin-left: auto; font-size: 13px; padding: 9px; }
+  .star { font-size: 22px; padding: 0 1px; }
+  .icon { padding: 6px; }
+}
+@media (max-width: 610px) {
+  .scenes:not(.n1) { grid-template-columns: minmax(0,1fr); gap: 26px; }
 }
 </style>

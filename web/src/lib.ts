@@ -70,3 +70,17 @@ export const unknownFrames = (c: Collection) => (c.status === "running" ? [] : c
 
 export const needsSelection = (c: Collection) => c.status === "done" && !c.export.ready;
 export const hasIssues = (c: Collection) => c.status === "failed" || c.status === "interrupted";
+
+export function filterLibrary(collections: Collection[], { query, filter, sort }: { query: string; filter: string; sort: string }) {
+  const search = query.trim().toLowerCase();
+  return collections.filter(c => {
+    if (search && ![c.titleRu, c.title].some(t => t?.toLowerCase().includes(search))) return false;
+    if (filter === "select") return needsSelection(c);
+    if (filter === "done") return c.export.ready;
+    if (filter === "issues") return hasIssues(c);
+    return true;
+  }).sort((a, b) => {
+    const score = sort === "rating" ? (b.feedback?.rating ?? 0) - (a.feedback?.rating ?? 0) : 0;
+    return score || (sort === "oldest" ? 1 : -1) * a.createdAt.localeCompare(b.createdAt);
+  });
+}

@@ -62,7 +62,7 @@ onBeforeUnmount(stopPolling);
       Нет связи с сервером NeuroStudio. Показано последнее известное состояние<template v-if="running"> — генерация на сервере при этом продолжается</template>. Связь проверяется автоматически.
     </p>
 
-    <main>
+    <main :class="{ gallery: ui.view === 'library' }">
       <CreateView v-if="ui.view === 'create'" />
       <SettingsView v-else-if="ui.view === 'settings'" />
       <LibraryView v-else-if="ui.view === 'library'" />
@@ -103,6 +103,8 @@ onBeforeUnmount(stopPolling);
 .lost { margin: 0; padding: 8px 32px; background: var(--warn-soft); color: #f7c06a; font-size: 14px; border-bottom: 1px solid rgba(245, 165, 36, 0.25); }
 /* Desktop only (27" 2560×1440 primary, 1920×1080 secondary): wide but bounded content area. */
 main { padding: 28px 40px 80px; max-width: 2240px; margin: 0 auto; }
+.gallery { max-width: none; padding: 26px clamp(16px, 2.6vw, 64px) 48px; }
+@media (max-width: 800px) { .gallery { padding: 18px 4% 32px; } }
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 50; pointer-events: none; }
 .tmsg { background: var(--panel-3); border: 1px solid var(--line-2); color: var(--text); padding: 10px 18px; border-radius: 10px; box-shadow: var(--shadow); font-size: 14px; max-width: 640px; }
 @media (max-width: 1360px) {

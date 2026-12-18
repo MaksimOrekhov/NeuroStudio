@@ -14,6 +14,6 @@ watch(() => [props.id, props.file], () => (broken.value = false));
 </template>
 
 <style scoped>
-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .missing { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; color: var(--bad); background: repeating-linear-gradient(135deg, var(--panel-2) 0 8px, #1c1f29 8px 16px); text-align: center; padding: 4px; }
 </style>

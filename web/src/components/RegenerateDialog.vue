@@ -74,4 +74,10 @@ textarea { width: 100%; resize: vertical; min-height: 140px; padding: 10px 12px;
 .acts { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
 .sp { flex: 1; }
 p { margin: 0; }
+@media (max-width: 640px) {
+  .back { padding: 10px; }
+  .box { padding: 14px; }
+  .acts, .lab, .mdl { flex-wrap: wrap; }
+  .sp { display: none; }
+}
 </style>

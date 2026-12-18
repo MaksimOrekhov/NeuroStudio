@@ -214,7 +214,7 @@ export interface Taste {
 }
 export const tasteRequest = (format: CollectionFormat, action?: object) => json<Taste>(`/api/taste?format=${encodeURIComponent(format)}`, action ? { ...put(action), method: "POST" } : undefined);
 export const getStatus = () => json<ApiStatus>("/api/status");
-export const getCollections = (limit = COLLECTIONS_LIMIT) => json<Collection[]>(`/api/collections?limit=${limit}`);
+export const getCollections = (limit: number | "all" = COLLECTIONS_LIMIT) => json<Collection[]>(`/api/collections?limit=${limit}`);
 export const getCollection = (id: string) => json<Collection>(`/api/collections/${encodeURIComponent(id)}`);
 export const getRuns = (limit = RUNS_LIMIT) => json<RunRecord[]>(`/api/runs?limit=${limit}`);
 
