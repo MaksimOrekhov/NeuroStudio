@@ -117,7 +117,7 @@ export function buildApp(d: AppDeps) {
     } catch (e) {
       return fail(reply, 400, "INVALID_GENERATION_SETTINGS", (e as Error).message);
     }
-    const theme = typeof body.theme === "string" ? body.theme.trim().slice(0, 200) : "";
+    const theme = typeof body.theme === "string" ? body.theme.trim() : "";
     try {
       return reply.code(202).send(await d.runner.start(theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth, collectionFormat));
     } catch (e) {

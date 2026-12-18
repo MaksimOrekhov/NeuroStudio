@@ -123,6 +123,20 @@ test("all four formats, empty theme, three collections and an unavailable CLI wi
   assert.equal(seen.submit, 48);
 });
 
+test("a long multiline theme reaches the planner without truncation", async t => {
+  const { app, post, runner, seen } = await setup();
+  t.after(() => app.close());
+  const theme = "Мягкий свет вечернего города и отражения в окнах. ".repeat(20) + "\n\nФинальная деталь — серебряная брошь.";
+  const request = buildStartRequest({ ...defaultForm(), frames: 1, theme });
+  const response = await post("start", request);
+  assert.equal(response.statusCode, 202);
+  await until(() => !runner.active);
+  assert.equal(runner.state.status, "completed");
+  assert.equal(runner.state.theme, theme);
+  assert.equal(seen.plan.length, 1);
+  assert.equal((seen.plan[0] as { theme: string }).theme, theme);
+});
+
 test("cancel immediately with the returned ID, reject stale cancellation and release the lock", async t => {
   const { app, post, runner, seen } = await setup(100);
   t.after(() => app.close());

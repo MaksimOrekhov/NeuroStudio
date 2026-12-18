@@ -35,7 +35,7 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
         <label for="theme">Тема коллекции</label>
         <small id="optional">Необязательно</small>
       </div>
-      <textarea id="theme" v-model="form.theme" rows="2" maxlength="200" aria-describedby="optional"
+      <textarea id="theme" v-model="form.theme" rows="2" aria-describedby="optional"
         placeholder="Например, древние богини. Оставьте пустым, и Codex предложит идею." />
 
       <div class="grid">
