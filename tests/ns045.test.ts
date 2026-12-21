@@ -5,7 +5,12 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import sharp from "sharp";
-import { generateBatch, type BatchOptions } from "../src/codex.ts";
+import { generateBatch, validateOutfits, type BatchOptions } from "../src/codex.ts";
+import { validatePlan, type PromptPlan } from "../src/promptPlan.ts";
+import { readRun } from "../server/runs.ts";
+import { setComparison, loadComparisons } from "../server/comparisons.ts";
+import { body as repairBody, photo } from "./fixtures/repair.ts";
+import { repairInfo } from "../src/repair.ts";
 import { autoMix } from "../src/imageModels.ts";
 import { readCollection, setSelection, setImageFeedback } from "../server/collections.ts";
 import { decodeReference } from "../server/reference.ts";
@@ -83,6 +88,103 @@ test("Custom Collection: form → API → saved plan, isolated from history and 
   await until(() => !runner.active);
   assert.equal(runner.state.errorCode, "RUN_CANCELLED");
   assert.equal(seen.submit, before);
+  behaviour.beforePlan = async () => validateOutfits(dressed([4,4,4,4,4], "11111122222333444455"));
+  await post({ customCollection: true, theme: "5 нарядов по 4 кадра", frames: 20 });
+  await until(() => !runner.active);
+  assert.equal(runner.state.errorCode, "CODEX_COUNT_CONFLICT");
+  assert.equal(seen.submit, before);
+});
+
+test("20 × 2: history, feedback, Arena, regeneration, repair and partial runs", async t => {
+  const fx = await createFixture();
+  const { app, runner, behaviour, seen } = await createFakeApp({ fx, port: 8798 });
+  t.after(async () => { await app.close(); await rm(fx.dir, { recursive: true, force: true }); });
+  const dir = fx.collectionsDir;
+  const start = async () => {
+    const res = await app.inject({ method: "POST", url: "/api/autopilot/start", headers: { host: "127.0.0.1:8798" },
+      payload: { customCollection: true, theme: "Velvet", frames: 20, variations: 2 } });
+    assert.equal(res.statusCode, 202);
+    assert.equal(res.json().total, 40);
+    await until(() => !runner.active);
+    return res.json().runId as string;
+  };
+  const run = await readRun(fx.batchesDir, await start());
+  assert.equal(run?.totalImages, 40);
+  assert.equal(runner.state.done, 40);
+  const id = runner.state.finished[0];
+  const first = await readCollection(dir, id);
+  assert.equal(first?.frames.length, 40);
+  for (const f of first!.frames) assert.equal(f.model, f.frame <= 10 ? "crimson-oath-v03" : "duskrose");
+  for (const frame of [5, 10, 20]) {
+    await setSelection(dir, id, frame, 2);
+    await setImageFeedback(dir, id, frame, 2, { verdict: "like", note: "test " + frame });
+    await setComparison(dir, id, frame, { variantA: 1, variantB: 2, winnerVariant: 2 });
+    assert.equal((await loadComparisons(dir, id))[frame + ":1-2"].winnerVariant, 2);
+  }
+  await runner.startRegeneration({ collectionId: id, frame: "20", sourceVariant: 2 });
+  await until(() => !runner.active);
+  assert.equal(runner.state.status, "completed", runner.state.error);
+  assert.equal((await repairInfo(dir, id, 20, 1)).available, false);
+  // The fake queue supplies 320px thumbnails. Repair needs a full-size synthetic source.
+  await writeFile(join(dir, id, "scene-10-v01.png"), await photo());
+  await runner.startRepair({ collectionId: id, frame: "10", body: await repairBody() });
+  await until(() => !runner.active);
+  assert.equal(runner.state.status, "completed", runner.state.error);
+  const saved = await readCollection(dir, id);
+  assert.ok(saved?.frames.some(f => f.frame === 10 && f.repair));
+  assert.ok(saved?.frames.some(f => f.frame === 20 && f.sourceVariant === 2));
+  for (const frame of [5,10,20]) {
+    assert.equal(saved?.selections[frame], 2);
+    assert.equal(saved?.imageFeedback[frame + "-2"].note, "test " + frame);
+  }
+  for (const cancel of [true, false]) {
+    const before = seen.submit;
+    behaviour.beforeImage = async n => {
+      if (n - before !== 10) return;
+      if (!cancel) throw new Error("synthetic execution error");
+      assert.ok(runner.cancel(runner.state.runId!));
+    };
+    const partial = await readRun(fx.batchesDir, await start());
+    assert.equal(partial?.errorCode, cancel ? "RUN_CANCELLED" : "GENERATION_FAILED");
+    assert.equal(seen.submit - before, 10);
+    assert.equal((await readCollection(dir, partial!.collectionIds[0]))?.doneFrames, cancel ? 10 : 9);
+  }
+});
+
+function dressed(counts: (number | null)[], ids: string, allocation: PromptPlan["allocation"] = "full") {
+  const plan = planV3("Order", autoMix(ids.length));
+  plan.allocation = allocation;
+  plan.outfits = counts.map((requestedFrames, i) => ({ id: String(i + 1), description: i ? "Black " + i : "Red dress", requestedFrames }));
+  plan.frames.forEach((f, i) => { f.outfitId = ids[i] === "-" ? null : ids[i]; });
+  return plan;
+}
+
+test("outfit allocations support exact, open, mixed and unrestricted orders without invented quotas", () => {
+  for (const plan of [
+    dressed([4,4,4,4,4], "12345".repeat(4)), dressed([2,2], "1212"), dressed([3,1], "1112"),
+    dressed([4], "1111"), dressed([null,null], "1222"), dressed([2,null], "1212"),
+    dressed([2], "1-1-", "partial"), dressed([], "----", "free"),
+  ]) validateOutfits(plan);
+  const duplicate = dressed([2,2], "1122");
+  duplicate.outfits![1].id = "1";
+  for (const plan of [
+    duplicate, dressed([4,4,4,4,4], "11111122222333444455"), dressed([2,2], "1133"),
+    dressed([null], "111-"), dressed([2], "1---", "partial"), dressed([null,null], "1111"),
+    dressed([], "1---", "free"), dressed([0], "1"), dressed([5], "1111"),
+  ]) assert.throws(() => validateOutfits(plan), { code: "CODEX_COUNT_CONFLICT" });
+});
+
+test("Custom accepts natural adult wording and previously banned words, keeps age and distinctness checks", () => {
+  const plan = dressed([], "--", "free");
+  const models = autoMix(2);
+  plan.frames[0].positive = "Mature woman with wide hips, looking toward the camera, parted lips";
+  plan.frames[1].positive = "A grown woman brushing her hair, twisted bun, soft framing";
+  validatePlan(plan, { models, custom: true });
+  assert.throws(() => validatePlan(plan, { models }), /banned phrase/);
+  plan.frames[0].positive = plan.frames[1].positive;
+  assert.throws(() => validatePlan(plan, { models, custom: true }), /distinct/);
+  plan.frames[0].positive = "20 years old";
+  assert.throws(() => validatePlan(plan, { models, custom: true }), /21\+/);
 });
 
 test("real subprocess boundary: distinct attachments, isolated instructions, failure, count mismatch and cancellation cleanup", async t => {
@@ -94,16 +196,17 @@ test("real subprocess boundary: distinct attachments, isolated instructions, fai
     const get = k => args[args.indexOf(k)+1];
     const file = get("--image");
     const prompt = fs.readFileSync(0, "utf8");
-    fs.writeFileSync(args[2], JSON.stringify({ file, prompt, args, data: fs.readFileSync(file, "base64") }));
+    const schema = JSON.parse(fs.readFileSync(get("--output-schema"))).properties.collections.items;
+    fs.writeFileSync(args[2], JSON.stringify({ file, prompt, args, schema, data: fs.readFileSync(file, "base64") }));
     if (args[3] === "fail") { console.error("error: unsupported image"); process.exit(1); }
     if (args[3] === "wait") setTimeout(() => {}, 60000);
     else fs.copyFileSync(args[3], get("-o"));
   `);
   const models = autoMix(20);
-  const plan = planV3("Order", models);
+  const plan = dressed([4,4,4,4,4], "12345".repeat(4));
   for (const f of plan.frames) f.positive = f.positive.replace("huge breast", "slender build");
   const response = join(dir, "response.json");
-  const output = { status: "ok", requestedFrames: 20, outfitCounts: [4,4,4,4,4], collections: [plan] };
+  const output = { status: "ok", requestedFrames: 20, collections: [plan] };
   await writeFile(response, JSON.stringify(output));
   const run = async (id: number, action = response, signal?: AbortSignal) => {
     const image = await placeholderPng(id * 25, 1, 1, 100, 100);
@@ -117,15 +220,21 @@ test("real subprocess boundary: distinct attachments, isolated instructions, fai
       assert.equal(log.data, image.toString("base64"));
       assert.ok(log.args.includes("--ignore-user-config") && log.args.includes("shell_tool"));
       assert.match(log.prompt, /Silver hair/);
-      assert.doesNotMatch(log.prompt, /PRIVATE|huge breast/);
+      assert.match(log.prompt, /21 or older/);
+      assert.doesNotMatch(log.prompt, /PRIVATE|huge breast|adult woman|brushing|Exclude these phrases/);
+      assert.ok(log.schema.required.includes("outfits"));
+      assert.ok(log.schema.properties.frames.items.required.includes("outfitId"));
       await assert.rejects(readFile(log.file), { code: "ENOENT" });
     }
   };
   const pair = await Promise.all([run(1), run(2)]);
-  assert.equal(pair[0].plans[0].frames.length, 20);
+  assert.deepEqual(pair[0].plans[0], { ...plan, collectionFormat: "same-heroine" });
   await assert.rejects(run(3, "fail"), { code: "CODEX_VISION_FAILED" });
-  await writeFile(response, JSON.stringify({ ...output, outfitCounts: [4,4] }));
+  await writeFile(response, JSON.stringify({ ...output, requestedFrames: 19 }));
   await assert.rejects(run(4), { code: "CODEX_COUNT_CONFLICT" });
+  plan.frames[0].outfitId = "2";
+  await writeFile(response, JSON.stringify(output));
+  await assert.rejects(run(6), { code: "CODEX_COUNT_CONFLICT" });
   const controller = new AbortController();
   const pending = run(5, "wait", controller.signal);
   const { existsSync } = await import("node:fs");

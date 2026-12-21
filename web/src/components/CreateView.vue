@@ -89,6 +89,7 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
             </select>
           </label>
         </div>
+        <p v-if="form.variations > 1" class="small muted">{{ nPlural(order.frames, W.frame) }} × {{ nPlural(form.variations, W.variant) }} = {{ nPlural(total, W.image) }}</p>
         <p class="small muted">Текст и референс получит Codex. Точное сходство лица не гарантируется.</p>
       </template>
       <template v-else>

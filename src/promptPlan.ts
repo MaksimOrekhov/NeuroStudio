@@ -3,6 +3,7 @@ import { CUSTOM_FRAMES } from "./custom.ts";
 import { MAX_FRAMES, isModelId, type ImageModelId } from "./imageModels.ts";
 
 export interface Frame {
+  outfitId?: string | null;
   heroine?: string;
   frame: number;
   model: ImageModelId;
@@ -20,6 +21,8 @@ export interface Frame {
   poseId?: string;
 }
 export interface PromptPlan {
+  outfits?: { id: string; description: string; requestedFrames: number | null }[];
+  allocation?: "free" | "partial" | "full";
   collectionFormat?: CollectionFormat;
   /** title/description are English (kept for compatibility); the *Ru fields are for the UI and exist in v3 plans only. */
   concept: { title: string; titleRu?: string; description: string; descriptionRu?: string; heroine?: string; shared?: string };
@@ -110,7 +113,7 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
       ru(f.summaryRu, `frames[${i}].summaryRu`);
       if (f.negative !== undefined && typeof f.negative !== "string") errs.push(`frames[${i}].negative must be a string`);
       const text = `${f.positive} ${f.negative ?? ""}`.toLowerCase();
-      for (const w of BANNED) if (text.includes(w)) errs.push(`frames[${i}] contains banned phrase "${w}"`);
+      if (!opts.custom) for (const w of BANNED) if (text.includes(w)) errs.push(`frames[${i}] contains banned phrase "${w}"`);
       if (opts.poseIds) {
         const own = opts.framePoseIds?.[i];
         if (typeof f.poseId !== "string" || (f.poseId !== FREE_POSE && !opts.poseIds.includes(f.poseId))) errs.push(`frames[${i}].poseId must be one of the offered poses or "${FREE_POSE}", got ${JSON.stringify(f.poseId)}`);
@@ -119,7 +122,7 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
       if (POSE_ID_TEXT.test(`${f.positive} ${f.summary} ${f.summaryRu ?? ""}`)) errs.push(`frames[${i}] must not mention a pose id in its prompt or summary`);
       if (!opts.legacy && str(f.positive)) {
         const pos = f.positive;
-        if (!/\badult woman\b/i.test(pos)) errs.push(`frames[${i}] must say "adult woman"`);
+        if (!opts.custom && !/\badult woman\b/i.test(pos)) errs.push(`frames[${i}] must say "adult woman"`);
         const a = ages(pos);
         if (opts.requireAge && !a.length) errs.push(`frames[${i}] must state a concrete adult age (21+)`);
         if (a.some((n) => n < 21)) errs.push(`frames[${i}] any stated adult age must be 21+`);

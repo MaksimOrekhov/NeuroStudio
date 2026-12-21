@@ -27,7 +27,7 @@ export async function planExport(dir: string, c: CollectionView): Promise<{ name
     } catch {
       throw new ExportError(`scene ${choice.frame}: image file ${choice.image} is missing on disk`, 409);
     }
-    files.push({ name: `scene-0${choice.frame}.png`, path });
+    files.push({ name: `scene-${String(choice.frame).padStart(2, "0")}.png`, path });
   }
   return files;
 }

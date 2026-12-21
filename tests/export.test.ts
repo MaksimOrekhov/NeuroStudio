@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import sharp from "sharp";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildApp } from "../server/app.ts";
@@ -69,6 +70,32 @@ test("export picks the Best of each scene and names files scene-01..04.png with 
   assert.deepEqual(zip[2].data, png("scene-03-v02.png"));
   assert.deepEqual(zip[3].data, png("scene-04-v01.png"));
   assert.equal(await readFile(join(dir, "multi", "selections.json"), "utf8"), before); // export changes nothing
+});
+
+test("20 frames: full and sparse ZIP keep numeric order and exact selected PNG bytes", async t => {
+  const { dir, app } = await makeApp();
+  t.after(async () => { await app.close(); await rm(dir, { recursive: true, force: true }); });
+  const frames = Array.from({ length: 20 }, (_, i) => i + 1);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const file = (f: number, v: number) => `scene-${pad(f)}-v0${v}.png`;
+  const folder = join(dir, "long");
+  await mkdir(folder);
+  const records = [];
+  for (const frame of frames) for (const variant of [1, 2]) {
+    const png = file(frame, variant);
+    records.push({ frame, variant, model: "duskrose", seed: frame, status: "done", png });
+    await sharp({ create: { width: 4, height: 4, channels: 3, background: { r: frame, g: variant, b: 0 } } }).png().toFile(join(folder, png));
+  }
+  await writeFile(join(folder, "collection.json"), JSON.stringify({ title: "Test", status: "done", frameCount: 20, variations: 2, frames: records.reverse() }));
+  for (const selection of [frames, [1,9,10,11,19,20], [20]]) {
+    const best = Object.fromEntries(selection.map(f => [f, f % 2 + 1]));
+    await writeFile(join(folder, "selections.json"), JSON.stringify(best));
+    const res = await exportReq(app, "long");
+    assert.equal(res.statusCode, 200);
+    const entries = readZip(res.rawPayload);
+    assert.deepEqual(entries.map(e => e.name), selection.map(f => "scene-" + pad(f) + ".png"));
+    for (const [i, f] of selection.entries()) assert.deepEqual(entries[i].data, await readFile(join(folder, file(f, best[f]))));
+  }
 });
 
 test("single-variant frames are not auto-selected: Best on frames 1 and 3 only gives exactly 2 PNG", async () => {
