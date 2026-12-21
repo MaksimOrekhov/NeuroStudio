@@ -1,4 +1,5 @@
 import { isCollectionFormat, type CollectionFormat } from "./collectionFormat.ts";
+import { CUSTOM_FRAMES } from "./custom.ts";
 import { MAX_FRAMES, isModelId, type ImageModelId } from "./imageModels.ts";
 
 export interface Frame {
@@ -35,6 +36,7 @@ const POSE_ID_TEXT = /\bND-P\d{2}\b/i;
 export class PlanError extends Error {}
 
 export interface ValidateOptions {
+  custom?: boolean;
   /**
    * Accept plans saved before Creative Director v2 (any 2+2 model order, no "huge breast" / adult-age wording rules).
    * New Codex output is always validated strictly.
@@ -78,7 +80,7 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
   const v3 = opts.models !== undefined;
   const n = v3 ? opts.models!.length : 4;
   if (!p || typeof p !== "object") throw new PlanError("plan is not an object");
-  if (v3 && (n < 1 || n > MAX_FRAMES || !opts.models!.every(isModelId))) throw new PlanError(`invalid model assignment: ${JSON.stringify(opts.models)}`);
+  if (v3 && (n < 1 || n > (opts.custom ? CUSTOM_FRAMES : MAX_FRAMES) || !opts.models!.every(isModelId))) throw new PlanError(`invalid model assignment: ${JSON.stringify(opts.models)}`);
   if (p.collectionFormat !== undefined && !isCollectionFormat(p.collectionFormat)) errs.push("invalid collectionFormat");
   // Saved Classic and pre-format plans use a single concept.heroine.
   const profiles = opts.requireFrameProfiles || p.concept?.shared !== undefined
@@ -122,7 +124,7 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
         if (opts.requireAge && !a.length) errs.push(`frames[${i}] must state a concrete adult age (21+)`);
         if (a.some((n) => n < 21)) errs.push(`frames[${i}] any stated adult age must be 21+`);
         const hb = (pos.match(/\bhuge breast\b/gi) ?? []).length;
-        if (hb !== 1 || /huge breasts/i.test(pos)) errs.push(`frames[${i}] must contain the exact phrase "huge breast" exactly once (found ${hb})`);
+        if (!opts.custom && (hb !== 1 || /huge breasts/i.test(pos))) errs.push(`frames[${i}] must contain the exact phrase "huge breast" exactly once (found ${hb})`);
       }
     });
     if (!v3) {
@@ -186,8 +188,8 @@ export function parseVariations(x: unknown): number {
 export const FRAME_CHOICES = [1, 2, 3, 4];
 
 /** Frames per collection: 1..MAX_FRAMES (integer); undefined means 4 (the pre-NS-014 behaviour). */
-export function parseFrames(x: unknown): number {
+export function parseFrames(x: unknown, maximum = MAX_FRAMES): number {
   if (x === undefined || x === null) return MAX_FRAMES;
-  if (typeof x !== "number" || !Number.isInteger(x) || x < 1 || x > MAX_FRAMES) throw new PlanError(`frames must be an integer from 1 to ${MAX_FRAMES}`);
+  if (typeof x !== "number" || !Number.isInteger(x) || x < 1 || x > maximum) throw new PlanError(`frames must be an integer from 1 to ${maximum}`);
   return x;
 }

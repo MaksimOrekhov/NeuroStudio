@@ -133,6 +133,7 @@ export const run = computed(() => app.status?.run);
 export const running = computed(() => run.value?.status === "planning" || run.value?.status === "generating");
 export const comfyOk = computed(() => app.status?.comfy.ok === true);
 export const canStart = computed(() => !app.starting && !running.value && comfyOk.value &&
+  (!order.active || (!order.loading && !order.error && !!(order.text.trim() || order.reference))) &&
   app.connection === "ok" && !!app.codex && app.codex.available !== false &&
   !missingCodexModel.value && !unverifiedEffort.value);
 export const pendingSelection = computed(() => app.collections.filter(needsSelection).length);
@@ -388,6 +389,13 @@ const store = {
 };
 
 export const form = reactive(Object.assign(defaultForm(), restoreGeneration(store.get(SETTINGS_KEY))));
+// Separate in-memory draft, never persisted to browser settings.
+export const order = reactive({
+  active: false, text: "", reference: "", loading: false, error: "",
+  frames: form.frames, mode: form.modelMode as ModelMode,
+});
+watch(() => form.frames, frames => { order.frames = frames; });
+watch(() => form.modelMode, mode => { order.mode = mode; });
 watch(() => generationSettings(form), s => store.set(SETTINGS_KEY, JSON.stringify(s)), { deep: true });
 
 function restoreCodexChoice() {
@@ -527,7 +535,7 @@ export async function loadCodex(): Promise<void> {
 export const assigned = computed(() => assignModels(form.modelMode, form.frames, form.custom));
 export const resolved = computed(() => resolveComposition({ global: form.global, scenes: form.scenes }).slice(0, form.frames));
 export const guided = computed(() => resolved.value.filter((s) => Object.keys(s).length > 0).length);
-export const total = computed(() => totalImages(form.collections, form.frames, form.variations));
+export const total = computed(() => order.active ? order.frames * form.variations : totalImages(form.collections, form.frames, form.variations));
 
 export function setModelMode(mode: ModelMode) {
   // Entering Custom starts from what the user currently sees, so nothing jumps.
@@ -598,7 +606,7 @@ export async function startGeneration(): Promise<boolean> {
   if (app.starting || running.value) return false; // double click / second tab state: no second request
   app.starting = true;
   app.startError = null;
-  const req = buildStartRequest(form);
+  const req = buildStartRequest(form, order.active ? order : undefined);
   try {
     const state = await startRun(req);
     statusSeq++; // any status request that was in flight before the 202 is now stale

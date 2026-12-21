@@ -248,7 +248,7 @@ async function readSelections(dir: string, c: CollectionView, warnings: Warning[
     warnings.push({ collectionId: c.id, source: "selections.json", message: "unexpected structure" });
     return {};
   }
-  return Object.fromEntries(Object.entries(v).filter(([k, n]) => /^[1-4]$/.test(k) && Number.isInteger(n))) as Record<string, number>;
+  return Object.fromEntries(Object.entries(v).filter(([k, n]) => /^[1-9]\d*$/.test(k) && Number(k) <= Math.max(4, c.frameCount) && Number.isInteger(n))) as Record<string, number>;
 }
 
 async function readCollectionFeedback(dir: string, c: CollectionView, warnings: Warning[]): Promise<Feedback | null> {

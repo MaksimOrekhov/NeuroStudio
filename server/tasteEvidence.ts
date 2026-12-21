@@ -55,7 +55,7 @@ export async function tasteEvidence(dir: string) {
   for (const c of collections.sort((a, b) => a.id.localeCompare(b.id))) {
     if (c.imageFeedbackError) throw new Error(c.imageFeedbackError);
     const feedback = await loadFeedback(dir, c.id);
-    const best = await loadSelections(dir, c.id);
+    const best = await loadSelections(dir, c.id, c.frameCount);
     const arena = await loadComparisons(dir, c.id);
     const add = (e: Evidence) => {
       snapshot.reviews[sourceId(e)] = stamp(e);

@@ -138,6 +138,7 @@ const deepFreeze = <T>(o: T): T => {
 /** Runs at most one batch at a time, in the background. Nothing is ever resumed or resubmitted automatically. */
 export class AutopilotRunner {
   private busy = false;
+  private planning?: AbortController;
   state: RunState = idle();
 
   constructor(private readonly deps: RunnerDeps) {}
@@ -151,6 +152,7 @@ export class AutopilotRunner {
     const s = this.state;
     if (!this.busy || !id || s.runId !== id || s.regeneration || (s.status !== "planning" && s.status !== "generating")) return false;
     this.state = { ...s, cancelRequested: true };
+    this.planning?.abort();
     return true;
   }
 
@@ -170,6 +172,7 @@ export class AutopilotRunner {
     poseSelection: PoseMode = "free",
     depth: DepthMode = "off",
     collectionFormat: CollectionFormat = resolveCollectionFormat(undefined, directorMode()),
+    order?: { image?: Buffer },
   ): Promise<RunState> {
     if (depth === "auto" && poseSelection !== "auto") throw new RunError("INVALID_GENERATION_SETTINGS", 'depth conditioning needs poseSelection "auto"', 400);
     if (this.busy) throw new RunError("ALREADY_RUNNING", "An Autopilot run is already in progress", 409);
@@ -199,7 +202,7 @@ export class AutopilotRunner {
       ...(depth === "auto" ? { depth: { mode: "auto" as const } } : {}),
       startedAt: new Date().toISOString(),
     };
-    void this.execute(settings)
+    void this.execute(settings, order)
       .catch((e) => {
         this.state = { ...this.state, status: "failed", error: (e as Error).message, errorCode: runErrorCode(e), finishedAt: new Date().toISOString() };
       })
@@ -387,10 +390,10 @@ export class AutopilotRunner {
     return out;
   }
 
-  private async execute(cfg: RunSettings) {
+  private async execute(cfg: RunSettings, order?: { image?: Buffer }) {
     const { collectionFormat, theme, collections: count, frames, variations, imageModels, composition, codex: sel, promptEvolution, poseSelection, depth } = cfg;
     const { collectionsDir, batchesDir, log } = this.deps;
-    const director = directorMode();
+    const director = order ? "freedom" : directorMode();
     const resolved = composition ? resolveComposition(composition, frames) : null;
     const generation: Generation = { theme: theme ?? null, imageModels, composition: resolved };
     // The run record exists BEFORE Codex is called, so a failed planning step is still in the history.
@@ -404,6 +407,7 @@ export class AutopilotRunner {
       reasoningEffort: sel.reasoningEffort ?? null,
     };
     const batch = {
+      ...(order ? { customCollection: true, hasReference: !!order.image } : {}),
       director,
       collectionFormat,
       createdAt: this.state.startedAt!,
@@ -432,7 +436,8 @@ export class AutopilotRunner {
       // NS-020: Preference Memory is built by local code only (no Codex). If that fails the run goes on WITHOUT it and says so
       // (state.evolution + the snapshot); it never pretends to have been applied.
       const evo: { enabled: boolean; applied: boolean; reason?: string; error?: string } = { enabled: promptEvolution, applied: false };
-      const taste = await tasteContext(collectionsDir, collectionFormat);
+      const taste = order ? { enabled: false, built: false, reason: "custom", error: undefined, format: collectionFormat, selected: [], text: "" }
+        : await tasteContext(collectionsDir, collectionFormat);
       await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: false }, null, 2));
       let preferences = taste.text;
       this.state = { ...this.state, taste };
@@ -459,14 +464,14 @@ export class AutopilotRunner {
       );
       await saveBatch();
 
-      const recent = await listCollections(collectionsDir, 20);
+      const recent = order ? [] : await listCollections(collectionsDir, 20);
       const avoid = director === "classic" ? recent.map((c) => c.title) : [];
-      let history: string;
-      if (director === "freedom") {
+      let history = "";
+      if (!order && director === "freedom") {
         const memory = await creativeMemory(collectionsDir, recent, theme);
         await saveCreativeMemory(batchDir, memory);
         history = memory.text;
-      } else {
+      } else if (!order) {
         history = await loadVisualHistory(collectionsDir, recent);
       }
 
@@ -506,7 +511,21 @@ export class AutopilotRunner {
       if (depthRun) await saveBatch();
 
       this.checkCancellation();
-      const r = await this.deps.plan({ director, collectionFormat, theme, avoid, count, composition, models: imageModels.models, model: sel.model, reasoningEffort: sel.reasoningEffort, ...(preferences ? { preferences } : {}), ...(history ? { history } : {}), ...(poses ? { poses } : {}) }); // all plans are validated before any GPU work
+      this.planning = order ? new AbortController() : undefined;
+      let r: BatchResult;
+      try {
+        r = await this.deps.plan({
+          director, collectionFormat, theme, avoid, count, composition, models: imageModels.models,
+          model: sel.model, reasoningEffort: sel.reasoningEffort,
+          ...(order ? { order, signal: this.planning?.signal } : {}),
+          ...(preferences ? { preferences } : {}), ...(history ? { history } : {}), ...(poses ? { poses } : {}),
+        });
+      } catch (error) {
+        this.checkCancellation();
+        throw error;
+      } finally {
+        this.planning = undefined;
+      }
       await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: true }, null, 2));
       codexMeta.seconds = r.ms / 1000;
       codexMeta.tokens = r.tokens;
