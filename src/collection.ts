@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import type { ResolutionProfile } from "./resolution.ts";
 import { modelIndex, type ImageModelAssignment } from "./imageModels.ts";
 import type { Resolved } from "./composition.ts";
 import { ComfyUnavailableError, MODELS, applyDepth, applyParams, type ComfyClient, type DepthParams, type Graph, type ImageRef } from "./comfy.ts";
@@ -108,6 +109,9 @@ export interface RepairSummary {
 }
 
 export interface Generation {
+  resolutionProfile?: ResolutionProfile;
+  width?: number;
+  height?: number;
   theme: string | null;
   imageModels: ImageModelAssignment;
   /** Final per-frame composition requirements after inheritance (Auto fields absent); null = none given. */

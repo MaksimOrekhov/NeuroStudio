@@ -4,7 +4,8 @@ import { randomInt } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { CodexSelection } from "../src/codexModels.ts";
-import { MODELS, applyParams, type ComfyClient, type Graph } from "../src/comfy.ts";
+import { MODELS, applyParams, graphImageSize, withResolution, type ComfyClient, type Graph } from "../src/comfy.ts";
+import type { ResolutionProfile } from "../src/resolution.ts";
 import { directorMode, type BatchOptions, type BatchResult } from "../src/codex.ts";
 import { resolveComposition, type Composition } from "../src/composition.ts";
 import { buildJobs, runCollection, slugify, type FrameDepth, type Generation, type Manifest } from "../src/collection.ts";
@@ -111,6 +112,7 @@ export interface RunSettings {
   collections: number;
   frames: number;
   variations: number;
+  resolutionProfile: ResolutionProfile;
   imageModels: ImageModelAssignment;
   composition?: Composition;
   codex: CodexSelection;
@@ -170,13 +172,14 @@ export class AutopilotRunner {
     poseSelection: PoseMode = "free",
     depth: DepthMode = "off",
     collectionFormat: CollectionFormat = resolveCollectionFormat(undefined, directorMode()),
+    resolutionProfile: ResolutionProfile = "standard",
   ): Promise<RunState> {
     if (depth === "auto" && poseSelection !== "auto") throw new RunError("INVALID_GENERATION_SETTINGS", 'depth conditioning needs poseSelection "auto"', 400);
     if (this.busy) throw new RunError("ALREADY_RUNNING", "An Autopilot run is already in progress", 409);
     this.busy = true; // synchronous lock: a concurrent second call cannot pass this line
     const imageModels: ImageModelAssignment = images ?? { mode: "auto", models: autoMix(MAX_FRAMES) as ImageModelId[] };
     const settings: RunSettings = deepFreeze(
-      structuredClone({ collectionFormat, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
+      structuredClone({ collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
     );
     try {
       await this.deps.client.systemStats();
@@ -355,11 +358,11 @@ export class AutopilotRunner {
    * NS-027: one decision per plan frame (shared by its seed variants). A map is uploaded once per run, before any job that uses it is
    * submitted; any problem up to that point means text-only generation for that frame, with the reason recorded.
    */
-  private async decideDepth(plan: PromptPlan, composition: Composition | undefined, frames: number, run: DepthRun): Promise<FrameDepth> {
+  private async decideDepth(plan: PromptPlan, composition: Composition | undefined, frames: number, run: DepthRun, baseGraph: Graph): Promise<FrameDepth> {
     const req = resolveComposition(composition, frames);
     const out: FrameDepth = new Map();
     for (const f of plan.frames) {
-      const probe = applyParams(this.deps.baseGraph, { positive: f.positive, negative: f.negative, seed: 0, unet: MODELS[f.model] });
+      const probe = applyParams(baseGraph, { positive: f.positive, negative: f.negative, seed: 0, unet: MODELS[f.model] });
       const d = decideFrame({ poseId: f.poseId, model: f.model, positive: f.positive, requirements: req[f.frame - 1] ?? {}, graph: probe }, run.lib, run.env);
       if (!d.ok || !run.lib.ok) {
         out.set(f.frame, { conditioning: d.ok ? textRecord("library-unavailable") : textRecord(d.reason, d.detail) });
@@ -392,7 +395,10 @@ export class AutopilotRunner {
     const { collectionsDir, batchesDir, log } = this.deps;
     const director = directorMode();
     const resolved = composition ? resolveComposition(composition, frames) : null;
-    const generation: Generation = { theme: theme ?? null, imageModels, composition: resolved };
+    const baseGraph = withResolution(this.deps.baseGraph, cfg.resolutionProfile);
+    const [width, height] = graphImageSize(baseGraph) ?? [];
+    const resolution = { resolutionProfile: cfg.resolutionProfile, width, height };
+    const generation: Generation = { theme: theme ?? null, imageModels, composition: resolved, ...resolution };
     // The run record exists BEFORE Codex is called, so a failed planning step is still in the history.
     const batchDir = join(batchesDir, `${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`);
     // Expose the ID synchronously in the 202 response, before the first status poll.
@@ -404,6 +410,7 @@ export class AutopilotRunner {
       reasoningEffort: sel.reasoningEffort ?? null,
     };
     const batch = {
+      ...resolution,
       director,
       collectionFormat,
       createdAt: this.state.startedAt!,
@@ -522,7 +529,7 @@ export class AutopilotRunner {
         this.state = { ...this.state, status: "generating", collectionId: id, manifestReady: false, title: titleOf(plan.concept), collection: i + 1, currentFrame: undefined };
         batch.collectionIds.push(id);
         await saveBatch();
-        const frameDepth = depthRun ? await this.decideDepth(plan, composition, frames, depthRun) : undefined;
+        const frameDepth = depthRun ? await this.decideDepth(plan, composition, frames, depthRun, baseGraph) : undefined;
         if (frameDepth) {
           (batch.depth as { collections: unknown[] }).collections.push({ collectionId: id, frames: [...frameDepth].map(([frame, d]) => ({ frame, ...d.conditioning })) });
           await saveBatch(); // the decisions are on disk before the first job of this collection is submitted
@@ -530,7 +537,7 @@ export class AutopilotRunner {
         await runCollection({
           beforeSubmit: () => this.checkCancellation(),
           plan,
-          jobs: buildJobs(plan, this.deps.baseGraph, slug, variations, poses?.catalogVersion, frameDepth),
+          jobs: buildJobs(plan, baseGraph, slug, variations, poses?.catalogVersion, frameDepth),
           dir: join(collectionsDir, id),
           client: this.deps.client,
           codex: { ...codexMeta, seconds: r.ms / 1000 },

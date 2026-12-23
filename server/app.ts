@@ -16,6 +16,7 @@ import { parseComposition } from "../src/composition.ts";
 import { loadCatalog, resolveSelection, CodexSelectionError, effortLabel, type Catalog } from "../src/codexModels.ts";
 import { parseCount, parseFrames, parseVariations } from "../src/promptPlan.ts";
 import { parsePoseMode, type PoseMode } from "../src/poses.ts";
+import { parseResolutionProfile, type ResolutionProfile } from "../src/resolution.ts";
 import { resolveImageModels } from "../src/imageModels.ts";
 import type { ErrorCode } from "../src/errors.ts";
 import { ComparisonError, readComparisons, setComparison } from "./comparisons.ts";
@@ -91,6 +92,7 @@ export function buildApp(d: AppDeps) {
 
   app.post("/api/autopilot/start", async (req, reply) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
+    let resolutionProfile: ResolutionProfile;
     let collectionFormat: CollectionFormat;
     let count: number;
     let frames: number;
@@ -104,6 +106,7 @@ export function buildApp(d: AppDeps) {
     // Everything is validated here, before ComfyUI is contacted and before Codex is started.
     try {
       collectionFormat = resolveCollectionFormat(body.collectionFormat, directorMode());
+      resolutionProfile = parseResolutionProfile(body.resolutionProfile);
       count = parseCount(body.collections);
       frames = parseFrames(body.frames);
       variations = parseVariations(body.variations);
@@ -119,7 +122,7 @@ export function buildApp(d: AppDeps) {
     }
     const theme = typeof body.theme === "string" ? body.theme.trim() : "";
     try {
-      return reply.code(202).send(await d.runner.start(theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth, collectionFormat));
+      return reply.code(202).send(await d.runner.start(theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth, collectionFormat, resolutionProfile));
     } catch (e) {
       if (e instanceof RunError) return fail(reply, e.httpStatus, e.code, e.message);
       throw e;

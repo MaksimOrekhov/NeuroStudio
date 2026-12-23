@@ -1,6 +1,7 @@
 import type { CollectionFormat } from "../../src/collectionFormat";
 import type { Composition } from "../../src/composition";
 import type { ErrorCode } from "./errorCodes";
+import type { ResolutionProfile } from "../../src/resolution";
 import type { ImageModelAssignment } from "../../src/imageModels";
 import type { Conditioning, DepthSpec } from "../../src/depth";
 import type { Settings } from "../../src/composition";
@@ -231,6 +232,7 @@ export interface StartRequest {
   collections: number;
   frames: number;
   variations: number;
+  resolutionProfile?: ResolutionProfile;
   imageModels: { mode: "auto" } | { mode: "only"; model: string } | { mode: "custom"; perScene: string[] };
   composition?: Composition;
   codexModel?: string;
