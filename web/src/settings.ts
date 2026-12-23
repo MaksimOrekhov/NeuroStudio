@@ -5,8 +5,8 @@ import { blank, defaultForm, type FormState } from "./request";
 
 // Older settings keep their own keys. Only these additional fields survive a new session.
 export const SETTINGS_KEY = "neurostudio.generation.v1";
-export function generationSettings({ frames, variations, modelMode, global, scenes }: FormState) {
-  return { frames, variations, modelMode, global, scenes };
+export function generationSettings({ frames, variations, modelMode, resolutionProfile, global, scenes }: FormState) {
+  return { frames, variations, modelMode, resolutionProfile, global, scenes };
 }
 
 function fields(value: unknown, scene: boolean) {
@@ -30,6 +30,7 @@ export function restoreGeneration(raw: string | null) {
   if (!data || typeof data !== "object") return result;
   if (FRAME_CHOICES.includes(data.frames)) result.frames = data.frames;
   if (VARIATION_CHOICES.includes(data.variations)) result.variations = data.variations;
+  if (data.resolutionProfile === "wallpaper") result.resolutionProfile = data.resolutionProfile;
   if (AUTO_MIX_MODELS.some(id => data.modelMode === "only:" + id)) result.modelMode = data.modelMode;
   result.global = fields(data.global, false);
   if (Array.isArray(data.scenes)) result.scenes = result.scenes.map((_, i) => fields(data.scenes[i], true));

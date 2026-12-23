@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { buildApp } from "../server/app.ts";
 import { AutopilotRunner } from "../server/runner.ts";
 import { readCollection } from "../server/collections.ts";
-import { ComfyUnavailableError, FIELDS, loadWorkflow, type Graph } from "../src/comfy.ts";
+import { ComfyUnavailableError, FIELDS, graphImageSize, loadWorkflow, withResolution, type Graph } from "../src/comfy.ts";
 import { buildJobs, runCollection } from "../src/collection.ts";
 import { MAX_VARIANT, io, writeAtomic } from "../src/regenerate.ts";
 import { planV3 } from "./fixtures/strictPlan.ts";
@@ -64,9 +64,9 @@ async function setup() {
     while (runner.active) await new Promise((r) => setTimeout(r, 5));
   };
   /** A genuine collection written by the real runCollection (so sidecars hold real graphs): legacy names scene-0N.png. */
-  const make = async (id: string, models: string[] = ["crimson-oath", "crimson-oath", "duskrose", "duskrose"]) => {
+  const make = async (id: string, models: string[] = ["crimson-oath", "crimson-oath", "duskrose", "duskrose"], graph = base) => {
     const plan = planV3(id, models as never);
-    const jobs = buildJobs(plan, base, id, 1);
+    const jobs = buildJobs(plan, graph, id, 1);
     await runCollection({ plan, jobs, dir: join(dir, id), client: client as never });
     fake.submits.length = 0;
     fake.n = 0;
@@ -87,6 +87,14 @@ function diff(a: unknown, b: unknown, path = ""): string[] {
 const POS = `/${FIELDS.positive.node}/inputs/${FIELDS.positive.input}`;
 const SEED = `/${FIELDS.seed.node}/inputs/${FIELDS.seed.input}`;
 const PREFIX = `/${FIELDS.filenamePrefix.node}/inputs/${FIELDS.filenamePrefix.input}`;
+
+test("regeneration keeps Wallpaper dimensions with a Standard base workflow", async () => {
+  const t = await setup();
+  await t.make("wallpaper", ["duskrose"], withResolution(t.base, "wallpaper"));
+  assert.equal((await t.post("wallpaper", 1, { sourceVariant: 1 })).statusCode, 202);
+  await t.settle();
+  assert.deepEqual(graphImageSize(t.fake.submits[0]), [1440, 2560]);
+});
 
 test("regeneration builds a new variant from the saved graph: unedited prompt, only seed and filename prefix change", async () => {
   const t = await setup();

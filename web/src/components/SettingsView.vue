@@ -43,6 +43,12 @@ function restore() {
                 <option v-for="n in VARIATION_CHOICES" :key="n" :value="n">{{ n }}</option>
               </select>
             </label>
+            <label>Разрешение
+              <select class="resolution" v-model="form.resolutionProfile">
+                <option value="standard">Standard</option>
+                <option value="wallpaper">Wallpaper · 1440 × 2560</option>
+              </select>
+            </label>
           </div>
           <div v-else-if="section === 'models'" class="models">
             <label>
@@ -77,7 +83,8 @@ nav button[aria-current] { background: #31294a; color: #d3c7ff; font-weight: 600
 .panel { background: #161720; border: 1px solid #323440; border-radius: 18px; padding: clamp(16px, 3vw, 28px); overflow-wrap: anywhere; }
 h2 { font-size: 20px; letter-spacing: -.4px; padding-bottom: 16px; border-bottom: 1px solid #31323e; }
 .generation label, footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.generation label { padding-top: 20px; }
+.generation label { padding-top: 20px; flex-wrap: wrap; }
+.generation select.resolution { width: auto; max-width: 100%; }
 .generation select { width: 96px; flex: none; }
 .panel :deep(select), nav select { background: #21222e; min-height: 42px; }
 .panel :deep(.field > span), .panel :deep(.muted), footer, small { color: #acaec1; font-size: 13px; }

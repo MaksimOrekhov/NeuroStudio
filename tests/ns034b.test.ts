@@ -54,10 +54,11 @@ test("legacy keys, per-run isolation, persistence, independent constraint reset 
     poseSelection: "auto", depthConditioning: "auto", codexModel: "gpt-test", codexReasoningEffort: "high", promptEvolution: true,
   });
   Object.assign(f, { theme: "private", collectionFormat: "thematic", collections: 3, frames: 2, variations: 4, modelMode: "only:duskrose" });
+  f.resolutionProfile = "wallpaper";
   f.scenes[3].pose = "kneeling";
   await nextTick();
   assert.deepEqual(restoreGeneration(mem.get(SETTINGS_KEY)!), generationSettings(f));
-  assert.deepEqual(Object.keys(JSON.parse(mem.get(SETTINGS_KEY)!)).sort(), ["frames", "global", "modelMode", "scenes", "variations"]);
+  assert.deepEqual(Object.keys(JSON.parse(mem.get(SETTINGS_KEY)!)).sort(), ["frames", "global", "modelMode", "resolutionProfile", "scenes", "variations"]);
   f.global.pose = "standing_naturally";
   await nextTick();
   assert.equal(restoreGeneration(mem.get(SETTINGS_KEY)!).global.pose, "standing_naturally");
@@ -65,6 +66,7 @@ test("legacy keys, per-run isolation, persistence, independent constraint reset 
   s.resetConstraints();
   await nextTick();
   assert.deepEqual(buildStartRequest(f), {
+    resolutionProfile: "wallpaper",
     theme: "private", collectionFormat: "thematic", collections: 3, frames: 2, variations: 4, imageModels: { mode: "only", model: "duskrose" },
     codexModel: "gpt-test", codexReasoningEffort: "high", promptEvolution: true,
   });
