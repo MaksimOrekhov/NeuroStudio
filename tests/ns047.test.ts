@@ -45,7 +45,7 @@ test("API isolates Enhanced settings, preserves existing data and supports legac
 
 test("planner migration and explicit preset preserve independent preferences", () => {
   const planner = restorePlanner(null, true);
-  assert.deepEqual(planner, { mode: "freedom", memory: true, requireReference: false });
+  assert.deepEqual(planner, { mode: "freedom", memory: true, requireReference: false, artDirection: "character", referenceLibrary: true });
   assert.deepEqual(restorePlanner("broken", true), planner);
   const form = defaultForm();
   form.theme = "Silk";
@@ -53,7 +53,7 @@ test("planner migration and explicit preset preserve independent preferences", (
   form.promptEvolution = true;
   form.collectionFormat = "transformation";
   recommendedPlanner(form, planner);
-  assert.deepEqual(planner, restorePlanner(null));
+  assert.deepEqual(planner, { ...restorePlanner(null), memory: true });
   assert.deepEqual([form.theme, form.collectionFormat, form.modelMode, form.poseMode, form.depthMode, form.promptEvolution],
     ["Silk", "transformation", "auto", "free", "off", false]);
   planner.mode = "freedom";

@@ -584,7 +584,8 @@ export function resetConstraints() {
 export function resetSettings() {
   const { theme, collections, collectionFormat } = form;
   Object.assign(form, defaultForm(), { theme, collections, collectionFormat });
-  applyPlannerDefaults();
+  Object.assign(planner, restorePlanner(null));
+  store.set(PLANNER_KEY, JSON.stringify(planner));
   store.set(CODEX_KEY, JSON.stringify({ model: "", effort: "" }));
   ui.openScene = null;
   toast("Настройки этого браузера восстановлены.");
@@ -621,7 +622,8 @@ export async function startGeneration(): Promise<boolean> {
   app.startError = null;
   const req = {
     ...buildStartRequest(form),
-    ...(app.status?.director === "classic" ? {} : { planningMode: planner.mode, creativeMemory: planner.memory,
+    ...(app.status?.director === "classic" ? {} : { planningMode: planner.mode, creativeMemory: planner.memory, artDirection: planner.artDirection,
+      ...(planner.mode === "enhanced" ? { referenceLibrary: planner.referenceLibrary } : {}),
       ...(planner.mode === "enhanced" && planner.requireReference ? { requireReference: true } : {}) }),
   };
   try {

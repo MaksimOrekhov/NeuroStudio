@@ -227,6 +227,8 @@ export const getRuns = (limit = RUNS_LIMIT) => json<RunRecord[]>(`/api/runs?limi
 
 /** Body of POST /api/autopilot/start (NS-014 contract). */
 export interface StartRequest {
+  artDirection?: import("../../src/artDirection").ArtDirection;
+  referenceLibrary?: boolean;
   requireReference?: boolean;
   planningMode?: "enhanced" | "freedom";
   creativeMemory?: boolean;

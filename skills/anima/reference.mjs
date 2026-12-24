@@ -33,7 +33,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
       let result;
       switch (msg.method) {
         case "initialize":
-          result = { protocolVersion: msg.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "anima", version: "1.0.0" } };
+          result = { protocolVersion: msg.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "anima", version: "1.1.0" } };
           break;
         case "ping": result = {}; break;
         case "tools/list": result = { tools: [tool] }; break;

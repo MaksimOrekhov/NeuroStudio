@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../skills/anima");
 export const skillVersion = {
-  name: "neurostudio-anima", version: "1.0.0",
+  name: "neurostudio-anima", version: "1.1.0",
   rakshazi: "a50e011023d045a7b13d8a0229d19b5a3365b483",
   volnovik: "19f3e4ec0c9e45b19e8aba7b81cd4c32e15b7ca5",
   hermes: "10bdbb993dc86b2da8e8a2c2c5ae6ea2253dd66d",
