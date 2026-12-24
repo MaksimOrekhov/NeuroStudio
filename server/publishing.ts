@@ -13,8 +13,8 @@ const errors = {
   origin: "Неверный origin. Выберите клон MaksimOrekhov/neuro-dreams-verse.",
   main: "Нет актуальной origin/main. Выполните git fetch origin main в папке сайта.",
   node: "Нужна Node.js 22.22+. Обновите Node и перезапустите NeuroStudio.",
-  deps: "Не готовы зависимости. Выполните npm ci в app и проверьте доступ к npm.",
-  cli: "Studio CLI отсутствует или устарел. Обновите клон сайта до актуальной main.",
+  deps: "Не удалось выполнить npm ci в отдельной рабочей папке. Проверьте доступ к npm, lock-файл сайта и свободное место, затем повторите проверку.",
+  cli: "Studio CLI отсутствует или вернул несовместимые capabilities v1. Обновите клон сайта до актуальной main и повторите проверку.",
   protocol: "Нужен Studio protocol v1. Проверьте совместимость версий сайта и NeuroStudio.",
   auth: "Нет авторизации GitHub. Установите gh и выполните gh auth login для github.com.",
   github: "GitHub недоступен. Проверьте сеть, доступ к репозиторию и повторите проверку.",
@@ -29,18 +29,41 @@ export class Failure extends Error {
   constructor(readonly code: Code) { super(errors[code]); }
 }
 
+const requiredOperations = ["capabilities","status","prepare","review","validate","activate"];
+const requiredRoles = ["thumb","preview","download"];
+const limitKeys = ["master","download","output","edge"];
+const record = (value: unknown): value is Record<string,unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const label = (value: unknown) => typeof value === "string" && value.trim().length > 0 && value === value.trim();
+const positiveInt = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+const catalog = (value: unknown, required: string[] = []) =>
+  Array.isArray(value) && value.length > 0 && value.every(label) &&
+  new Set(value).size === value.length && required.every(item => value.includes(item));
+
+function validateData(data: unknown) {
+  if (!record(data)) throw new Failure("cli");
+  const { colors, limits, ratios } = data;
+  if (!catalog(data.operations,requiredOperations) || !catalog(data.roles,requiredRoles) ||
+      !catalog(data.themes) || !catalog(data.lighting) || !catalog(data.hair) ||
+      !record(colors) || !Object.keys(colors).length || !Object.entries(colors).every(([name,hex]) =>
+        label(name) && typeof hex === "string" && /^#[0-9a-f]{6}$/i.test(hex)) ||
+      !record(limits) || !limitKeys.every(key => positiveInt(limits[key])) || !positiveInt(data.maxSceneBytes) ||
+      !Array.isArray(ratios) || !ratios.length || !ratios.every(n => Number.isFinite(n) && n > 0) ||
+      new Set(ratios).size !== ratios.length || data.format !== "NS-007" ||
+      ![data.focus,data.text,data.slug,data.asset].every(label) || typeof data.withdraw !== "boolean")
+    throw new Failure("cli");
+
+  const keys = ["themes","colors","lighting","hair","limits","ratios","format","maxSceneBytes",
+    "focus","text","slug","asset","roles","operations","withdraw"];
+  return Object.fromEntries(keys.map(key => [key, data[key]]));
+}
+
 export function capabilities(raw: string) {
   let reply;
   try { reply = JSON.parse(raw); } catch { throw new Failure("cli"); }
   if (reply?.version !== 1 || reply.error?.code === "UNSUPPORTED_VERSION") throw new Failure("protocol");
-  const data = reply.data;
-  if (reply.ok !== true || !data || !["themes","lighting","hair","roles","operations","ratios"].every(
-    key => Array.isArray(data[key]) && data[key].length) ||
-    !data.operations.includes("capabilities") || !data.colors || !data.limits || !data.format)
-    throw new Failure("cli");
-  const keys = ["themes","colors","lighting","hair","limits","ratios","format","maxSceneBytes",
-    "focus","text","slug","asset","roles","operations","withdraw"];
-  return Object.fromEntries(keys.map(key => [key, data[key]]));
+  if (reply.ok !== true || reply.error != null) throw new Failure("cli");
+  return validateData(reply.data);
 }
 
 type Run = (file: string, args: string[], cwd: string, code: Code, input?: string) => Promise<string>;
@@ -56,7 +79,11 @@ function runner(signal: AbortSignal): Run {
       signal.removeEventListener("abort", cancel);
       if (signal.aborted) return reject(new Failure("cancelled"));
       if (err?.killed) return reject(new Failure("timeout"));
-      if (err && !(input && err.code === 1 && stdout)) {
+      if (err) {
+        // A handled v1 error can explain exit 1, but a failed process cannot report success.
+        if (input && err.code === 1 && stdout) {
+          try { capabilities(stdout); } catch (e) { return reject(e); }
+        }
         if (file === "gh" && /HTTP 401|gh auth login|not logged/i.test(stderr)) code = "auth";
         if (file === "gh" && /HTTP 403/.test(stderr)) code = "rights";
         reject(new Failure(code));
@@ -107,8 +134,6 @@ export async function inspect(path: string, root: string, run: Run, version = pr
   if (major < 22 || major === 22 && minor < 22) throw new Failure("node");
   const app = join(path,"app");
   if (!existsSync(join(app,"scripts/studio.mjs"))) throw new Failure("cli");
-  for (const name of ["sharp","prettier","yauzl"])
-    if (!existsSync(join(app,"node_modules",name,"package.json"))) throw new Failure("deps");
   const local = await git("rev-parse","--verify","refs/remotes/origin/main^{commit}").catch(() => "");
   if (!local) throw new Failure("main");
   // Compare source as text (Git for Windows may convert LF to CRLF). Never execute local edits.
@@ -137,7 +162,13 @@ export function publishing(app: FastifyInstance, root = join(homedir(),".neurost
   const settings = async () => {
     const saved = await readFile(file,"utf8").then(JSON.parse).catch(() => null);
     const path = paths.includes(saved?.path) ? saved.path : paths.find(p => existsSync(join(p,".git"))) ?? paths[0];
-    return { repository, branch:"main", paths, path, last: path === saved?.path ? saved.last : null };
+    let last = path === saved?.path ? saved.last : null;
+    // Older versions could persist a successful check with incomplete capabilities.
+    if (last && !last.code) {
+      try { last.data = validateData(last.data); }
+      catch (e) { last = { at:last.at, node:last.node, ...failure(e) }; }
+    }
+    return { repository, branch:"main", paths, path, last };
   };
   app.get("/api/publishing", async (req,reply) => {
     if (req.headers.origin && req.headers.origin !== "http://" + req.headers.host) return reply.code(403).send();

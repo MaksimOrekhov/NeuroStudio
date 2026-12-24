@@ -7,10 +7,49 @@ import Fastify from "fastify";
 import { capabilities, Failure, inspect, publishing } from "../server/publishing.ts";
 
 const sha = "a".repeat(40);
-const data = { themes:["Future"], lighting:["Moon"], hair:["Red"], colors:{ Red:"#f00" },
-  limits:{ edge:1 }, roles:["card"], operations:["capabilities"], ratios:[12], format:"new" };
+const data = {
+  themes:["Future"], lighting:["Moon"], hair:["Red"], colors:{ Red:"#ff0000" },
+  limits:{ master:40, download:30, output:20, edge:10 }, roles:["thumb","preview","download","card"],
+  operations:["capabilities","status","prepare","review","validate","activate","future"],
+  ratios:[12,19.5], format:"NS-007", maxSceneBytes:100, withdraw:false,
+  focus:"normalized", text:"English", slug:"^[a-z]+$", asset:"./releases/{release}/{work}-{role}.webp",
+};
 const success = JSON.stringify({ version:1, ok:true, data:{ ...data, token:"hidden" } });
 const code = (expected:string) => (e:unknown) => e instanceof Failure && e.code === expected;
+
+const response = (patch:object) => JSON.stringify({ version:1, ok:true, data:{...data,...patch} });
+for (const op of data.operations.slice(0,6)) {
+  test("requires operation " + op, () => {
+    assert.throws(() => capabilities(response({ operations:data.operations.filter(v => v !== op) })),code("cli"));
+  });
+}
+
+test("rejects malformed, empty and missing v1 fields", () => {
+  for (const key of Object.keys(data)) {
+    for (const value of [undefined,null,{},[], "", "  "]) {
+      assert.throws(() => capabilities(response({[key]:value})),code("cli"),key);
+    }
+  }
+  for (const key of ["themes","hair","lighting","roles","operations"] as const) {
+    for (const value of [1,false," ","duplicate"]) {
+      assert.throws(() => capabilities(response({[key]:[...data[key],"duplicate",value]})),code("cli"));
+    }
+  }
+  for (const patch of [
+    {colors:{" ":"#abcdef"}},{colors:{Gold:"#xyz"}},{colors:{Gold:123}},
+    {format:"unknown"},{roles:["preview","download"]},{ratios:["19"]},{ratios:[-1]},{ratios:[0]},
+    {withdraw:1},{focus:5},{text:true},{asset:42},{slug:false},
+  ]) assert.throws(() => capabilities(response(patch)),code("cli"));
+  for (const n of [undefined,0,-1,1.5,"10",Number.MAX_SAFE_INTEGER+1]) {
+    assert.throws(() => capabilities(response({maxSceneBytes:n})),code("cli"));
+    for (const key of Object.keys(data.limits))
+      assert.throws(() => capabilities(response({limits:{...data.limits,[key]:n}})),code("cli"));
+  }
+  for (const ok of [false,"true",1]) assert.throws(() => capabilities(JSON.stringify({version:1,ok,data})),code("cli"));
+  assert.throws(() => capabilities(JSON.stringify({version:1,ok:true,data,error:{code:"FAILED"}})),code("cli"));
+  for (const role of ["thumb","preview","download"])
+    assert.throws(() => capabilities(response({roles:data.roles.filter(r => r !== role)})),code("cli"));
+});
 
 test("capabilities requires v1 and reads dynamic catalog without forwarding extra fields", () => {
   assert.throws(() => capabilities("old CLI"),code("cli"));
@@ -27,6 +66,7 @@ test("checkout gates, offline, auth, permissions and exact read-only operation",
   let denied: "auth" | "github" | undefined;
   let push = false;
   const calls:string[] = [];
+  let failInstall = true;
   const run: Parameters<typeof inspect>[2] = async (file,args,cwd,_,input) => {
     const command = args.join(" ");
     calls.push(command);
@@ -38,6 +78,11 @@ test("checkout gates, offline, auth, permissions and exact read-only operation",
     if (file === "gh" && denied) throw new Failure(denied);
     if (args.includes(".permissions.push")) return String(push);
     if (args.includes(".commit.sha")) return sha;
+    if (args.includes("ci")) {
+      assert.ok(args.includes("--ignore-scripts"));
+      assert.equal(cwd,join(root,"checkout","app"));
+      if (failInstall) throw new Failure("deps");
+    }
     if (input) {
       assert.deepEqual(JSON.parse(input),{version:1,operation:"capabilities"});
       assert.equal(cwd,join(root,"checkout","app"));
@@ -56,12 +101,6 @@ test("checkout gates, offline, auth, permissions and exact read-only operation",
   await assert.rejects(check(),code("cli"));
   await mkdir(join(path,"app/scripts"),{recursive:true});
   await writeFile(join(path,"app/scripts/studio.mjs"),"throw Error()");
-  await assert.rejects(check(),code("deps"));
-  for (const dep of ["sharp","prettier","yauzl"]) {
-    const dir = join(path,"app/node_modules",dep);
-    await mkdir(dir,{recursive:true});
-    await writeFile(join(dir,"package.json"),"{}");
-  }
   await assert.rejects(check(),code("cli"));
   await writeFile(join(path,"app/scripts/studio.mjs"),"current\r\n");
   for (const why of ["auth","github"] as const) {
@@ -72,9 +111,48 @@ test("checkout gates, offline, auth, permissions and exact read-only operation",
   await assert.rejects(check(),code("rights"));
   assert.ok(!calls.some(c => c.includes("worktree")));
   push = true;
+  await assert.rejects(check(),code("deps"));
+  failInstall = false;
   assert.equal((await check()).sha,sha);
+  assert.equal(calls.filter(c => c.includes(" ci ")).length,2);
+  await assert.rejects(access(join(path,"app/node_modules")));
   assert.ok(calls.some(c => c.includes("worktree add --detach")));
   assert.ok(!calls.some(c => /(^| )(push|commit|checkout -b|switch|activate|pr create) /.test(c)));
+});
+
+test("clean clone without node_modules, isolated npm failure, cleanup and retry", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(),"NS 049 Чистый ")));
+  t.after(() => rm(root,{recursive:true,force:true}));
+  const path = join(root,"сайт");
+  await mkdir(join(path,".git"),{recursive:true});
+  await mkdir(join(path,"app/scripts"),{recursive:true});
+  await writeFile(join(path,"app/scripts/studio.mjs"),"current");
+  let installs = 0;
+  const run: Parameters<typeof inspect>[2] = async (_,args,cwd,stage,input) => {
+    if (args.includes("--is-inside-work-tree") || args.includes(".permissions.push")) return "true";
+    if (args.includes("--is-shallow-repository")) return "false";
+    if (args.includes("config")) return "https://github.com/MaksimOrekhov/neuro-dreams-verse.git";
+    if (args.includes("show")) return "current";
+    if (args.includes("ci")) {
+      assert.equal(cwd,join(root,"checkout","app"));
+      await mkdir(join(cwd,"node_modules"),{recursive:true});
+      if (++installs === 2) throw new Failure(stage);
+    }
+    if (input && installs === 4) return response({operations:["capabilities"]});
+    return input ? success : sha;
+  };
+  const app = Fastify();
+  t.after(() => app.close());
+  publishing(app,root,[path],(p,r) => inspect(p,r,run,"22.22.0"));
+  for (const expected of [sha,"deps",sha,"cli",sha]) {
+    const {last} = (await app.inject({method:"POST",url:"/api/publishing/check",
+      headers:{host:"localhost",origin:"http://localhost"},payload:{path}})).json();
+    assert.equal(last.code ?? last.sha,expected);
+    if (last.code) assert.equal(last.data,undefined);
+    for (const name of ["checkout","private","active","сайт/app/node_modules"])
+      await assert.rejects(access(join(root,name)),{code:"ENOENT"});
+  }
+  assert.equal(installs,5);
 });
 
 test("local scope, crash recovery, concurrent lock, retry and persistence across app restart", async t => {
@@ -124,5 +202,11 @@ test("local scope, crash recovery, concurrent lock, retry and persistence across
   await app.close();
   const next = start();
   assert.deepEqual((await next.inject("/api/publishing")).json(),saved);
+  await writeFile(join(root,"settings.json"),JSON.stringify({
+    path,last:{...saved.last,data:{...data,operations:["capabilities"]}},
+  }));
+  const cached = (await next.inject("/api/publishing")).json().last;
+  assert.equal(cached.code,"cli");
+  assert.equal(cached.data,undefined);
   await next.close();
 });
