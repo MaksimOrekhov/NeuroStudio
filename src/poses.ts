@@ -280,7 +280,7 @@ export const POSE_PROMPT_MAX = 8000;
  * The block appended to the single planning request in auto mode. `frames` (from framePoseIds) adds one short line per frame that
  * has explicit requirements, listing only ids; `note` is the soft view-history hint (server/poseHistory.ts). Both go after the list.
  */
-export function posePrompt(sample: readonly PoseEntry[], version: number, frames: readonly (readonly string[] | null)[] = [], note = ""): string {
+export function posePrompt(sample: readonly PoseEntry[], version: number, frames: readonly (readonly string[] | null)[] = [], note = "", enhanced = false): string {
   if (!sample.length) return "";
   const head = `Pose library (NeuroStudio catalog v${version}; an optional helper, not a template). For EVERY frame set "poseId": the id of the ONE listed pose you build that frame on, or "${FREE_POSE}" when none of them fits the frame naturally (then invent a simple pose yourself). Never use an id that is not listed below.
 Priorities: the hard constraints, then the user's theme and composition requirements, then relevant feedback from the preference notes (if any), then this library, then your own taste. Never change the concept, the place or the outfit just to use a listed pose.
@@ -290,7 +290,9 @@ Priorities: the hard constraints, then the user's theme and composition requirem
 - Inside a collection do not repeat the same pose or nearly the same gesture unless the request asks for it. Views and poses are not tied to frame numbers: any frame may be front, side, three-quarter or rear, standing or seated, and the last frame does not need a rear view.
 - Beauty and expression matter as much as simplicity: pick the pose that makes the strongest picture of the idea.`;
   const lines = sample.map((p) => `- ${p.id}: ${codexText(p)}`);
-  let text = head;
+  let text = enhanced
+    ? `Optional ideas. Set poseId to "${FREE_POSE}" for your own pose of any complexity or to the matching listed id. Keep IDs out of prompts and summaries.`
+    : head;
   for (const l of lines) {
     if (text.length + l.length + 1 > POSE_PROMPT_MAX) break;
     text += `\n${l}`;
@@ -307,8 +309,8 @@ Priorities: the hard constraints, then the user's theme and composition requirem
 }
 
 /** Ids actually listed by posePrompt (it stops before the cap). */
-export function listedIds(sample: readonly PoseEntry[], version: number): string[] {
-  const text = posePrompt(sample, version);
+export function listedIds(sample: readonly PoseEntry[], version: number, enhanced = false): string[] {
+  const text = posePrompt(sample, version, [], "", enhanced);
   return sample.filter((p) => text.includes(`\n- ${p.id}: `)).map((p) => p.id);
 }
 

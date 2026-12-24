@@ -2,7 +2,7 @@
 import { ref } from "vue";
 import { AUTO_MIX_MODELS } from "../../../src/imageModels";
 import { FRAME_CHOICES, VARIATION_CHOICES, modelName, modelById } from "../models";
-import { form, resetSettings, ui } from "../store";
+import { app, applyPlannerDefaults, form, planner, resetSettings, ui } from "../store";
 import AdvancedSettings from "./AdvancedSettings.vue";
 
 const sections = {
@@ -33,6 +33,19 @@ function restore() {
         <section class="panel" aria-labelledby="section-title">
           <h2 id="section-title">{{ sections[section] }}</h2>
           <div v-if="section === 'generation'" class="generation">
+            <template v-if="app.status?.director !== 'classic'">
+              <label>Планирование
+                <select v-model="planner.mode" class="resolution">
+                  <option value="enhanced">Enhanced Creative Freedom</option>
+                  <option value="freedom">Creative Freedom</option>
+                </select>
+              </label>
+              <button class="link" @click="applyPlannerDefaults">Применить рекомендации Enhanced</button>
+              <small>Auto Mix, без Evolution, автопоз, Depth и памяти. Профиль вкуса сохраняется.</small>
+              <label>Creative Memory
+                <input type="checkbox" v-model="planner.memory" />
+              </label>
+            </template>
             <label>Кадров в коллекции
               <select id="frames" v-model="form.frames">
                 <option v-for="n in FRAME_CHOICES" :key="n" :value="n">{{ n }}</option>
@@ -84,6 +97,8 @@ nav button[aria-current] { background: #31294a; color: #d3c7ff; font-weight: 600
 h2 { font-size: 20px; letter-spacing: -.4px; padding-bottom: 16px; border-bottom: 1px solid #31323e; }
 .generation label, footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .generation label { padding-top: 20px; flex-wrap: wrap; }
+.generation .link { margin: 14px 0 4px; }
+.generation small { display: block; }
 .generation select.resolution { width: auto; max-width: 100%; }
 .generation select { width: 96px; flex: none; }
 .panel :deep(select), nav select { background: #21222e; min-height: 42px; }

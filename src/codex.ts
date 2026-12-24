@@ -1,3 +1,4 @@
+import { deliveredTopics, prepareSkill, skillError } from "./animaSkill.ts";
 import { FORMAT_DIRECTION, resolveCollectionFormat, type CollectionFormat } from "./collectionFormat.ts";
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -67,7 +68,17 @@ export async function loadInstructions(path = INSTRUCTIONS_PATH): Promise<string
   return text.trim();
 }
 
-/** instructions + the request. Format: Prompt Plan, or a Batch Plan {collections: PromptPlan[]} when `asBatch` (default: count > 1; generateBatch always passes true, also for one collection). */
+const CLEAN_FACE = "Clean Face overrides all references, examples and historical feedback. Unless explicitly requested in this theme, omit moles, beauty marks or spots, under-eye or facial dots, decorative facial markings, facial tattoos, painted symbols and artificial freckles from every positive, both tags and prose. Express individuality through features, eyes, expression, hair, makeup, wardrobe or accessories. Natural freckles are fine when fitting, not a routine substitute. Normal makeup including eyeliner and shadow is welcome. Silently check every positive for this before returning JSON. Do not write negative wording into positives.";
+
+export async function artisticInstructions(director: Director, enhanced = false) {
+  if (director === "classic") return loadInstructions(INSTRUCTIONS_PATH);
+  const freedom = await loadInstructions(FREEDOM_PATH);
+  if (!enhanced) return freedom;
+  const contract = freedom.indexOf("## Output contract");
+  if (contract < 0) throw new Error("Missing Creative Freedom output contract");
+  return (await loadInstructions(resolve(import.meta.dirname, "../prompts/ENHANCED_FREEDOM.md"))) + "\n\n" + freedom.slice(contract);
+}
+
 export function planPrompt(instructions: string, theme?: string, avoid: string[] = [], count = 1, composition?: Composition, models?: readonly string[], asBatch = count > 1, preferences = "", visualHistory = "", poseLibrary = "", director: Director = "classic", collectionFormat?: CollectionFormat): string {
   const batch = asBatch; // response format: Batch Plan {collections: [...]} even when count = 1 (generateBatch)
   const several = count > 1;
@@ -91,6 +102,8 @@ Collections already created (do NOT repeat or resemble them; propose a substanti
     : `
 The ${count} collections must be substantially different from each other (concept, heroine, outfit, palette, setting, mood). Never repeat a concept inside the batch.`;
   return `${instructions}
+
+${CLEAN_FACE}
 
 ---
 Task: ${themeLine}
@@ -147,6 +160,7 @@ export async function planSchema(models: readonly string[] = autoMix(MAX_FRAMES)
 type Tokens = { input?: number; cachedInput?: number; output?: number; total?: number } | null;
 
 export interface CodexResult {
+  deliveredTopics?: string[];
   plan: PromptPlan;
   raw: string;
   ms: number;
@@ -154,6 +168,7 @@ export interface CodexResult {
 }
 
 export interface BatchResult {
+  deliveredTopics?: string[];
   plans: PromptPlan[];
   raw: string;
   ms: number;
@@ -161,6 +176,7 @@ export interface BatchResult {
 }
 
 export interface CodexOptions {
+  enhanced?: boolean;
   preferences?: string;
   director?: Director;
   collectionFormat?: CollectionFormat;
@@ -205,20 +221,27 @@ export function execArgs(schemaFile: string, outFile: string, sel: CodexSelectio
 }
 
 /** Exactly one Codex process. No retries: any failure throws CodexError. Returns the parsed final message. */
-export async function runCodex(prompt: string, schema: object, timeoutMs: number, launcher?: Launcher, sel: CodexSelection = {}, feedbackOnly = false) {
+export async function runCodex(prompt: string, schema: object, timeoutMs: number, launcher?: Launcher, sel: CodexSelection = {}, feedbackOnly = false, enhanced = false) {
   const { command, args } = launcher ?? await resolveCodex();
   const dir = await mkdtemp(join(tmpdir(), "neurostudio-codex-"));
   const outFile = join(dir, "last-message.json");
   const schemaFile = join(dir, "schema.json");
-  await writeFile(schemaFile, JSON.stringify(schema));
-  const full = [...args, ...execArgs(schemaFile, outFile, sel)];
-  // Review text is untrusted. Do not expose the workspace, shell or user-configured MCP servers.
-  if (feedbackOnly) full.splice(full.length - 1, 0, "--ignore-user-config", "--disable", "shell_tool",
-    "--disable", "multi_agent", "-c", 'web_search="disabled"', "-C", dir);
-  const t0 = Date.now();
   try {
+    await writeFile(schemaFile, JSON.stringify(schema));
+    const full = [...args, ...execArgs(schemaFile, outFile, sel)];
+    // Restrict both feedback analysis and Enhanced to the private working directory.
+    if (feedbackOnly || enhanced) full.splice(full.length - 1, 0, "--ignore-user-config", "--disable", "shell_tool",
+      "--disable", "multi_agent", "-c", 'web_search="disabled"', "-C", dir);
+    if (enhanced) {
+      try {
+        full.splice(full.length - 1, 0, ...await prepareSkill(dir));
+      } catch {
+        throw new CodexError(skillError, "CODEX_SKILL_UNAVAILABLE");
+      }
+    }
+    const t0 = Date.now();
     const stdout = await new Promise<string>((res, rej) => {
-      const child = spawn(command, full, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+      const child = spawn(command, full, { ...(enhanced ? { cwd: dir } : {}), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
       let out = "";
       let err = "";
       child.stdout.setEncoding("utf8").on("data", (d) => (out += d));
@@ -234,6 +257,9 @@ export async function runCodex(prompt: string, schema: object, timeoutMs: number
       child.on("close", (code) => {
         clearTimeout(timer);
         if (code === 0) return res(out);
+        if (enhanced && /MCP startup failed|MCP server .?anima.*failed|unexpected argument.*ignore-user-config/i.test(err + out)) {
+          return rej(new CodexError(skillError, "CODEX_SKILL_UNAVAILABLE"));
+        }
         rej(exitFailure(code, out, err));
       });
       // An early CLI exit may close stdin before the write completes. Keep the final CLI diagnostic.
@@ -252,7 +278,7 @@ export async function runCodex(prompt: string, schema: object, timeoutMs: number
     } catch {
       throw new CodexError("Codex final message is not valid JSON", "CODEX_INVALID_JSON");
     }
-    return { json, raw, ms: Date.now() - t0, tokens: parseUsage(stdout) };
+    return { json, raw, ms: Date.now() - t0, tokens: parseUsage(stdout), ...(enhanced ? { deliveredTopics: deliveredTopics(stdout) } : {}) };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -265,14 +291,16 @@ const timeout = (o: CodexOptions, count: number) => o.timeoutMs ?? Number(proces
 export async function generatePlan(opts: CodexOptions = {}): Promise<CodexResult> {
   const models = opts.models ?? autoMix(MAX_FRAMES);
   const director = opts.director ?? directorMode();
-  const instructions = await loadInstructions(director === "freedom" ? FREEDOM_PATH : INSTRUCTIONS_PATH);
+  const enhanced = director === "freedom" && opts.enhanced === true;
+  const instructions = await artisticInstructions(director, enhanced);
   const collectionFormat = resolveCollectionFormat(opts.collectionFormat, director);
   const r = await runCodex(
     planPrompt(instructions, opts.theme, opts.avoid, 1, opts.composition, models, false, opts.preferences, opts.history, "", director, collectionFormat),
     await planSchema(models, SCHEMA, undefined, director),
-    timeout(opts, 1), opts.launcher, selection(opts),
+    timeout(opts, 1), opts.launcher, selection(opts), false, enhanced,
   );
   return {
+    ...(enhanced ? { deliveredTopics: r.deliveredTopics } : {}),
     plan: validatePlan(r.json, {
       models, collectionFormat, requireFrameProfiles: director === "freedom", requireAge: director === "classic",
     }),
@@ -295,20 +323,22 @@ export async function batchSchema(count: number, planSchemaPath = SCHEMA, models
 export async function generateBatch(opts: BatchOptions): Promise<BatchResult> {
   const models = opts.models ?? autoMix(MAX_FRAMES);
   const director = opts.director ?? directorMode();
-  const instructions = await loadInstructions(director === "freedom" ? FREEDOM_PATH : INSTRUCTIONS_PATH);
+  const enhanced = director === "freedom" && opts.enhanced === true;
+  const instructions = await artisticInstructions(director, enhanced);
   const lib = opts.poses?.sample.length ? opts.poses : undefined;
-  const poseIds = lib ? listedIds(lib.sample, lib.catalogVersion) : undefined;
+  const poseIds = lib ? listedIds(lib.sample, lib.catalogVersion, enhanced) : undefined;
   // Each frame may only use ids that fit ITS explicit composition requirements (null = no requirements).
   const listed = lib ? lib.sample.filter((p) => poseIds!.includes(p.id)) : [];
   const perFrame = lib ? framePoseIds(listed, resolveComposition(opts.composition, models.length), models.length) : undefined;
-  const poseText = lib ? posePrompt(lib.sample, lib.catalogVersion, perFrame, lib.note) : "";
+  const poseText = lib ? posePrompt(lib.sample, lib.catalogVersion, perFrame, lib.note, enhanced) : "";
   const collectionFormat = resolveCollectionFormat(opts.collectionFormat, director);
   const r = await runCodex(
     planPrompt(instructions, opts.theme, opts.avoid, opts.count, opts.composition, models, true, opts.preferences, opts.history, poseText, director, collectionFormat),
     await batchSchema(opts.count, SCHEMA, models, poseIds, director),
-    timeout(opts, opts.count), opts.launcher, selection(opts),
+    timeout(opts, opts.count), opts.launcher, selection(opts), false, enhanced,
   );
   return {
+    ...(enhanced ? { deliveredTopics: r.deliveredTopics } : {}),
     plans: validateBatch(r.json, opts.count, {
       models, collectionFormat, requireFrameProfiles: director === "freedom", requireAge: director === "classic",
       ...(poseIds ? { poseIds, framePoseIds: perFrame } : {}),

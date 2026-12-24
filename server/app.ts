@@ -105,6 +105,8 @@ export function buildApp(d: AppDeps) {
     let depth: DepthMode;
     // Everything is validated here, before ComfyUI is contacted and before Codex is started.
     try {
+      if (body.planningMode !== undefined && body.planningMode !== "enhanced" && body.planningMode !== "freedom") throw new Error("Invalid planning mode");
+      if (body.creativeMemory !== undefined && typeof body.creativeMemory !== "boolean") throw new Error("Invalid creative memory switch");
       collectionFormat = resolveCollectionFormat(body.collectionFormat, directorMode());
       resolutionProfile = parseResolutionProfile(body.resolutionProfile);
       count = parseCount(body.collections);
@@ -122,7 +124,8 @@ export function buildApp(d: AppDeps) {
     }
     const theme = typeof body.theme === "string" ? body.theme.trim() : "";
     try {
-      return reply.code(202).send(await d.runner.start(theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth, collectionFormat, resolutionProfile));
+      return reply.code(202).send(await d.runner.start(theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth, collectionFormat, resolutionProfile,
+        body.planningMode === "enhanced" && directorMode() === "freedom", body.creativeMemory as boolean | undefined));
     } catch (e) {
       if (e instanceof RunError) return fail(reply, e.httpStatus, e.code, e.message);
       throw e;
@@ -146,9 +149,9 @@ export function buildApp(d: AppDeps) {
   });
 
   /** NS-020: what Prompt Evolution would send to Codex right now. Read-only, local analysis; Codex is never called. Same algorithm as a run. */
-  app.get("/api/prompt-evolution/preview", async (_req, reply) => {
+  app.get<{ Querystring: { planningMode?: string } }>("/api/prompt-evolution/preview", async (req, reply) => {
     try {
-      const { memory, text } = await buildPreferenceContext(d.collectionsDir);
+      const { memory, text } = await buildPreferenceContext(d.collectionsDir, undefined, req.query.planningMode === "enhanced" && directorMode() === "freedom");
       return { memory, text, chars: text.length, applied: text.length > 0 };
     } catch (e) {
       return fail(reply, 500, "PREFERENCE_MEMORY_FAILED", (e as Error).message);
