@@ -78,13 +78,13 @@ async function main() {
     let history = "";
     const memoryEnabled = director === "freedom" && (!enhanced || argv.includes("--memory"));
     if (memoryEnabled) {
-      const recent = theme ? [] : await listCollections(collectionsDir, MEMORY_LIMIT);
-      const memory = await creativeMemory(collectionsDir, recent, theme);
+      const recent = theme && !enhanced ? [] : await listCollections(collectionsDir, MEMORY_LIMIT);
+      const memory = await creativeMemory(collectionsDir, recent, theme, enhanced);
       await saveCreativeMemory(trace, memory);
       console.log("Creative memory:", trace);
       history = memory.text;
     }
-    const r = await generatePlan({ enhanced, director, collectionFormat, theme, history, preferences: taste.text, models: autoMix(frames) });
+    const r = await generatePlan({ enhanced, onContext: context => writeAtomic(join(trace, "planning-context.json"), JSON.stringify(context, null, 2)), director, collectionFormat, theme, history, preferences: taste.text, models: autoMix(frames) });
     await snapshot(true);
     plan = r.plan;
     codex = { director, seconds: r.ms / 1000, tokens: r.tokens };

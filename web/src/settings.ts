@@ -1,3 +1,4 @@
+import { isArtDirection, type ArtDirection } from "../../src/artDirection";
 import { AUTO, COMPOSITION_FIELDS, COMPOSITION_OPTIONS, INHERIT } from "../../src/composition";
 import { AUTO_MIX_MODELS } from "../../src/imageModels";
 import { FRAME_CHOICES, VARIATION_CHOICES } from "./models";
@@ -8,21 +9,26 @@ export interface PlannerSettings {
   mode: "enhanced" | "freedom";
   memory: boolean;
   requireReference: boolean;
+  artDirection: ArtDirection;
+  referenceLibrary: boolean;
 }
 
 export function restorePlanner(raw: string | null, existing = false): PlannerSettings {
   try {
     const data = JSON.parse(raw ?? "null");
     if ((data?.mode === "freedom" || data?.mode === "enhanced") && typeof data.memory === "boolean") {
-      return { mode: data.mode, memory: data.memory, requireReference: data.requireReference === true };
+      return { mode: data.mode, memory: data.memory, requireReference: data.requireReference === true,
+        artDirection: isArtDirection(data.artDirection) ? data.artDirection : "character", referenceLibrary: data.referenceLibrary !== false };
     }
   } catch { /* Leave stored data untouched until an explicit change. */ }
-  return existing ? { mode: "freedom", memory: true, requireReference: false } : { mode: "enhanced", memory: false, requireReference: false };
+  return { mode: existing ? "freedom" : "enhanced", memory: existing, requireReference: false, artDirection: "character", referenceLibrary: true };
 }
 
 export function recommendedPlanner(form: FormState, planner: PlannerSettings) {
   planner.mode = "enhanced";
-  planner.memory = false;
+  planner.artDirection = "character";
+  planner.referenceLibrary = true;
+  planner.requireReference = false;
   form.modelMode = "auto";
   form.promptEvolution = false;
   form.poseMode = "free";

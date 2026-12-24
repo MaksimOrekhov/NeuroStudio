@@ -1,3 +1,6 @@
+import { cleanHints } from "./creativeMemory.ts";
+import { guidance, type ArtDirection } from "./artDirection.ts";
+import { libraryVersion, sampleLibrary } from "./referenceLibrary.ts";
 import { deliveredTopics, prepareSkill, skillError } from "./animaSkill.ts";
 import { FORMAT_DIRECTION, resolveCollectionFormat, type CollectionFormat } from "./collectionFormat.ts";
 import { spawn } from "node:child_process";
@@ -80,6 +83,7 @@ export async function artisticInstructions(director: Director, enhanced = false)
 }
 
 export function planPrompt(instructions: string, theme?: string, avoid: string[] = [], count = 1, composition?: Composition, models?: readonly string[], asBatch = count > 1, preferences = "", visualHistory = "", poseLibrary = "", director: Director = "classic", collectionFormat?: CollectionFormat): string {
+  preferences = cleanHints(preferences);
   const batch = asBatch; // response format: Batch Plan {collections: [...]} even when count = 1 (generateBatch)
   const several = count > 1;
   const freedom = director === "freedom";
@@ -175,7 +179,33 @@ export interface BatchResult {
   tokens: Tokens;
 }
 
+export interface PlanningContext {
+  prompt: string;
+  library: Awaited<ReturnType<typeof sampleLibrary>> | null;
+  libraryVersion: string;
+  instructionChars: number;
+}
+
+async function prepareArt(opts: CodexOptions, director: Director, enhanced: boolean) {
+  let base = await artisticInstructions(director, enhanced);
+  const direction = opts.artDirection ?? "character";
+  if (director === "freedom") {
+    if (!enhanced && direction !== "character") base = base.replace(/^Favor a simple, unobtrusive background.*$/m, "");
+    base += "\n\n" + guidance[direction] + " Explicit user wishes take priority.";
+  }
+  let library = null;
+  if (enhanced && opts.referenceLibrary !== false) {
+    try { library = await sampleLibrary(); }
+    catch { throw new CodexError(skillError, "CODEX_SKILL_UNAVAILABLE"); }
+    base += "\n\n" + library.text;
+  }
+  return { instructions: base, library };
+}
+
 export interface CodexOptions {
+  artDirection?: ArtDirection;
+  referenceLibrary?: boolean;
+  onContext?: (context: PlanningContext) => Promise<void>;
   enhanced?: boolean;
   preferences?: string;
   director?: Director;
@@ -293,10 +323,12 @@ export async function generatePlan(opts: CodexOptions = {}): Promise<CodexResult
   const models = opts.models ?? autoMix(MAX_FRAMES);
   const director = opts.director ?? directorMode();
   const enhanced = director === "freedom" && opts.enhanced === true;
-  const instructions = await artisticInstructions(director, enhanced);
+  const { instructions, library } = await prepareArt(opts, director, enhanced);
   const collectionFormat = resolveCollectionFormat(opts.collectionFormat, director);
+  const prompt = planPrompt(instructions, opts.theme, opts.avoid, 1, opts.composition, models, false, opts.preferences, opts.history, "", director, collectionFormat);
+  await opts.onContext?.({ prompt, library, libraryVersion, instructionChars: instructions.length });
   const r = await runCodex(
-    planPrompt(instructions, opts.theme, opts.avoid, 1, opts.composition, models, false, opts.preferences, opts.history, "", director, collectionFormat),
+    prompt,
     await planSchema(models, SCHEMA, undefined, director),
     timeout(opts, 1), opts.launcher, selection(opts), false, enhanced,
   );
@@ -325,7 +357,7 @@ export async function generateBatch(opts: BatchOptions): Promise<BatchResult> {
   const models = opts.models ?? autoMix(MAX_FRAMES);
   const director = opts.director ?? directorMode();
   const enhanced = director === "freedom" && opts.enhanced === true;
-  const instructions = await artisticInstructions(director, enhanced);
+  const { instructions, library } = await prepareArt(opts, director, enhanced);
   const lookup = enhanced && opts.requireReference
     ? "\nUse $neurostudio-anima before planning this batch. Call anima_reference and obtain at least one non-empty result. If no matches, broaden the search. Choose the topic freely and use your judgment about which suggestions fit."
     : "";
@@ -336,8 +368,10 @@ export async function generateBatch(opts: BatchOptions): Promise<BatchResult> {
   const perFrame = lib ? framePoseIds(listed, resolveComposition(opts.composition, models.length), models.length) : undefined;
   const poseText = lib ? posePrompt(lib.sample, lib.catalogVersion, perFrame, lib.note, enhanced) : "";
   const collectionFormat = resolveCollectionFormat(opts.collectionFormat, director);
+  const prompt = planPrompt(instructions + lookup, opts.theme, opts.avoid, opts.count, opts.composition, models, true, opts.preferences, opts.history, poseText, director, collectionFormat);
+  await opts.onContext?.({ prompt, library, libraryVersion, instructionChars: (instructions + lookup).length });
   const r = await runCodex(
-    planPrompt(instructions + lookup, opts.theme, opts.avoid, opts.count, opts.composition, models, true, opts.preferences, opts.history, poseText, director, collectionFormat),
+    prompt,
     await batchSchema(opts.count, SCHEMA, models, poseIds, director),
     timeout(opts, opts.count), opts.launcher, selection(opts), false, enhanced,
   );

@@ -1,10 +1,10 @@
 # Enhanced Creative Freedom
 
-Откройте «Настройки → Генерация». Новый профиль браузера начинает с Enhanced, Auto Mix и свободных поз. Память, Prompt Evolution и Depth выключены. При наличии прежних параметров браузер сохраняет прежний режим с памятью. Переключение режима сохраняет отдельные настройки. «Применить рекомендации Enhanced» явно устанавливает указанные значения, оставляя профиль вкуса, формат, разрешение, число кадров, вариации и требования владельца в силе. Запуск с главного экрана остался прежним.
+Откройте «Настройки → Генерация». Новый профиль браузера начинает с Enhanced, Auto Mix и свободных поз. Память, Prompt Evolution и Depth выключены. При наличии прежних параметров браузер сохраняет прежний режим с памятью. Переключение режима сохраняет отдельные настройки. «Применить рекомендации Enhanced» включает Character Focus и библиотеку, выбирает Auto Mix и свободные позы, выключает обязательный запрос, Evolution и Depth, оставляя Creative Memory, профиль вкуса, формат, разрешение, число кадров, вариации и требования владельца в силе. Запуск с главного экрана остался прежним.
 
 POST /api/autopilot/start принимает planningMode (enhanced или freedom) и независимый creativeMemory (boolean). Старые клиенты без этих полей сохраняют поведение. Для нового плана CLI поддерживает `npm run autopilot -- --execute --enhanced` и опциональный `--memory`. Команда запускает реальную генерацию. NS_DIRECTOR=classic остаётся отдельным режимом. Повторный рендер сохранённого плана не запускает планировщик.
 
-## Сравнение контекста
+## Сравнение контекста до [NS-048](ns-048-character-focus.md)
 
 NS-046 дал среди девяти отмеченных владельцем кадров 2 Creative Freedom, 4 Rakshazi и 3 Prompt Craft. В выборке NS-046B одновременно менялись модель, позы и история. Эти данные не устанавливают причину предпочтений.
 
@@ -38,6 +38,6 @@ Clean Face в общем запросе перекрывает в том чис�
 
 ## NS-047B · Required reference lookup
 
-Settings → Generation → Enhanced Creative Freedom offers “Обязательный запрос к справочнику Anima”. It defaults to off for both new and existing profiles. Applying recommendations preserves the choice. Other planning modes ignore it.
+Settings → Generation → Enhanced Creative Freedom offers “Обязательный запрос к справочнику Anima”. It defaults to off for both new and existing profiles. Since NS-048, applying recommendations turns mandatory lookup off and enables automatic library delivery. Other planning modes ignore it.
 
 With `requireReference: true`, one non-empty successful Anima result is required per planning batch, even when it contains several collections. Codex chooses the topic and which suggestions fit. The batch records `skills.requireReference` and `skills.deliveredTopics`. Without confirmed delivery the run fails with `CODEX_REFERENCE_MISSING` before image submission, without automatic retries. Delivery does not prove a specific suggestion was adopted.

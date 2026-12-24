@@ -16,6 +16,8 @@ import type { PromptPlan } from "../src/promptPlan.ts";
 import { MAX_FRAMES, autoMix, type ImageModelAssignment, type ImageModelId } from "../src/imageModels.ts";
 import { RunCancelled, runErrorCode, type ErrorCode } from "../src/errors.ts";
 import { listCollections } from "./collections.ts";
+import type { ArtDirection } from "../src/artDirection.ts";
+import { libraryVersion } from "../src/referenceLibrary.ts";
 import { tasteContext } from "./taste.ts";
 import { buildPreferenceContext } from "./promptEvolution.ts";
 import { creativeMemory, saveCreativeMemory } from "../src/creativeMemory.ts";
@@ -111,6 +113,8 @@ const idle = (): RunState => ({ status: "idle", done: 0, total: MAX_FRAMES, coll
 export interface RunSettings {
   enhanced?: boolean;
   requireReference?: boolean;
+  artDirection?: ArtDirection;
+  referenceLibrary?: boolean;
   creativeMemory?: boolean;
   theme?: string;
   collections: number;
@@ -180,13 +184,15 @@ export class AutopilotRunner {
     enhanced = false,
     useMemory = !enhanced,
     requireReference = false,
+    artDirection: ArtDirection = "character",
+    referenceLibrary = true,
   ): Promise<RunState> {
     if (depth === "auto" && poseSelection !== "auto") throw new RunError("INVALID_GENERATION_SETTINGS", 'depth conditioning needs poseSelection "auto"', 400);
     if (this.busy) throw new RunError("ALREADY_RUNNING", "An Autopilot run is already in progress", 409);
     this.busy = true; // synchronous lock: a concurrent second call cannot pass this line
     const imageModels: ImageModelAssignment = images ?? { mode: "auto", models: autoMix(MAX_FRAMES) as ImageModelId[] };
     const settings: RunSettings = deepFreeze(
-      structuredClone({ enhanced, requireReference, creativeMemory: useMemory, collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
+      structuredClone({ enhanced, requireReference, artDirection, referenceLibrary, creativeMemory: useMemory, collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
     );
     try {
       await this.deps.client.systemStats();
@@ -422,6 +428,10 @@ export class AutopilotRunner {
       ...resolution,
       director,
       planningMode: enhanced ? "enhanced" : director,
+      artDirection: director === "classic" ? null : cfg.artDirection ?? "character",
+      referenceLibrary: { enabled: enhanced && cfg.referenceLibrary !== false, version: libraryVersion,
+        categories: [] as string[], count: 0, seed: null as number | null },
+      contextChars: 0, instructionChars: 0,
       cleanFace: true,
       skills: enhanced ? { ...skillVersion, requireReference, requested: true, available: false, deliveredTopics: [] as string[] } : null,
       personalization: { memoryEnabled: cfg.creativeMemory !== false, memoryApplied: false, tasteApplied: false },
@@ -485,7 +495,7 @@ export class AutopilotRunner {
       const avoid = director === "classic" ? recent.map((c) => c.title) : [];
       let history: string;
       if (director === "freedom") {
-        const memory = cfg.creativeMemory === false ? { ids: [], text: "" } : await creativeMemory(collectionsDir, recent, theme);
+        const memory = cfg.creativeMemory === false ? { ids: [], text: "" } : await creativeMemory(collectionsDir, recent, theme, enhanced);
         batch.personalization.memoryApplied = !!memory.text;
         await saveCreativeMemory(batchDir, memory);
         history = memory.text;
@@ -529,7 +539,21 @@ export class AutopilotRunner {
       if (depthRun) await saveBatch();
 
       this.checkCancellation();
-      const r = await this.deps.plan({ director, ...(enhanced ? { enhanced, requireReference } : {}), collectionFormat, theme, avoid, count, composition, models: imageModels.models, model: sel.model, reasoningEffort: sel.reasoningEffort, ...(preferences ? { preferences } : {}), ...(history ? { history } : {}), ...(poses ? { poses } : {}) }); // all plans are validated before any GPU work
+      const r = await this.deps.plan({
+        director, artDirection: cfg.artDirection,
+        ...(enhanced ? { enhanced, requireReference, referenceLibrary: cfg.referenceLibrary } : {}),
+        onContext: async context => {
+          const lib = context.library;
+          batch.contextChars = context.prompt.length;
+          batch.instructionChars = context.instructionChars;
+          if (lib) Object.assign(batch.referenceLibrary, { categories: Object.keys(lib.categories), count: lib.count, seed: lib.seed });
+          await writeAtomic(join(batchDir, "planning-context.json"), JSON.stringify(context, null, 2));
+          await saveBatch();
+        },
+        collectionFormat, theme, avoid, count, composition, models: imageModels.models,
+        model: sel.model, reasoningEffort: sel.reasoningEffort,
+        ...(preferences ? { preferences } : {}), ...(history ? { history } : {}), ...(poses ? { poses } : {}),
+      }); // all plans are validated before any GPU work
       if (batch.skills) {
         batch.skills.available = true;
         batch.skills.deliveredTopics = r.deliveredTopics ?? [];

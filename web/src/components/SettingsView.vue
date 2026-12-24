@@ -40,9 +40,19 @@ function restore() {
                   <option value="freedom">Creative Freedom</option>
                 </select>
               </label>
+              <label>Art Direction
+                <select v-model="planner.artDirection" class="resolution">
+                  <option value="character">Character Focus</option>
+                  <option value="cinematic">Cinematic</option>
+                  <option value="auto">Auto</option>
+                </select>
+              </label>
               <button class="link" @click="applyPlannerDefaults">Применить рекомендации Enhanced</button>
-              <small>Auto Mix, без Evolution, автопоз, Depth и памяти. Профиль вкуса сохраняется.</small>
+              <small>Character Focus, Auto Mix и библиотека. Без обязательного запроса, Evolution, автопоз и Depth. Память и профиль сохраняются.</small>
               <template v-if="planner.mode === 'enhanced'">
+                <label>Anima Reference Library
+                  <input type="checkbox" v-model="planner.referenceLibrary" />
+                </label>
                 <label>Обязательный запрос к справочнику Anima
                   <input type="checkbox" v-model="planner.requireReference" />
                 </label>
