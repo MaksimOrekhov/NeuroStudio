@@ -106,6 +106,7 @@ export function buildApp(d: AppDeps) {
     // Everything is validated here, before ComfyUI is contacted and before Codex is started.
     try {
       if (body.planningMode !== undefined && body.planningMode !== "enhanced" && body.planningMode !== "freedom") throw new Error("Invalid planning mode");
+      if (body.requireReference !== undefined && typeof body.requireReference !== "boolean") throw new Error("Invalid reference switch");
       if (body.creativeMemory !== undefined && typeof body.creativeMemory !== "boolean") throw new Error("Invalid creative memory switch");
       collectionFormat = resolveCollectionFormat(body.collectionFormat, directorMode());
       resolutionProfile = parseResolutionProfile(body.resolutionProfile);
@@ -125,7 +126,7 @@ export function buildApp(d: AppDeps) {
     const theme = typeof body.theme === "string" ? body.theme.trim() : "";
     try {
       return reply.code(202).send(await d.runner.start(theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth, collectionFormat, resolutionProfile,
-        body.planningMode === "enhanced" && directorMode() === "freedom", body.creativeMemory as boolean | undefined));
+        body.planningMode === "enhanced" && directorMode() === "freedom", body.creativeMemory as boolean | undefined, body.requireReference === true));
     } catch (e) {
       if (e instanceof RunError) return fail(reply, e.httpStatus, e.code, e.message);
       throw e;
