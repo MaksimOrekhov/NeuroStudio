@@ -198,6 +198,7 @@ export interface CodexOptions {
 }
 
 export interface BatchOptions extends CodexOptions {
+  requireReference?: boolean;
   count: number;
   /** NS-026 auto pose mode: the catalog sample for this request. Absent = free mode: request, schema and validation exactly as before. */
   poses?: { catalogVersion: number; sample: readonly PoseEntry[]; /** Soft view-history hint (server/poseHistory.ts). */ note?: string };
@@ -325,6 +326,9 @@ export async function generateBatch(opts: BatchOptions): Promise<BatchResult> {
   const director = opts.director ?? directorMode();
   const enhanced = director === "freedom" && opts.enhanced === true;
   const instructions = await artisticInstructions(director, enhanced);
+  const lookup = enhanced && opts.requireReference
+    ? "\nUse $neurostudio-anima before planning this batch. Call anima_reference and obtain at least one non-empty result. If no matches, broaden the search. Choose the topic freely and use your judgment about which suggestions fit."
+    : "";
   const lib = opts.poses?.sample.length ? opts.poses : undefined;
   const poseIds = lib ? listedIds(lib.sample, lib.catalogVersion, enhanced) : undefined;
   // Each frame may only use ids that fit ITS explicit composition requirements (null = no requirements).
@@ -333,7 +337,7 @@ export async function generateBatch(opts: BatchOptions): Promise<BatchResult> {
   const poseText = lib ? posePrompt(lib.sample, lib.catalogVersion, perFrame, lib.note, enhanced) : "";
   const collectionFormat = resolveCollectionFormat(opts.collectionFormat, director);
   const r = await runCodex(
-    planPrompt(instructions, opts.theme, opts.avoid, opts.count, opts.composition, models, true, opts.preferences, opts.history, poseText, director, collectionFormat),
+    planPrompt(instructions + lookup, opts.theme, opts.avoid, opts.count, opts.composition, models, true, opts.preferences, opts.history, poseText, director, collectionFormat),
     await batchSchema(opts.count, SCHEMA, models, poseIds, director),
     timeout(opts, opts.count), opts.launcher, selection(opts), false, enhanced,
   );

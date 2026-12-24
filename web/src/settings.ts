@@ -7,16 +7,17 @@ export const PLANNER_KEY = "neurostudio.planner.v1";
 export interface PlannerSettings {
   mode: "enhanced" | "freedom";
   memory: boolean;
+  requireReference: boolean;
 }
 
 export function restorePlanner(raw: string | null, existing = false): PlannerSettings {
   try {
     const data = JSON.parse(raw ?? "null");
     if ((data?.mode === "freedom" || data?.mode === "enhanced") && typeof data.memory === "boolean") {
-      return { mode: data.mode, memory: data.memory };
+      return { mode: data.mode, memory: data.memory, requireReference: data.requireReference === true };
     }
   } catch { /* Leave stored data untouched until an explicit change. */ }
-  return existing ? { mode: "freedom", memory: true } : { mode: "enhanced", memory: false };
+  return existing ? { mode: "freedom", memory: true, requireReference: false } : { mode: "enhanced", memory: false, requireReference: false };
 }
 
 export function recommendedPlanner(form: FormState, planner: PlannerSettings) {

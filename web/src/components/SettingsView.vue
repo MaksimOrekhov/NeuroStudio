@@ -42,6 +42,12 @@ function restore() {
               </label>
               <button class="link" @click="applyPlannerDefaults">Применить рекомендации Enhanced</button>
               <small>Auto Mix, без Evolution, автопоз, Depth и памяти. Профиль вкуса сохраняется.</small>
+              <template v-if="planner.mode === 'enhanced'">
+                <label>Обязательный запрос к справочнику Anima
+                  <input type="checkbox" v-model="planner.requireReference" />
+                </label>
+                <small>Обычно Codex решает сам. Если включить, для запуска нужен хотя бы один непустой ответ справочника. Иначе генерация остановится.</small>
+              </template>
               <label>Creative Memory
                 <input type="checkbox" v-model="planner.memory" />
               </label>

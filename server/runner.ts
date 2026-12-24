@@ -7,7 +7,7 @@ import type { CodexSelection } from "../src/codexModels.ts";
 import { MODELS, applyParams, graphImageSize, withResolution, type ComfyClient, type Graph } from "../src/comfy.ts";
 import type { ResolutionProfile } from "../src/resolution.ts";
 import { skillVersion } from "../src/animaSkill.ts";
-import { directorMode, type BatchOptions, type BatchResult } from "../src/codex.ts";
+import { CodexError, directorMode, type BatchOptions, type BatchResult } from "../src/codex.ts";
 import { resolveComposition, type Composition } from "../src/composition.ts";
 import { buildJobs, runCollection, slugify, type FrameDepth, type Generation, type Manifest } from "../src/collection.ts";
 import { parseDepthChoice, type DepthChoice, type DepthMode } from "../src/depth.ts";
@@ -110,6 +110,7 @@ const idle = (): RunState => ({ status: "idle", done: 0, total: MAX_FRAMES, coll
 /** Everything a run needs, validated once at start and frozen: later changes to the request or the UI form cannot affect it. */
 export interface RunSettings {
   enhanced?: boolean;
+  requireReference?: boolean;
   creativeMemory?: boolean;
   theme?: string;
   collections: number;
@@ -178,13 +179,14 @@ export class AutopilotRunner {
     resolutionProfile: ResolutionProfile = "standard",
     enhanced = false,
     useMemory = !enhanced,
+    requireReference = false,
   ): Promise<RunState> {
     if (depth === "auto" && poseSelection !== "auto") throw new RunError("INVALID_GENERATION_SETTINGS", 'depth conditioning needs poseSelection "auto"', 400);
     if (this.busy) throw new RunError("ALREADY_RUNNING", "An Autopilot run is already in progress", 409);
     this.busy = true; // synchronous lock: a concurrent second call cannot pass this line
     const imageModels: ImageModelAssignment = images ?? { mode: "auto", models: autoMix(MAX_FRAMES) as ImageModelId[] };
     const settings: RunSettings = deepFreeze(
-      structuredClone({ enhanced, creativeMemory: useMemory, collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
+      structuredClone({ enhanced, requireReference, creativeMemory: useMemory, collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
     );
     try {
       await this.deps.client.systemStats();
@@ -400,6 +402,7 @@ export class AutopilotRunner {
     const { collectionsDir, batchesDir, log } = this.deps;
     const director = directorMode();
     const enhanced = director === "freedom" && cfg.enhanced === true;
+    const requireReference = enhanced && cfg.requireReference === true;
     const resolved = composition ? resolveComposition(composition, frames) : null;
     const baseGraph = withResolution(this.deps.baseGraph, cfg.resolutionProfile);
     const [width, height] = graphImageSize(baseGraph) ?? [];
@@ -420,7 +423,7 @@ export class AutopilotRunner {
       director,
       planningMode: enhanced ? "enhanced" : director,
       cleanFace: true,
-      skills: enhanced ? { ...skillVersion, requested: true, available: false, deliveredTopics: [] as string[] } : null,
+      skills: enhanced ? { ...skillVersion, requireReference, requested: true, available: false, deliveredTopics: [] as string[] } : null,
       personalization: { memoryEnabled: cfg.creativeMemory !== false, memoryApplied: false, tasteApplied: false },
       poseMode: poseSelection,
       collectionFormat,
@@ -526,14 +529,17 @@ export class AutopilotRunner {
       if (depthRun) await saveBatch();
 
       this.checkCancellation();
-      const r = await this.deps.plan({ director, ...(enhanced ? { enhanced } : {}), collectionFormat, theme, avoid, count, composition, models: imageModels.models, model: sel.model, reasoningEffort: sel.reasoningEffort, ...(preferences ? { preferences } : {}), ...(history ? { history } : {}), ...(poses ? { poses } : {}) }); // all plans are validated before any GPU work
-      await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: true }, null, 2));
+      const r = await this.deps.plan({ director, ...(enhanced ? { enhanced, requireReference } : {}), collectionFormat, theme, avoid, count, composition, models: imageModels.models, model: sel.model, reasoningEffort: sel.reasoningEffort, ...(preferences ? { preferences } : {}), ...(history ? { history } : {}), ...(poses ? { poses } : {}) }); // all plans are validated before any GPU work
       if (batch.skills) {
         batch.skills.available = true;
         batch.skills.deliveredTopics = r.deliveredTopics ?? [];
       }
       codexMeta.seconds = r.ms / 1000;
       codexMeta.tokens = r.tokens;
+      if (requireReference && !batch.skills?.deliveredTopics.length) {
+        throw new CodexError("Missing required Anima reference result", "CODEX_REFERENCE_MISSING");
+      }
+      await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: true }, null, 2));
       batch.plans = r.plans;
       this.state = { ...this.state, titles: r.plans.map(p => titleOf(p.concept)) };
       await saveBatch();

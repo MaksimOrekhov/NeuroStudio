@@ -45,7 +45,7 @@ test("API isolates Enhanced settings, preserves existing data and supports legac
 
 test("planner migration and explicit preset preserve independent preferences", () => {
   const planner = restorePlanner(null, true);
-  assert.deepEqual(planner, { mode: "freedom", memory: true });
+  assert.deepEqual(planner, { mode: "freedom", memory: true, requireReference: false });
   assert.deepEqual(restorePlanner("broken", true), planner);
   const form = defaultForm();
   form.theme = "Silk";
@@ -57,6 +57,8 @@ test("planner migration and explicit preset preserve independent preferences", (
   assert.deepEqual([form.theme, form.collectionFormat, form.modelMode, form.poseMode, form.depthMode, form.promptEvolution],
     ["Silk", "transformation", "auto", "free", "off", false]);
   planner.mode = "freedom";
+  assert.equal(restorePlanner('{"mode":"enhanced","memory":false}').requireReference, false);
+  planner.requireReference = true;
   planner.memory = false;
   assert.deepEqual(restorePlanner(JSON.stringify(planner)), planner);
 });
@@ -129,4 +131,28 @@ test("local stdio tool exposes reviewed topics only and reports confirmed delive
       arguments: { topic }, result: { content: [{ text }] } } });
   assert.deepEqual(deliveredTopics([event("pose", "failed", "error"), event("tags", "completed", "No matches"),
     event("light", "completed", "ok")].join("\n")), ["light"]);
+});
+
+test("required Anima lookup blocks GPU only in Enhanced when no result was delivered", async t => {
+  const e = await reliabilityEnv(t);
+  const start = (requireReference: unknown, planningMode = "enhanced") => e.app.inject({
+    method: "POST", url: "/api/autopilot/start", headers: H, payload: { planningMode, requireReference, collections: 1 },
+  });
+  assert.equal((await start("true")).statusCode, 400);
+  assert.equal((await start(true)).statusCode, 202);
+  await e.settle();
+  assert.equal(e.fake.plans[0].requireReference, true);
+  assert.equal(e.runner.state.errorCode, "CODEX_REFERENCE_MISSING");
+  assert.equal(e.fake.submits.length, 0);
+  assert.equal((await start(true, "freedom")).statusCode, 202);
+  await e.settle();
+  assert.equal(e.runner.state.status, "completed");
+  assert.ok(!e.fake.plans[1].requireReference);
+  e.fake.deliveredTopics = ["pose"];
+  assert.equal((await start(true)).statusCode, 202);
+  await e.settle();
+  assert.equal(e.runner.state.status, "completed");
+  const batch = JSON.parse(await readFile(join(e.batchesDir, e.runner.state.runId!, "batch-plan.json"), "utf8"));
+  assert.deepEqual(batch.skills.deliveredTopics, ["pose"]);
+  assert.equal(batch.skills.requireReference, true);
 });

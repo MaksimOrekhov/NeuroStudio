@@ -9,6 +9,7 @@ export const ERROR_RU: Record<ErrorCode, string> = {
   ALREADY_RUNNING: "Генерация уже идёт. Дождитесь её завершения — одновременно выполняется только одна.",
   COMFY_UNREACHABLE: "ComfyUI недоступен. Запустите ComfyUI и повторите попытку.",
   PLAN_INVALID: "Codex вернул план, который не прошёл проверку. Ни одно изображение не создавалось. Запустите генерацию заново.",
+  CODEX_REFERENCE_MISSING: "Codex не получил данные справочника Anima. Повторите запуск или отключите обязательный запрос в настройках генерации.",
   CODEX_SKILL_UNAVAILABLE: "Справочник Enhanced недоступен. Выберите Creative Freedom в настройках генерации.",
   CODEX_FAILED: "Codex не смог составить план. Причина указана в подробностях запуска.",
   CODEX_LAUNCH_FAILED: "Не удалось запустить Codex CLI. Проверьте путь к программе и настройку CODEX_BIN.",

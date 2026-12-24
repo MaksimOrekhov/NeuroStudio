@@ -17,6 +17,7 @@ export const ERROR_CODES = [
   "CODEX_INVALID_JSON",
   "CODEX_SCHEMA_ERROR",
   "CODEX_SKILL_UNAVAILABLE",
+  "CODEX_REFERENCE_MISSING",
   "RUN_CANCELLED",
   "GENERATION_FAILED", // run failed while generating images (ComfyUI error, timeout, missing dependency)
   "EXPORT_INCOMPLETE", // 409: ZIP not ready

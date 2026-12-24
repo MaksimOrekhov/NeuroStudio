@@ -621,7 +621,8 @@ export async function startGeneration(): Promise<boolean> {
   app.startError = null;
   const req = {
     ...buildStartRequest(form),
-    ...(app.status?.director === "classic" ? {} : { planningMode: planner.mode, creativeMemory: planner.memory }),
+    ...(app.status?.director === "classic" ? {} : { planningMode: planner.mode, creativeMemory: planner.memory,
+      ...(planner.mode === "enhanced" && planner.requireReference ? { requireReference: true } : {}) }),
   };
   try {
     const state = await startRun(req);
