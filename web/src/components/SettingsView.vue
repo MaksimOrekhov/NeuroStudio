@@ -4,12 +4,14 @@ import { AUTO_MIX_MODELS } from "../../../src/imageModels";
 import { FRAME_CHOICES, VARIATION_CHOICES, modelName, modelById } from "../models";
 import { app, applyPlannerDefaults, form, planner, resetSettings, ui } from "../store";
 import AdvancedSettings from "./AdvancedSettings.vue";
+import PublishingSettings from "./PublishingSettings.vue";
 
 const sections = {
   generation: "Генерация",
   models: "Модели изображений",
   codex: "Codex",
   personal: "Персонализация",
+  publishing: "Публикация",
   experimental: "Экспериментальные возможности",
 };
 const section = ref<keyof typeof sections>("generation");
@@ -89,9 +91,10 @@ function restore() {
               Только {{ modelName(id) }} <i class="dot" :style="{ background: modelById(id)?.color }" />
             </label>
           </div>
+          <PublishingSettings v-else-if="section === 'publishing'" />
           <AdvancedSettings v-else :section="section" />
         </section>
-        <footer>
+        <footer v-if="section !== 'publishing'">
           <span v-if="ui.storageError" class="note warn" role="alert">Браузер не смог сохранить настройки.</span>
           <span v-else>Изменения сохраняются автоматически</span>
           <button class="link" @click="restore">Вернуть настройки по умолчанию</button>
