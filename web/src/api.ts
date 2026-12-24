@@ -227,6 +227,8 @@ export const getRuns = (limit = RUNS_LIMIT) => json<RunRecord[]>(`/api/runs?limi
 
 /** Body of POST /api/autopilot/start (NS-014 contract). */
 export interface StartRequest {
+  planningMode?: "enhanced" | "freedom";
+  creativeMemory?: boolean;
   collectionFormat?: CollectionFormat;
   theme: string;
   collections: number;
@@ -368,4 +370,4 @@ export interface EvolutionPreview {
   chars: number;
   applied: boolean;
 }
-export const getEvolutionPreview = () => json<EvolutionPreview>("/api/prompt-evolution/preview");
+export const getEvolutionPreview = (enhanced = false) => json<EvolutionPreview>("/api/prompt-evolution/preview" + (enhanced ? "?planningMode=enhanced" : ""));

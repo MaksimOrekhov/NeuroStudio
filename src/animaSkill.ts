@@ -1,0 +1,48 @@
+import { copyFile, mkdir, readFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+
+const root = resolve(import.meta.dirname, "../skills/anima");
+export const skillVersion = {
+  name: "neurostudio-anima", version: "1.0.0",
+  rakshazi: "a50e011023d045a7b13d8a0229d19b5a3365b483",
+  volnovik: "19f3e4ec0c9e45b19e8aba7b81cd4c32e15b7ca5",
+  hermes: "10bdbb993dc86b2da8e8a2c2c5ae6ea2253dd66d",
+  promptCraft: "NS-046",
+};
+export const skillError = "Справочник Enhanced недоступен. Выберите Creative Freedom в настройках генерации.";
+export const topics = ["tags", "fashion", "pose", "view", "light", "setting", "gesture", "materials", "composition", "expression", "catalog"];
+
+export async function prepareSkill(dir: string, source = root): Promise<string[]> {
+  try {
+    const script = join(source, "reference.mjs");
+    const refs = JSON.parse(await readFile(join(source, "reference.json"), "utf8"));
+    refs.catalog = JSON.parse(await readFile(resolve(source, "../../prompts/pose-catalog.json"), "utf8")).poses;
+    if (topics.some(k => !Array.isArray(refs[k]) || !refs[k].length)) throw Error();
+    if (!(await readFile(script, "utf8")).trim()) throw Error();
+    const manifest = await readFile(join(source, "SKILL.md"), "utf8");
+    if (!manifest.replaceAll("\r\n", "\n").startsWith(`---\nname: ${skillVersion.name}\n`) || !manifest.includes("\ndescription: ")) throw Error();
+    const local = join(dir, ".agents/skills", skillVersion.name);
+    await mkdir(local, { recursive: true });
+    await copyFile(join(source, "SKILL.md"), join(local, "SKILL.md"));
+    // This server is scoped to one CLI process. No changes to the user's Codex config.
+    return ["-c", "mcp_servers.anima.command=" + JSON.stringify(process.execPath),
+      "-c", "mcp_servers.anima.args=" + JSON.stringify([script]), "-c", "mcp_servers.anima.required=true"];
+  } catch {
+    throw new Error(skillError);
+  }
+}
+
+// A completed lookup proves delivery, not whether the model followed its advice.
+export function deliveredTopics(jsonl: string): string[] {
+  const found = new Set<string>();
+  for (const line of jsonl.split("\n")) {
+    try {
+      const { type, item } = JSON.parse(line);
+      const topic = item?.arguments?.topic;
+      if (type === "item.completed" && item.type === "mcp_tool_call" && item.server === "anima"
+        && item.tool === "anima_reference" && item.status === "completed" && !item.error && topics.includes(topic)
+        && item.result?.content?.some((part: { text?: string }) => part.text && part.text !== "No matches")) found.add(topic);
+    } catch { /* CLI progress */ }
+  }
+  return [...found];
+}

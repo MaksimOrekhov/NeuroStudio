@@ -6,6 +6,7 @@ import { basename, join } from "node:path";
 import type { CodexSelection } from "../src/codexModels.ts";
 import { MODELS, applyParams, graphImageSize, withResolution, type ComfyClient, type Graph } from "../src/comfy.ts";
 import type { ResolutionProfile } from "../src/resolution.ts";
+import { skillVersion } from "../src/animaSkill.ts";
 import { directorMode, type BatchOptions, type BatchResult } from "../src/codex.ts";
 import { resolveComposition, type Composition } from "../src/composition.ts";
 import { buildJobs, runCollection, slugify, type FrameDepth, type Generation, type Manifest } from "../src/collection.ts";
@@ -108,6 +109,8 @@ const idle = (): RunState => ({ status: "idle", done: 0, total: MAX_FRAMES, coll
 
 /** Everything a run needs, validated once at start and frozen: later changes to the request or the UI form cannot affect it. */
 export interface RunSettings {
+  enhanced?: boolean;
+  creativeMemory?: boolean;
   theme?: string;
   collections: number;
   frames: number;
@@ -173,13 +176,15 @@ export class AutopilotRunner {
     depth: DepthMode = "off",
     collectionFormat: CollectionFormat = resolveCollectionFormat(undefined, directorMode()),
     resolutionProfile: ResolutionProfile = "standard",
+    enhanced = false,
+    useMemory = !enhanced,
   ): Promise<RunState> {
     if (depth === "auto" && poseSelection !== "auto") throw new RunError("INVALID_GENERATION_SETTINGS", 'depth conditioning needs poseSelection "auto"', 400);
     if (this.busy) throw new RunError("ALREADY_RUNNING", "An Autopilot run is already in progress", 409);
     this.busy = true; // synchronous lock: a concurrent second call cannot pass this line
     const imageModels: ImageModelAssignment = images ?? { mode: "auto", models: autoMix(MAX_FRAMES) as ImageModelId[] };
     const settings: RunSettings = deepFreeze(
-      structuredClone({ collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
+      structuredClone({ enhanced, creativeMemory: useMemory, collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
     );
     try {
       await this.deps.client.systemStats();
@@ -394,6 +399,7 @@ export class AutopilotRunner {
     const { collectionFormat, theme, collections: count, frames, variations, imageModels, composition, codex: sel, promptEvolution, poseSelection, depth } = cfg;
     const { collectionsDir, batchesDir, log } = this.deps;
     const director = directorMode();
+    const enhanced = director === "freedom" && cfg.enhanced === true;
     const resolved = composition ? resolveComposition(composition, frames) : null;
     const baseGraph = withResolution(this.deps.baseGraph, cfg.resolutionProfile);
     const [width, height] = graphImageSize(baseGraph) ?? [];
@@ -412,6 +418,11 @@ export class AutopilotRunner {
     const batch = {
       ...resolution,
       director,
+      planningMode: enhanced ? "enhanced" : director,
+      cleanFace: true,
+      skills: enhanced ? { ...skillVersion, requested: true, available: false, deliveredTopics: [] as string[] } : null,
+      personalization: { memoryEnabled: cfg.creativeMemory !== false, memoryApplied: false, tasteApplied: false },
+      poseMode: poseSelection,
       collectionFormat,
       createdAt: this.state.startedAt!,
       finishedAt: undefined as string | undefined,
@@ -441,6 +452,7 @@ export class AutopilotRunner {
       const evo: { enabled: boolean; applied: boolean; reason?: string; error?: string } = { enabled: promptEvolution, applied: false };
       const taste = await tasteContext(collectionsDir, collectionFormat);
       await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: false }, null, 2));
+      batch.personalization.tasteApplied = !!taste.text;
       let preferences = taste.text;
       this.state = { ...this.state, taste };
       // Never reintroduce excluded or stale observations via the legacy path.
@@ -448,7 +460,7 @@ export class AutopilotRunner {
       let ctx: Awaited<ReturnType<typeof buildPreferenceContext>> | null = null;
       if (promptEvolution && taste.enabled === false) {
         try {
-          ctx = await (this.deps.preferenceContext ?? buildPreferenceContext)(collectionsDir);
+          ctx = await (this.deps.preferenceContext ?? buildPreferenceContext)(collectionsDir, undefined, enhanced);
           preferences = ctx.text;
           evo.applied = preferences.length > 0;
           if (!evo.applied) evo.reason = ctx.memory.status === "empty" ? "no ratings yet" : "not enough consistent data yet";
@@ -462,7 +474,7 @@ export class AutopilotRunner {
       // The snapshot of what this run used. Written once, before Codex is called, and never changed afterwards.
       await writeAtomic(
         join(batchDir, "preference-context.json"),
-        JSON.stringify({ version: 1, createdAt: new Date().toISOString(), enabled: evo.enabled, applied: evo.applied, reason: evo.reason, error: evo.error, memory: ctx?.memory ?? null, text: ctx?.text ?? "", taste }, null, 2),
+        JSON.stringify({ version: 1, createdAt: new Date().toISOString(), enabled: evo.enabled, applied: evo.applied, reason: evo.reason, error: evo.error, memory: ctx?.memory ?? null, text: ctx ? preferences : "", taste }, null, 2),
       );
       await saveBatch();
 
@@ -470,7 +482,8 @@ export class AutopilotRunner {
       const avoid = director === "classic" ? recent.map((c) => c.title) : [];
       let history: string;
       if (director === "freedom") {
-        const memory = await creativeMemory(collectionsDir, recent, theme);
+        const memory = cfg.creativeMemory === false ? { ids: [], text: "" } : await creativeMemory(collectionsDir, recent, theme);
+        batch.personalization.memoryApplied = !!memory.text;
         await saveCreativeMemory(batchDir, memory);
         history = memory.text;
       } else {
@@ -491,14 +504,14 @@ export class AutopilotRunner {
         }
         const seed = this.deps.poseSeed?.() ?? randomInt(0, 2 ** 31);
         const used = countPoseUses(plans);
-        const cautious = anatomyCaution(ctx?.memory);
+        const cautious = !enhanced && anatomyCaution(ctx?.memory);
         const req = resolveComposition(composition, frames);
         const sample = selectPoses({ catalog, resolved: req, frames, collections: count, seed, recent: used, cautious });
-        const ids = listedIds(sample, catalog.version);
+        const ids = listedIds(sample, catalog.version, enhanced);
         const listed = sample.filter((p) => ids.includes(p.id));
         // View order of recent collections (catalog AND free frames) -> a soft hint; an explicit last-frame view requirement wins.
         const views = viewHistory(plans, VIEW_HISTORY_COLLECTIONS);
-        const note = viewNote(views, listed, req[frames - 1]);
+        const note = enhanced ? { text: "", finalSuggestions: [] } : viewNote(views, listed, req[frames - 1]);
         poses = { catalogVersion: catalog.version, sample, ...(note.text ? { note: note.text } : {}) };
         batch.poseSelection = {
           mode: "auto", catalogVersion: catalog.version, seed, sample: ids, recent: used, cautious,
@@ -513,8 +526,12 @@ export class AutopilotRunner {
       if (depthRun) await saveBatch();
 
       this.checkCancellation();
-      const r = await this.deps.plan({ director, collectionFormat, theme, avoid, count, composition, models: imageModels.models, model: sel.model, reasoningEffort: sel.reasoningEffort, ...(preferences ? { preferences } : {}), ...(history ? { history } : {}), ...(poses ? { poses } : {}) }); // all plans are validated before any GPU work
+      const r = await this.deps.plan({ director, ...(enhanced ? { enhanced } : {}), collectionFormat, theme, avoid, count, composition, models: imageModels.models, model: sel.model, reasoningEffort: sel.reasoningEffort, ...(preferences ? { preferences } : {}), ...(history ? { history } : {}), ...(poses ? { poses } : {}) }); // all plans are validated before any GPU work
       await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: true }, null, 2));
+      if (batch.skills) {
+        batch.skills.available = true;
+        batch.skills.deliveredTopics = r.deliveredTopics ?? [];
+      }
       codexMeta.seconds = r.ms / 1000;
       codexMeta.tokens = r.tokens;
       batch.plans = r.plans;

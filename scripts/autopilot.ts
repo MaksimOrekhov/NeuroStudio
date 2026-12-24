@@ -6,6 +6,7 @@ import { creativeMemory, MEMORY_LIMIT, saveCreativeMemory } from "../src/creativ
 import { mkdir, mkdtemp, readFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { ComfyClient, loadWorkflow } from "../src/comfy.ts";
+import { skillVersion } from "../src/animaSkill.ts";
 import { CodexError, directorMode, generatePlan } from "../src/codex.ts";
 import { buildJobs, runCollection, slugify } from "../src/collection.ts";
 import { autoMix } from "../src/imageModels.ts";
@@ -15,6 +16,7 @@ const root = resolve(import.meta.dirname, "..");
 const USAGE = `Usage: npm run autopilot -- [--execute] [--theme "text"] [--plan file.json]
   (default)   Dry run: validate a saved plan (docs/examples/prompt-plan.sample.json), no Codex, no ComfyUI.
   --execute   Real run: Codex plan (unless --plan is given) -> ComfyUI -> one PNG per frame x variation in output/collections/.
+  --enhanced  Use Enhanced Creative Freedom with local skill and no memory (add --memory to include it).
   --format    free | same-heroine | thematic | transformation (new plans only)
   --taste     show [--format name] | on | off | local | rebuild (standalone, shared with Web UI; rebuild sends reasons to Codex).
   --theme     Optional theme hint for Codex.
@@ -48,6 +50,8 @@ async function main() {
   if (argv.includes("--format") && (!opt("--format") || planFile || !execute)) {
     throw new Error("--format needs a value and applies only to --execute without --plan");
   }
+  const enhanced = argv.includes("--enhanced");
+  if ((enhanced && (!execute || planFile || directorMode() !== "freedom")) || (argv.includes("--memory") && !enhanced)) throw new Error(USAGE);
   const t0 = Date.now();
   let codex: { director: string; seconds: number; tokens: unknown } | undefined;
   let plan;
@@ -72,17 +76,23 @@ async function main() {
     await snapshot(false);
     console.log("Taste:", taste.reason, trace);
     let history = "";
-    if (director === "freedom") {
+    const memoryEnabled = director === "freedom" && (!enhanced || argv.includes("--memory"));
+    if (memoryEnabled) {
       const recent = theme ? [] : await listCollections(collectionsDir, MEMORY_LIMIT);
       const memory = await creativeMemory(collectionsDir, recent, theme);
       await saveCreativeMemory(trace, memory);
       console.log("Creative memory:", trace);
       history = memory.text;
     }
-    const r = await generatePlan({ director, collectionFormat, theme, history, preferences: taste.text, models: autoMix(frames) });
+    const r = await generatePlan({ enhanced, director, collectionFormat, theme, history, preferences: taste.text, models: autoMix(frames) });
     await snapshot(true);
     plan = r.plan;
     codex = { director, seconds: r.ms / 1000, tokens: r.tokens };
+    await writeAtomic(join(trace, "planning.json"), JSON.stringify({ ...codex,
+      planningMode: enhanced ? "enhanced" : director, cleanFace: true, poseMode: "free",
+      personalization: { memoryEnabled, memoryApplied: !!history, tasteApplied: !!taste.text },
+      skills: enhanced ? { ...skillVersion, available: true, deliveredTopics: r.deliveredTopics ?? [] } : null,
+    }, null, 2));
     console.log(`Codex: ${(r.ms / 1000).toFixed(1)}s, tokens: ${r.tokens ? JSON.stringify(r.tokens) : "n/a"}`);
   }
   console.log("\n" + summarize(plan) + "\n");

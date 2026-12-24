@@ -3,6 +3,31 @@ import { AUTO_MIX_MODELS } from "../../src/imageModels";
 import { FRAME_CHOICES, VARIATION_CHOICES } from "./models";
 import { blank, defaultForm, type FormState } from "./request";
 
+export const PLANNER_KEY = "neurostudio.planner.v1";
+export interface PlannerSettings {
+  mode: "enhanced" | "freedom";
+  memory: boolean;
+}
+
+export function restorePlanner(raw: string | null, existing = false): PlannerSettings {
+  try {
+    const data = JSON.parse(raw ?? "null");
+    if ((data?.mode === "freedom" || data?.mode === "enhanced") && typeof data.memory === "boolean") {
+      return { mode: data.mode, memory: data.memory };
+    }
+  } catch { /* Leave stored data untouched until an explicit change. */ }
+  return existing ? { mode: "freedom", memory: true } : { mode: "enhanced", memory: false };
+}
+
+export function recommendedPlanner(form: FormState, planner: PlannerSettings) {
+  planner.mode = "enhanced";
+  planner.memory = false;
+  form.modelMode = "auto";
+  form.promptEvolution = false;
+  form.poseMode = "free";
+  form.depthMode = "off";
+}
+
 // Older settings keep their own keys. Only these additional fields survive a new session.
 export const SETTINGS_KEY = "neurostudio.generation.v1";
 export function generationSettings({ frames, variations, modelMode, resolutionProfile, global, scenes }: FormState) {

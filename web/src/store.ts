@@ -44,7 +44,7 @@ import { needsSelection } from "./lib";
 import { MAX_FRAMES, assignModels, autoMix, totalImages, type ModelMode } from "./models";
 import { blank, buildStartRequest, compositionGuided, defaultForm } from "./request";
 
-import { generationSettings, restoreGeneration, SETTINGS_KEY } from "./settings";
+import { PLANNER_KEY, restorePlanner, recommendedPlanner, generationSettings, restoreGeneration, SETTINGS_KEY } from "./settings";
 
 export type View = "create" | "library" | "activity" | "settings";
 
@@ -424,6 +424,20 @@ watch(
   () => form.depthMode,
   (m) => store.set(DEPTH_KEY, m),
 );
+// Existing installations retain their planning context until the owner opts in.
+export const planner = reactive(restorePlanner(store.get(PLANNER_KEY),
+  [SETTINGS_KEY, EVOLUTION_KEY, POSE_KEY, DEPTH_KEY, CODEX_KEY].some(key => store.get(key) != null)));
+watch(planner, value => store.set(PLANNER_KEY, JSON.stringify(value)));
+// A first change elsewhere in Settings must not turn a new installation into a legacy one on reload.
+watch(() => [generationSettings(form), form.codexModel, form.codexEffort, form.poseMode, form.depthMode, form.promptEvolution], () => {
+  if (store.get(PLANNER_KEY) === null) store.set(PLANNER_KEY, JSON.stringify(planner));
+}, { deep: true });
+
+export function applyPlannerDefaults() {
+  recommendedPlanner(form, planner);
+  store.set(PLANNER_KEY, JSON.stringify(planner));
+}
+
 /** Is Depth usable right now (library + ComfyUI nodes/adapter)? Loaded only while the switch is on. */
 export const depthStatus = reactive({ loading: false, data: null as DepthStatus | null, error: null as UiError | null });
 let depthSeq = 0;
@@ -466,12 +480,18 @@ export const depthReasonRu = (reason: string) => (DEPTH_REASON_RU as Record<stri
 /** Read-only look at what would be sent to Codex (GET /api/prompt-evolution/preview; no Codex is started). */
 export const evolution = reactive({ open: false, loading: false, data: null as EvolutionPreview | null, error: null as UiError | null });
 let evolutionSeq = 0;
+watch(() => planner.mode, () => {
+  evolutionSeq++;
+  evolution.data = null;
+  evolution.loading = false;
+  if (evolution.open) void loadEvolutionPreview();
+});
 export async function loadEvolutionPreview(): Promise<void> {
   const seq = ++evolutionSeq;
   evolution.loading = true;
   evolution.error = null;
   try {
-    const d = await getEvolutionPreview();
+    const d = await getEvolutionPreview(planner.mode === "enhanced" && app.status?.director !== "classic");
     if (seq === evolutionSeq) evolution.data = d;
   } catch (e) {
     if (seq === evolutionSeq) evolution.error = describeError(e);
@@ -564,6 +584,7 @@ export function resetConstraints() {
 export function resetSettings() {
   const { theme, collections, collectionFormat } = form;
   Object.assign(form, defaultForm(), { theme, collections, collectionFormat });
+  applyPlannerDefaults();
   store.set(CODEX_KEY, JSON.stringify({ model: "", effort: "" }));
   ui.openScene = null;
   toast("Настройки этого браузера восстановлены.");
@@ -598,7 +619,10 @@ export async function startGeneration(): Promise<boolean> {
   if (app.starting || running.value) return false; // double click / second tab state: no second request
   app.starting = true;
   app.startError = null;
-  const req = buildStartRequest(form);
+  const req = {
+    ...buildStartRequest(form),
+    ...(app.status?.director === "classic" ? {} : { planningMode: planner.mode, creativeMemory: planner.memory }),
+  };
   try {
     const state = await startRun(req);
     statusSeq++; // any status request that was in flight before the 202 is now stale
