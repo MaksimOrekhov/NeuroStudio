@@ -15,9 +15,18 @@ function decode(row: Row): ReleaseDraft {
   try {
     if (digest(row.body) !== row.checksum) throw invalid();
     const d: ReleaseDraft = JSON.parse(row.body);
+    // Schema 1 before provenance tracking: keep the exact saved selection.
+    if (d.privacy === undefined && d.pendingBest === undefined) {
+      d.privacy = d.manual ? "private" : "unknown";
+      d.pendingBest = [];
+    }
     if (d.schema !== 1 || d.draftId !== row.id || d.revision !== row.revision || !positive(d.revision) ||
         !validId(d.collectionId) || !Array.isArray(d.picks) || new Set(d.picks.map(p => p.frame)).size !== d.picks.length ||
         !d.picks.every(p => positive(p.frame) && positive(p.variant) && /^[a-f0-9]{64}$/.test(p.sha256)) ||
+        !["private","public","unknown"].includes(d.privacy) || !Array.isArray(d.pendingBest) ||
+        !d.pendingBest.every(p => positive(p.frame) && positive(p.variant) &&
+          ["missing","damaged","unavailable"].includes(p.reason) && !d.picks.some(item => item.frame === p.frame)) ||
+        new Set(d.pendingBest.map(p => p.frame)).size !== d.pendingBest.length ||
         (d.picks.length ? !d.picks.some(p => p.frame === d.cover) : d.cover !== null) ||
         !["draft","empty","blocked"].includes(d.status) || typeof d.manual !== "boolean" ||
         !Number.isFinite(Date.parse(d.createdAt)) || !Number.isFinite(Date.parse(d.updatedAt))) throw invalid();
@@ -71,7 +80,7 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
   const now = new Date().toISOString();
   if (action === "create") {
     draft = { schema:1, draftId:randomUUID(), revision:1, collectionId:cmd.collectionId, createdAt:now,
-      updatedAt:now, manual:false, status:"empty", approval:null, picks:[], cover:null };
+      updatedAt:now, manual:true, privacy:"unknown", pendingBest:[], status:"empty", approval:null, picks:[], cover:null };
   } else {
     const row = db.prepare("SELECT * FROM drafts WHERE id=?").get(draftId) as Row | undefined;
     if (!row) throw new DraftError("Черновик удалён. Вернитесь к списку.",404);
@@ -92,22 +101,26 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
       const pick = await source.pick(frame,cmd.variant);
       picks[i < 0 ? picks.length : i] = pick;
       draft.cover ??= frame;
-    } else {
-      if (i < 0) throw invalid();
-      if (action === "remove") {
+    } else if (action === "remove") {
+      if (i >= 0) {
         picks.splice(i,1);
         if (draft.cover === frame) draft.cover = picks[0]?.frame ?? null;
-      } else if (action === "cover") draft.cover = frame;
+      } else if (!draft.pendingBest.some(p => p.frame === frame)) throw invalid();
+    } else {
+      if (i < 0) throw invalid();
+      if (action === "cover") draft.cover = frame;
       else {
         const j = i + cmd.direction;
         if (!picks[j]) throw invalid();
         [picks[i],picks[j]] = [picks[j],picks[i]];
       }
     }
+    if (action === "select" || action === "remove")
+      draft.pendingBest = draft.pendingBest.filter(p => p.frame !== frame);
   }
 
   const problems = await source.verify(draft.picks);
-  const status = !draft.picks.length ? "empty" : Object.keys(problems).length ? "blocked" : "draft";
+  const status = draft.pendingBest.length || Object.keys(problems).length ? "blocked" : draft.picks.length ? "draft" : "empty";
   if (action !== "open" || draft.status !== status || (status !== "draft" && draft.approval !== null)) {
     draft.status = status;
     draft.approval = null;

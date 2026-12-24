@@ -4,6 +4,13 @@ export interface DraftPick {
   sha256: string;
 }
 
+export type Privacy = "public" | "private" | "unknown";
+export interface PendingBest {
+  frame: number;
+  variant: number;
+  reason: "missing" | "damaged" | "unavailable";
+}
+
 export interface ReleaseDraft {
   schema: 1;
   draftId: string;
@@ -12,6 +19,8 @@ export interface ReleaseDraft {
   createdAt: string;
   updatedAt: string;
   manual: boolean;
+  privacy: Privacy;
+  pendingBest: PendingBest[];
   status: "empty" | "blocked" | "draft";
   approval: null;
   picks: DraftPick[];

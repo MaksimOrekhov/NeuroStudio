@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
-import type { DraftPick, DraftView } from "../src/releaseDraft.ts";
-import { readCollection, safeImagePath } from "./collections.ts";
+import type { DraftPick, DraftView, PendingBest, Privacy } from "../src/releaseDraft.ts";
+import { loadSelections, readCollection, safeImagePath } from "./collections.ts";
 
 export const positive = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n > 0;
 export const validId = (id: unknown): id is string =>
@@ -13,31 +13,52 @@ export class DraftError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
 }
 
-// Historical NS-045 orders only have a privacy marker in batch-plan.json.
-async function manualOnly(batches: string, id: string) {
-  const entries = await readdir(batches, { withFileTypes:true }).catch((e: NodeJS.ErrnoException) => {
-    if (e.code === "ENOENT") return [];
-    throw e;
-  });
+function privateMarker(data: Record<string,unknown> | undefined) {
+  return data && (data.releasePrivacy === "private" || data.private || data.customCollection ||
+    data.hasReference || data.reference);
+}
+
+// Only an explicit origin or a complete, linked historical run can enable preselection.
+// Check every matching run: a private marker takes precedence over public evidence.
+async function privacyOf(batches: string, id: string, meta: Record<string,unknown>): Promise<Privacy> {
+  if (privateMarker(meta) || privateMarker(meta.generation as Record<string,unknown>)) return "private";
+  let confirmed = meta.releasePrivacy === "public";
+  const entries = await readdir(batches,{withFileTypes:true}).catch((e: NodeJS.ErrnoException) =>
+    e.code === "ENOENT" ? [] : null);
+  if (!entries) return "unknown";
+  let uncertain = false;
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     try {
       const plan = JSON.parse(await readFile(join(batches,entry.name,"batch-plan.json"),"utf8"));
-      if (plan.collectionIds?.includes(id) && (plan.customCollection || plan.hasReference || plan.private)) return true;
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") return true;
+      if (!Array.isArray(plan?.collectionIds)) continue;
+      const index = plan.collectionIds.indexOf(id);
+      if (index < 0) continue;
+      const linked = plan.plans?.[index];
+      if (privateMarker(plan) || privateMarker(plan.generation) || privateMarker(linked)) return "private";
+      if (plan.status === "done" && positive(plan.count) && plan.count === plan.collectionIds.length &&
+          Array.isArray(plan.plans) && plan.plans.length === plan.count &&
+          typeof meta.title === "string" && linked?.concept?.title === meta.title &&
+          Array.isArray(linked.frames) && linked.frames.length) confirmed = true;
+      else if (meta.releasePrivacy !== "public") uncertain = true;
+    } catch {
+      // An unreadable history cannot itself establish a public origin.
+      continue;
     }
   }
-  return false;
+  return confirmed && !uncertain ? "public" : "unknown";
 }
 
 type Option = DraftView["options"][number];
+class SourceError extends DraftError {
+  constructor(message:string, readonly reason:PendingBest["reason"]) { super(message); }
+}
 
 async function fingerprint(dir: string, id: string, option: Option, expected?: string) {
   const path = safeImagePath(dir,id,option.image);
   if (!path || !(await lstat(path).catch(() => null))?.isFile())
-    throw new DraftError("Файл отсутствует или недоступен.");
-  const bytes = await readFile(path).catch(() => { throw new DraftError("Не удалось прочитать файл."); });
+    throw new SourceError("Файл отсутствует или недоступен.","missing");
+  const bytes = await readFile(path).catch(() => { throw new SourceError("Не удалось прочитать файл.","unavailable"); });
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   // Only previously decoded bytes can take the fast path.
   if (sha256 !== expected) {
@@ -45,7 +66,7 @@ async function fingerprint(dir: string, id: string, option: Option, expected?: s
       const png = sharp(bytes, { failOn:"warning" });
       if ((await png.metadata()).format !== "png") throw new Error();
       await png.resize(1,1).raw().toBuffer();
-    } catch { throw new DraftError("Изображение повреждено."); }
+    } catch { throw new SourceError("Изображение повреждено.","damaged"); }
   }
   return sha256;
 }
@@ -72,11 +93,11 @@ export async function draftSources(dir: string, batches: string, id: string) {
 
   async function pick(frame: number, variant: number, expected?: string): Promise<DraftPick> {
     const option = options.find(o => o.frame === frame && o.variant === variant);
-    if (!option) throw new DraftError("Файл отсутствует или вариант недоступен в исходной коллекции.");
+    if (!option) throw new SourceError("Файл отсутствует или вариант недоступен в исходной коллекции.","missing");
     try {
       return { frame, variant, sha256:await fingerprint(dir,id,option,expected) };
     } catch (e) {
-      if (e instanceof DraftError) throw new DraftError("Сцена " + frame + ". " + e.message);
+      if (e instanceof SourceError) throw new SourceError("Сцена " + frame + ". " + e.message,e.reason);
       throw e;
     }
   }
@@ -84,20 +105,27 @@ export async function draftSources(dir: string, batches: string, id: string) {
   async function initial() {
     if (!c || c.status !== "done") throw new DraftError("Выберите готовую коллекцию.");
     const meta = JSON.parse(await readFile(join(folder,"collection.json"),"utf8"));
-    const manual = Boolean(meta.private || meta.customCollection || meta.hasReference ||
-      meta.generation?.customCollection || meta.generation?.hasReference || meta.generation?.private ||
-      await manualOnly(batches,id));
+    const privacy = await privacyOf(batches,id,meta);
+    const manual = privacy !== "public";
+    const pendingBest: PendingBest[] = [];
     const picks: DraftPick[] = [];
     if (!manual) {
-      for (const frame of new Set(options.map(o => o.frame))) {
+      const best = await loadSelections(dir,id,c.frameCount).catch(() => {
+        throw new DraftError("Не удалось прочитать Best. Проверьте selections.json в папке коллекции.");
+      });
+      const frames = new Set([...options.map(o => o.frame),...Object.keys(best).map(Number)]);
+      for (const frame of [...frames].sort((a,b) => a-b)) {
         const variants = options.filter(o => o.frame === frame);
-        const choice = variants.find(o => o.best) ?? (variants.length === 1 ? variants[0] : null);
-        if (!choice) continue;
-        try { picks.push(await pick(frame,choice.variant)); }
-        catch (e) { if (!(e instanceof DraftError)) throw e; }
+        const variant = best[frame] ?? (variants.length === 1 ? variants[0].variant : null);
+        if (variant === null) continue;
+        try { picks.push(await pick(frame,variant)); }
+        catch (e) {
+          if (!(e instanceof SourceError)) throw e;
+          if (best[frame] !== undefined) pendingBest.push({frame,variant,reason:e.reason});
+        }
       }
     }
-    return { manual, picks };
+    return { privacy, manual, picks, pendingBest };
   }
 
   async function verify(picks: DraftPick[]) {

@@ -13,6 +13,7 @@ const draft = computed(() => view.value?.draft);
 const busy = ref(false);
 const error = ref("");
 const conflict = ref(false);
+const reasons = { missing:"Файл отсутствует или недоступен.", damaged:"Изображение повреждено.", unavailable:"Файл не удалось прочитать." };
 const groups = computed(() => {
   const map = new Map<number,DraftView["options"]>();
   for (const option of view.value?.options ?? []) {
@@ -110,7 +111,9 @@ function toggle(frame: number, variant: number) {
       <div v-else-if="view" class="editor" :inert="busy || conflict">
         <section>
           <h3>Варианты</h3>
-          <p class="muted small">{{ draft.manual ? "Приватная коллекция. Выберите кадры вручную." : "По одному варианту на сцену. Повторный клик исключит кадр. Best не изменится." }}</p>
+          <p v-if="draft.privacy === 'unknown'" class="note info">Не удалось определить тип коллекции. Выберите кадры вручную</p>
+          <p v-else-if="draft.privacy === 'private'" class="note info">Приватная коллекция. Выберите кадры вручную.</p>
+          <p v-else class="muted small">По одному варианту на сцену. Повторный клик исключит кадр. Best не изменится.</p>
           <p v-if="!groups.length" class="empty-state">Нет доступных кадров. Проверьте папку исходной коллекции.</p>
           <div class="gallery">
             <div v-for="[frame,variants] in groups" :key="frame" class="scene">
@@ -128,8 +131,13 @@ function toggle(frame: number, variant: number) {
         </section>
         <aside>
           <h3>Выбрано · {{ draft.picks.length }}</h3>
-          <p v-if="draft.status === 'blocked'" class="note warn">Выпуск заблокирован. Выберите замену или исключите проблемный кадр.</p>
-          <p v-if="!draft.picks.length" class="empty-state">Нажмите на изображение, чтобы добавить его в выпуск.</p>
+          <div v-for="p in draft.pendingBest" :key="p.frame" class="note warn pending">
+            <b>Сцена {{ p.frame }} · Best №{{ p.variant }}</b>
+            <p>{{ reasons[p.reason] }} Выберите замену или исключите сцену.</p>
+            <button class="link" @click="edit('remove',{frame:p.frame})">Исключить сцену</button>
+          </div>
+          <p v-if="Object.keys(view.problems).length" class="note warn">Выпуск заблокирован. Выберите замену или исключите проблемный кадр.</p>
+          <p v-if="draft.status === 'empty'" class="empty-state">Нажмите на изображение, чтобы добавить его в выпуск.</p>
           <div v-for="(pick,index) in draft.picks" :key="pick.frame" class="pick">
             <div class="mini">
               <Thumb v-if="photo(pick.frame) && !view.problems[pick.frame]" :id="draft.collectionId" :file="photo(pick.frame)!.image" :stamp="photo(pick.frame)!.stamp" />
@@ -196,5 +204,7 @@ aside { background:var(--bg); border-left:1px solid var(--line) }
 .open { background:none; border:0; color:var(--text); text-align:left; padding:6px; overflow-wrap:anywhere }
 .empty-state { text-align:center; color:var(--muted); line-height:1.55; padding:34px 12px }
 .warn { color:#ffca91 }
+.pending { margin:12px 0; line-height:1.45 }
+.pending p { margin:5px 0 8px }
 @media(max-width:850px) { .editor { grid-template-columns:1fr; overflow:auto } section,aside { overflow:visible } }
 </style>

@@ -125,6 +125,8 @@ export interface Generation {
 }
 
 export interface Manifest {
+  /** Provenance for initial release selection, not consent to publish. */
+  releasePrivacy?: "public" | "private";
   collectionFormat?: PromptPlan["collectionFormat"];
   title: string;
   createdAt: string;
@@ -169,6 +171,7 @@ export async function runCollection(opts: {
   await writeAtomic(join(dir, "prompt-plan.json"), JSON.stringify(plan, null, 2));
 
   const m: Manifest = {
+    releasePrivacy: opts.generation?.customCollection ? "private" : "public",
     title: plan.concept.title,
     collectionFormat: plan.collectionFormat,
     createdAt: new Date().toISOString(),

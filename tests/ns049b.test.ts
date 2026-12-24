@@ -24,7 +24,7 @@ async function fixture(t:TestContext, frames = [scene(1,1),scene(1,2),scene(2),s
   const id = "release-1", collectionsDir = join(root,"collections"), folder = join(collectionsDir,id);
   await mkdir(folder,{recursive:true});
   const write = (name:string,body:object) => writeFile(join(folder,name),JSON.stringify(body));
-  const manifest = {title:"Local",createdAt:"2026-01-01",frames,status:"done",...extra};
+  const manifest = {title:"Local",createdAt:"2026-01-01",frames,status:"done",releasePrivacy:"public",...extra};
   await write("collection.json",manifest);
   await write("selections.json",{"1":2});
   await write("feedback.json",{rating:5,note:"private"});
@@ -52,6 +52,125 @@ async function fixture(t:TestContext, frames = [scene(1,1),scene(1,2),scene(2),s
     },
   };
 }
+
+test("assigned Best cannot silently fall back to the remaining variant",async t => {
+  const f = await fixture(t);
+  await rm(join(f.folder,scene(1,2).png));
+  const d = await f.create();
+  assert.deepEqual(d.picks.map(p => p.frame),[2]);
+  assert.equal(d.status,"blocked");
+  assert.deepEqual(d.pendingBest,[{frame:1,variant:2,reason:"missing"}]);
+  await f.restart();
+  assert.deepEqual((await f.open(d)).draft,d);
+  const copy = await f.edit(d,"duplicate");
+  assert.deepEqual(copy.pendingBest,d.pendingBest);
+  const replaced = await f.edit(d,"select",{frame:1,variant:1});
+  assert.deepEqual(replaced.pendingBest,[]);
+  assert.equal(replaced.status,"draft");
+  assert.equal(replaced.picks[1].variant,1);
+  assert.equal(await readFile(join(f.folder,"selections.json"),"utf8"),'{"1":2}');
+  await f.write("selections.json",{"1":1});
+  await writeFile(join(f.folder,scene(1,2).png),await png("gold"));
+  assert.deepEqual((await f.open(copy)).draft,copy);
+  const excluded = await f.edit(copy,"remove",{frame:1});
+  assert.deepEqual(excluded.pendingBest,[]);
+  assert.deepEqual(excluded.picks,copy.picks);
+  assert.equal(excluded.status,"draft");
+});
+
+test("unidentified legacy collection without batches requires manual selection",async t => {
+  const f = await fixture(t,undefined,{releasePrivacy:undefined});
+  const d = await f.create();
+  assert.deepEqual(d.picks,[]);
+  assert.equal(d.privacy,"unknown");
+  assert.equal(d.manual,true);
+  assert.equal((await f.edit(d,"select",{frame:2,variant:1})).picks.length,1);
+});
+
+test("Best warning survives multiple alternatives, no alternatives and damaged bytes",async t => {
+  const f = await fixture(t,[scene(1,1),scene(1,2),scene(1,3)]);
+  const best = join(f.folder,scene(1,2).png);
+  await rm(best);
+  const missing = await f.create();
+  assert.deepEqual(missing.picks,[]);
+  assert.equal(missing.pendingBest[0].variant,2);
+  for (const n of [1,3]) await rm(join(f.folder,scene(1,n).png));
+  const none = await f.create();
+  assert.equal(none.status,"blocked");
+  assert.equal(none.cover,null);
+  assert.deepEqual(none.pendingBest,missing.pendingBest);
+  assert.equal((await f.edit(none,"remove",{frame:1})).status,"empty");
+  await writeFile(best,"broken");
+  await writeFile(join(f.folder,scene(1,1).png),await png("gold"));
+  const damaged = await f.create();
+  assert.deepEqual(damaged.pendingBest,[{frame:1,variant:2,reason:"damaged"}]);
+  assert.equal(damaged.picks.length,0);
+  assert.equal((await f.call("select",{...token(damaged),frame:1,variant:2})).statusCode,400);
+  assert.deepEqual((await f.open(damaged)).draft,damaged);
+  const replaced = await f.edit(damaged,"select",{frame:1,variant:1});
+  assert.equal(replaced.cover,1);
+  assert.equal(replaced.status,"draft");
+});
+
+test("broken selections must not be interpreted as no Best",async t => {
+  const f = await fixture(t,[scene(1)]);
+  await writeFile(join(f.folder,"selections.json"),"{");
+  assert.equal((await f.call("create",{collectionId:f.id})).statusCode,400);
+});
+
+test("legacy batch evidence, corruption and private overrides",async t => {
+  const f = await fixture(t,undefined,{releasePrivacy:undefined});
+  const dir = join(f.root,"batches","one");
+  await mkdir(dir,{recursive:true});
+  const path = join(dir,"batch-plan.json");
+  const batch = {collectionIds:[f.id],status:"done",count:1,
+    plans:[{concept:{title:f.manifest.title},frames:[{frame:1},{frame:2},{frame:3}]}]};
+  for (const body of ["{",JSON.stringify({collectionIds:[f.id]}),JSON.stringify({...batch,plans:[]})]) {
+    await writeFile(path,body);
+    const unknown = await f.create();
+    assert.equal(unknown.privacy,"unknown");
+    assert.deepEqual(unknown.picks,[]);
+  }
+  await writeFile(path,JSON.stringify(batch));
+  const ordinary = await f.create();
+  assert.equal(ordinary.privacy,"public");
+  assert.equal(ordinary.picks.length,2);
+  const another = join(f.root,"batches","two");
+  await mkdir(another);
+  for (const flags of [{customCollection:true},{hasReference:true},{private:true}]) {
+    await writeFile(join(another,"batch-plan.json"),JSON.stringify({...batch,...flags}));
+    const order = await f.create();
+    assert.equal(order.privacy,"private");
+    assert.deepEqual(order.picks,[]);
+    assert.equal((await f.edit(order,"select",{frame:2,variant:1})).picks.length,1);
+  }
+  await f.write("collection.json",{...f.manifest,releasePrivacy:"public"});
+  assert.equal((await f.create()).privacy,"private");
+  await rm(join(another,"batch-plan.json"));
+  await f.write("collection.json",{...f.manifest,hasReference:true});
+  assert.equal((await f.create()).privacy,"private");
+  await f.write("collection.json",{...f.manifest,releasePrivacy:"private"});
+  assert.equal((await f.create()).privacy,"private");
+  assert.deepEqual((await f.open(ordinary)).draft,ordinary);
+});
+
+test("pre-review schema 1 drafts keep their picks, revision and cover without new preselection",async t => {
+  const f = await fixture(t);
+  const {privacy,pendingBest,...old} = await f.create();
+  assert.equal(privacy,"public");
+  assert.deepEqual(pendingBest,[]);
+  const db = new DatabaseSync(join(f.root,"release-drafts.sqlite"));
+  const body = JSON.stringify(old);
+  db.prepare("UPDATE drafts SET body=?,checksum=? WHERE id=?").run(body,createHash("sha256").update(body).digest("hex"),old.draftId);
+  db.close();
+  await f.write("selections.json",{"1":1});
+  await f.restart();
+  const d = (await f.view("open",{draftId:old.draftId})).draft;
+  assert.deepEqual(d.picks,old.picks);
+  assert.equal(d.revision,old.revision);
+  assert.equal(d.cover,old.cover);
+  assert.equal((await f.edit(d,"remove",{frame:1})).picks.length,1);
+});
 
 test("offline Best, single, ambiguous, subset, reorder, cover, restart, duplicate and ZIP independence",async t => {
   const f = await fixture(t);
