@@ -2,6 +2,7 @@
 import type { CollectionFormat } from "../../src/collectionFormat";
 import { AUTO, COMPOSITION_FIELDS, INHERIT, type Composition, type CompositionField } from "../../src/composition";
 import type { StartRequest } from "./api";
+import type { ResolutionProfile } from "../../src/resolution";
 import { MAX_FRAMES, assignModels, type ModelMode } from "./models";
 
 export type Fields = Record<CompositionField, string>;
@@ -13,6 +14,7 @@ export interface FormState {
   collections: number;
   frames: number;
   variations: number;
+  resolutionProfile: ResolutionProfile;
   modelMode: ModelMode;
   /** Custom picks for all MAX_FRAMES scenes (hidden scenes keep theirs locally). */
   custom: string[];
@@ -36,6 +38,7 @@ export function defaultForm(): FormState {
     collections: 1,
     frames: MAX_FRAMES,
     variations: 1,
+    resolutionProfile: "standard",
     modelMode: "auto",
     custom: assignModels("auto", MAX_FRAMES),
     codexModel: "",
@@ -75,6 +78,7 @@ export function buildStartRequest(f: FormState, order?: { text: string; referenc
     variations: f.variations,
     imageModels,
   };
+  if (f.resolutionProfile !== "standard") req.resolutionProfile = f.resolutionProfile;
   if (f.codexModel) req.codexModel = f.codexModel;
   if (f.codexEffort) req.codexReasoningEffort = f.codexEffort;
   if (order) {

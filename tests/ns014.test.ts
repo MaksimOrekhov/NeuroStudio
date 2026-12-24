@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { buildApp } from "../server/app.ts";
 import { AutopilotRunner } from "../server/runner.ts";
 import { listRuns } from "../server/runs.ts";
-import { MODELS, loadWorkflow } from "../src/comfy.ts";
+import { MODELS, graphImageSize, loadWorkflow, withResolution } from "../src/comfy.ts";
 import { ComfyUnavailableError } from "../src/comfy.ts";
 import { buildJobs } from "../src/collection.ts";
 import { CodexError, framesPrompt, planPrompt, planSchema, batchSchema, generateBatch } from "../src/codex.ts";
@@ -269,6 +269,8 @@ async function setup(over: { plan?: (o: any) => Promise<any>; wait?: (n: number)
 test("invalid settings: 400 + INVALID_GENERATION_SETTINGS before ComfyUI and Codex are touched", async () => {
   const { start, seen, runner } = await setup();
   const bad = [
+    { resolutionProfile: "other" },
+    { resolutionProfile: null },
     { frames: 0 },
     { frames: 5 },
     { frames: "3" },
@@ -292,6 +294,23 @@ test("invalid settings: 400 + INVALID_GENERATION_SETTINGS before ComfyUI and Cod
   assert.equal(seen.stats, 0);
   assert.equal(seen.plan.length, 0);
   assert.equal(runner.active, false);
+});
+
+test("Wallpaper uses exact latent dimensions for both models and every variation", async () => {
+  const base = await loadWorkflow(join(root, "workflows/anima-crimson-oath.api.json"));
+  const original = structuredClone(base);
+  assert.deepEqual(graphImageSize(withResolution(base, "wallpaper")), [1440, 2560]);
+  assert.deepEqual(withResolution(base, "standard"), original);
+  const { start, runner, get, dir } = await setup();
+  assert.equal((await start({ frames: 2, variations: 2, resolutionProfile: "wallpaper" })).statusCode, 202);
+  await wait(runner);
+  const [c] = await get("/api/collections");
+  assert.equal(c.generation.resolutionProfile, "wallpaper");
+  assert.deepEqual([c.generation.width, c.generation.height], [1440, 2560]);
+  for (const file of ["scene-01-v01", "scene-01-v02", "scene-02-v01", "scene-02-v02"]) {
+    const side = JSON.parse(await readFile(join(dir, c.id, file + ".json"), "utf8"));
+    assert.deepEqual(graphImageSize(side.graph), [1440, 2560]);
+  }
 });
 
 test("old request without new fields: 4 frames with current Auto Mix, Plan v3 requested from Codex", async () => {
@@ -341,7 +360,7 @@ test("examples: 1, 2 and 4 frames; counts, models, metadata, CollectionView fiel
       assert.ok(c.frames.every((f: any) => f.summaryRu?.startsWith("Кадр") && f.summary));
       assert.deepEqual(c.frames.map((f: any) => f.frame), [...c.frames.map((f: any) => f.frame)].sort((a, b) => a - b)); // gallery order = frame order
       assert.deepEqual(c.frames.filter((f: any) => f.variant === 1).map((f: any) => f.model), models);
-      assert.deepEqual(c.generation, { theme: "garden", imageModels: { mode: body.imageModels?.mode ?? "auto", models }, composition: null });
+      assert.deepEqual(c.generation, { theme: "garden", imageModels: { mode: body.imageModels?.mode ?? "auto", models }, composition: null, resolutionProfile: "standard", width: 1440, height: 2176 });
     }
     const batch = JSON.parse(await readFile(join(batchesDir, runner.state.runId!, "batch-plan.json"), "utf8"));
     assert.deepEqual([batch.count, batch.frames, batch.variations], [body.collections, body.frames, body.variations]);

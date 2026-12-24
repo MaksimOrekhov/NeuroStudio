@@ -1,6 +1,7 @@
 import type { CollectionFormat } from "../../src/collectionFormat";
 import type { Composition } from "../../src/composition";
 import type { ErrorCode } from "./errorCodes";
+import type { ResolutionProfile } from "../../src/resolution";
 import type { ImageModelAssignment } from "../../src/imageModels";
 import type { Conditioning, DepthSpec } from "../../src/depth";
 import type { Settings } from "../../src/composition";
@@ -228,11 +229,17 @@ export const getRuns = (limit = RUNS_LIMIT) => json<RunRecord[]>(`/api/runs?limi
 export interface StartRequest {
   customCollection?: true;
   reference?: string;
+  artDirection?: import("../../src/artDirection").ArtDirection;
+  referenceLibrary?: boolean;
+  requireReference?: boolean;
+  planningMode?: "enhanced" | "freedom";
+  creativeMemory?: boolean;
   collectionFormat?: CollectionFormat;
   theme: string;
   collections: number;
   frames: number;
   variations: number;
+  resolutionProfile?: ResolutionProfile;
   imageModels: { mode: "auto" } | { mode: "only"; model: string } | { mode: "custom"; perScene: string[] };
   composition?: Composition;
   codexModel?: string;
@@ -368,4 +375,4 @@ export interface EvolutionPreview {
   chars: number;
   applied: boolean;
 }
-export const getEvolutionPreview = () => json<EvolutionPreview>("/api/prompt-evolution/preview");
+export const getEvolutionPreview = (enhanced = false) => json<EvolutionPreview>("/api/prompt-evolution/preview" + (enhanced ? "?planningMode=enhanced" : ""));

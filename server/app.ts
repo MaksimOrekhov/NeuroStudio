@@ -1,6 +1,7 @@
 import { CUSTOM_FRAMES } from "../src/custom.ts";
 import { decodeReference } from "./reference.ts";
 import { resolveCollectionFormat, type CollectionFormat } from "../src/collectionFormat.ts";
+import { isArtDirection } from "../src/artDirection.ts";
 import { directorMode } from "../src/codex.ts";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
@@ -18,6 +19,7 @@ import { parseComposition } from "../src/composition.ts";
 import { loadCatalog, resolveSelection, CodexSelectionError, effortLabel, type Catalog } from "../src/codexModels.ts";
 import { parseCount, parseFrames, parseVariations } from "../src/promptPlan.ts";
 import { parsePoseMode, type PoseMode } from "../src/poses.ts";
+import { parseResolutionProfile, type ResolutionProfile } from "../src/resolution.ts";
 import { resolveImageModels } from "../src/imageModels.ts";
 import type { ErrorCode } from "../src/errors.ts";
 import { ComparisonError, readComparisons, setComparison } from "./comparisons.ts";
@@ -107,6 +109,7 @@ export function buildApp(d: AppDeps) {
     } else if (body.reference !== undefined || (body.customCollection !== undefined && body.customCollection !== false)) {
       return fail(reply, 400, "INVALID_REQUEST", "Референс поддерживается только в Custom Collection");
     }
+    let resolutionProfile: ResolutionProfile;
     let collectionFormat: CollectionFormat;
     let count: number;
     let frames: number;
@@ -119,7 +122,13 @@ export function buildApp(d: AppDeps) {
     let depth: DepthMode;
     // Everything is validated here, before ComfyUI is contacted and before Codex is started.
     try {
+      if (body.planningMode !== undefined && body.planningMode !== "enhanced" && body.planningMode !== "freedom") throw new Error("Invalid planning mode");
+      if (body.artDirection !== undefined && !isArtDirection(body.artDirection)) throw new Error("Invalid art direction");
+      if (body.referenceLibrary !== undefined && typeof body.referenceLibrary !== "boolean") throw new Error("Invalid reference library");
+      if (body.requireReference !== undefined && typeof body.requireReference !== "boolean") throw new Error("Invalid reference switch");
+      if (body.creativeMemory !== undefined && typeof body.creativeMemory !== "boolean") throw new Error("Invalid creative memory switch");
       collectionFormat = custom ? "same-heroine" : resolveCollectionFormat(body.collectionFormat, directorMode());
+      resolutionProfile = parseResolutionProfile(body.resolutionProfile);
       count = parseCount(body.collections);
       frames = parseFrames(body.frames, custom ? CUSTOM_FRAMES : undefined);
       variations = parseVariations(body.variations);
@@ -137,7 +146,8 @@ export function buildApp(d: AppDeps) {
       return fail(reply, 400, "INVALID_GENERATION_SETTINGS", (e as Error).message);
     }
     try {
-      return reply.code(202).send(await d.runner.start(theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth, collectionFormat, order));
+      return reply.code(202).send(await d.runner.start(theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth, collectionFormat, resolutionProfile,
+        body.planningMode === "enhanced" && directorMode() === "freedom", custom ? body.creativeMemory === true : body.creativeMemory as boolean | undefined, body.requireReference === true, body.artDirection, body.referenceLibrary !== false, order));
     } catch (e) {
       if (e instanceof RunError) return fail(reply, e.httpStatus, e.code, e.message);
       throw e;
@@ -161,9 +171,9 @@ export function buildApp(d: AppDeps) {
   });
 
   /** NS-020: what Prompt Evolution would send to Codex right now. Read-only, local analysis; Codex is never called. Same algorithm as a run. */
-  app.get("/api/prompt-evolution/preview", async (_req, reply) => {
+  app.get<{ Querystring: { planningMode?: string } }>("/api/prompt-evolution/preview", async (req, reply) => {
     try {
-      const { memory, text } = await buildPreferenceContext(d.collectionsDir);
+      const { memory, text } = await buildPreferenceContext(d.collectionsDir, undefined, req.query.planningMode === "enhanced" && directorMode() === "freedom");
       return { memory, text, chars: text.length, applied: text.length > 0 };
     } catch (e) {
       return fail(reply, 500, "PREFERENCE_MEMORY_FAILED", (e as Error).message);

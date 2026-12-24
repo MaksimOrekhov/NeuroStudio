@@ -1,12 +1,44 @@
+import { isArtDirection, type ArtDirection } from "../../src/artDirection";
 import { AUTO, COMPOSITION_FIELDS, COMPOSITION_OPTIONS, INHERIT } from "../../src/composition";
 import { AUTO_MIX_MODELS } from "../../src/imageModels";
 import { FRAME_CHOICES, VARIATION_CHOICES } from "./models";
 import { blank, defaultForm, type FormState } from "./request";
 
+export const PLANNER_KEY = "neurostudio.planner.v1";
+export interface PlannerSettings {
+  mode: "enhanced" | "freedom";
+  memory: boolean;
+  requireReference: boolean;
+  artDirection: ArtDirection;
+  referenceLibrary: boolean;
+}
+
+export function restorePlanner(raw: string | null, existing = false): PlannerSettings {
+  try {
+    const data = JSON.parse(raw ?? "null");
+    if ((data?.mode === "freedom" || data?.mode === "enhanced") && typeof data.memory === "boolean") {
+      return { mode: data.mode, memory: data.memory, requireReference: data.requireReference === true,
+        artDirection: isArtDirection(data.artDirection) ? data.artDirection : "character", referenceLibrary: data.referenceLibrary !== false };
+    }
+  } catch { /* Leave stored data untouched until an explicit change. */ }
+  return { mode: existing ? "freedom" : "enhanced", memory: existing, requireReference: false, artDirection: "character", referenceLibrary: true };
+}
+
+export function recommendedPlanner(form: FormState, planner: PlannerSettings) {
+  planner.mode = "enhanced";
+  planner.artDirection = "character";
+  planner.referenceLibrary = true;
+  planner.requireReference = false;
+  form.modelMode = "auto";
+  form.promptEvolution = false;
+  form.poseMode = "free";
+  form.depthMode = "off";
+}
+
 // Older settings keep their own keys. Only these additional fields survive a new session.
 export const SETTINGS_KEY = "neurostudio.generation.v1";
-export function generationSettings({ frames, variations, modelMode, global, scenes }: FormState) {
-  return { frames, variations, modelMode, global, scenes };
+export function generationSettings({ frames, variations, modelMode, resolutionProfile, global, scenes }: FormState) {
+  return { frames, variations, modelMode, resolutionProfile, global, scenes };
 }
 
 function fields(value: unknown, scene: boolean) {
@@ -30,6 +62,7 @@ export function restoreGeneration(raw: string | null) {
   if (!data || typeof data !== "object") return result;
   if (FRAME_CHOICES.includes(data.frames)) result.frames = data.frames;
   if (VARIATION_CHOICES.includes(data.variations)) result.variations = data.variations;
+  if (data.resolutionProfile === "wallpaper") result.resolutionProfile = data.resolutionProfile;
   if (AUTO_MIX_MODELS.some(id => data.modelMode === "only:" + id)) result.modelMode = data.modelMode;
   result.global = fields(data.global, false);
   if (Array.isArray(data.scenes)) result.scenes = result.scenes.map((_, i) => fields(data.scenes[i], true));

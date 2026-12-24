@@ -32,7 +32,7 @@ export async function reliabilityEnv(t: TestContext) {
   const collectionsDir = join(root, "collections");
   const batchesDir = join(root, "batches");
   const graph = await loadWorkflow(resolve(import.meta.dirname, "../../workflows/anima-crimson-oath.api.json"));
-  const fake = { submits: [] as string[], plans: [] as BatchOptions[], gate: null as Promise<void> | null, planError: null as Error | null };
+  const fake = { deliveredTopics: [] as string[], submits: [] as string[], plans: [] as BatchOptions[], gate: null as Promise<void> | null, planError: null as Error | null };
   const client = {
     systemStats: async () => ({ system: { comfyui_version: "test" }, devices: [] }),
     queue: async () => ({ queue_running: [], queue_pending: [] }),
@@ -45,7 +45,7 @@ export async function reliabilityEnv(t: TestContext) {
     plan: async (opts) => {
       fake.plans.push(opts);
       if (fake.planError) throw fake.planError;
-      return { plans: Array.from({ length: opts.count }, (_, i) => ({ ...planV3(`Test ${i}`, opts.models), collectionFormat: opts.collectionFormat })), raw: "{}", ms: 1, tokens: null };
+      return { deliveredTopics: fake.deliveredTopics, plans: Array.from({ length: opts.count }, (_, i) => ({ ...planV3(`Test ${i}`, opts.models), collectionFormat: opts.collectionFormat })), raw: "{}", ms: 1, tokens: null };
     },
   });
   const app = buildApp({ runner, collectionsDir, batchesDir, comfyUrl: "http://unused", port: 8787, statusClient: client });

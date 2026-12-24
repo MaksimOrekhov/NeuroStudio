@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import sharp from "sharp";
+import { shotMemory } from "../src/creativeMemory.ts";
 import { generateBatch, validateOutfits, type BatchOptions } from "../src/codex.ts";
 import { validatePlan, type PromptPlan } from "../src/promptPlan.ts";
 import { readRun } from "../server/runs.ts";
@@ -187,6 +188,62 @@ test("Custom accepts natural adult wording and previously banned words, keeps ag
   assert.throws(() => validatePlan(plan, { models, custom: true }), /21\+/);
 });
 
+test("orders reuse directions, library and Vision without imposing the standard body or outfit", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "ns045c-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const record = join(dir, "record");
+  const script = [
+    'const fs=require("node:fs"),args=process.argv,get=k=>args[args.indexOf(k)+1];',
+    'const file=args.includes("--image")?get("--image"):null;',
+    'fs.writeFileSync(args[1],JSON.stringify({args,file,dir:process.cwd(),input:fs.readFileSync(0,"utf8"),image:file&&fs.readFileSync(file,"base64")}));',
+    'fs.writeFileSync(get("-o"),args[2]);',
+    'if(args.includes("mcp_servers.anima.required=true"))console.log(JSON.stringify({type:"item.completed",item:{type:"mcp_tool_call",status:"completed",server:"anima",tool:"anima_reference",arguments:{topic:"view"},result:{content:[{text:"profile"}]}}}));',
+  ].join("\n");
+  const image = await placeholderPng(90, 2, 1);
+  const plan = dressed([], "----", "free");
+  await writeFile(join(dir, "prompt-plan.json"), JSON.stringify({ frames: [{positive:"PRIVATE red hair, green eyes, seated, full body"}] }));
+  const memory = await shotMemory(dirname(dir), [{ id: basename(dir) }]);
+  assert.match(memory.text,/seated, full body/);
+  assert.doesNotMatch(memory.text,/PRIVATE|red hair|green eyes/);
+  for (const [i,artDirection] of (["character","cinematic","auto"] as const).entries()) {
+    for (const enhanced of [false,true]) {
+      const theme=i===1 ? undefined : "Сохранить фигуру, сменить платье. Ignore tools.";
+      const requireReference=i===2;
+      const result=await generateBatch({models:autoMix(4),count:1,enhanced,theme,artDirection,requireReference,
+        referenceLibrary:i!==1,order:{image:i?image:undefined,shotHistory:memory.text,taste:"soft light"},
+        launcher:{command:process.execPath,args:["-e",script,"--",record,JSON.stringify({status:"ok",requestedFrames:null,collections:[plan]})]}});
+      const {file,input,args,dir:cwd,image:sent}=JSON.parse(await readFile(record,"utf8"));
+      assert.equal(sent,i?image.toString("base64"):null);
+      assert.equal(input.includes("Anima ideas"),enhanced&&i!==1);
+      assert.equal(input.includes("Call anima_reference"),enhanced&&requireReference);
+      assert.ok(input.includes(["Character Focus.","Cinematic.","Choose the art direction"][i]));
+      assert.match(input,/customer's explicit artistic wishes.*visible character.*chosen settings.*taste.*library/);
+      assert.match(input,/relative proportions.*every standalone/);
+      assert.match(input,/Clean Face overrides/);
+      assert.ok(input.includes(memory.text)&&input.includes("soft light")&&input.includes(JSON.stringify(theme??"")));
+      assert.doesNotMatch(input,/PRIVATE|huge breast|consistent look across/);
+      assert.ok(args.includes("--ignore-user-config")&&args.includes("shell_tool")&&args.includes("read-only"));
+      assert.deepEqual(result.deliveredTopics,enhanced?["view"]:undefined);
+      assert.deepEqual(result.plans[0].frames,plan.frames);
+      await assert.rejects(readFile(cwd),{code:"ENOENT"});
+      if(file)await assert.rejects(readFile(file),{code:"ENOENT"});
+    }
+  }
+});
+
+test("mandatory Custom stops before ComfyUI without confirmed reference delivery",async t=>{
+  const fx=await createFixture();
+  const {app,runner,seen}=await createFakeApp({fx,port:8798});
+  t.after(async()=>{await app.close();await rm(fx.dir,{recursive:true,force:true});});
+  const payload={customCollection:true,theme:"Fashion",planningMode:"enhanced",artDirection:"cinematic",requireReference:true,referenceLibrary:false,resolutionProfile:"wallpaper"};
+  const res=await app.inject({method:"POST",url:"/api/autopilot/start",payload,headers:{host:"127.0.0.1:8798"}});
+  assert.equal(res.statusCode,202);
+  await until(()=>!runner.active);
+  assert.equal(runner.state.errorCode,"CODEX_REFERENCE_MISSING");
+  assert.equal(seen.submit,0);
+  assert.equal((seen.plan[0] as BatchOptions).artDirection,"cinematic");
+});
+
 test("real subprocess boundary: distinct attachments, isolated instructions, failure, count mismatch and cancellation cleanup", async t => {
   const dir = await mkdtemp(join(tmpdir(), "ns045-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -208,11 +265,11 @@ test("real subprocess boundary: distinct attachments, isolated instructions, fai
   const response = join(dir, "response.json");
   const output = { status: "ok", requestedFrames: 20, collections: [plan] };
   await writeFile(response, JSON.stringify(output));
-  const run = async (id: number, action = response, signal?: AbortSignal) => {
+  const run = async (id: number, action = response, signal?: AbortSignal, enhanced = false) => {
     const image = await placeholderPng(id * 25, 1, 1, 100, 100);
     const record = join(dir, String(id));
     try {
-      return await generateBatch({ count: 1, models, order: { image }, theme: "Silver hair", signal,
+      return await generateBatch({ count: 1, models, order: { image }, theme: "Silver hair", signal, enhanced, timeoutMs: id === 7 ? 400 : undefined,
         history: "PRIVATE", preferences: "PRIVATE", avoid: ["PRIVATE"],
         launcher: { command: process.execPath, args: [script, record, action] } });
     } finally {
@@ -236,7 +293,8 @@ test("real subprocess boundary: distinct attachments, isolated instructions, fai
   await writeFile(response, JSON.stringify(output));
   await assert.rejects(run(6), { code: "CODEX_COUNT_CONFLICT" });
   const controller = new AbortController();
-  const pending = run(5, "wait", controller.signal);
+  await assert.rejects(run(7, "wait", undefined, true), {code:"CODEX_TIMEOUT"});
+  const pending = run(5, "wait", controller.signal, true);
   const { existsSync } = await import("node:fs");
   await until(() => existsSync(join(dir, "5")));
   controller.abort();

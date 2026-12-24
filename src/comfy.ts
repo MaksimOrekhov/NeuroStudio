@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import type { ResolutionProfile } from "./resolution.ts";
 import { IMAGE_MODELS, type ImageModelId } from "./imageModels.ts";
 
 // ---------- Types ----------
@@ -50,6 +51,23 @@ export const FIELDS: Record<keyof GenParams, Field> = {
 /** Smooth Booster switch of the production graph (true = LoRA, 8 steps, CFG 1). Not a request parameter: always off today. */
 export const BOOSTER: Field = { node: "90:89", cls: "PrimitiveBoolean", input: "value" };
 
+function emptyLatent(graph: Graph) {
+  const link = linkOf(graph[FIELDS.seed.node]?.inputs?.latent_image);
+  const node = link && graph[link[0]];
+  return node?.class_type === "EmptyLatentImage" ? node : null;
+}
+
+export function withResolution(graph: Graph, profile: ResolutionProfile): Graph {
+  if (profile === "standard") return graph;
+  const copy = structuredClone(graph);
+  const latent = emptyLatent(copy);
+  if (!latent) throw new WorkflowError("Wallpaper requires EmptyLatentImage");
+  // Bypass ResolutionSelector rounding for exact 9:16 pixels.
+  latent.inputs.width = 1440;
+  latent.inputs.height = 2560;
+  return copy;
+}
+
 /** True only when the graph has the Smooth Booster switch and it is off. */
 export function boosterOff(graph: Graph): boolean {
   const n = graph[BOOSTER.node];
@@ -63,10 +81,8 @@ const linkOf = (v: unknown): [string, number] | null => (Array.isArray(v) && v.l
  * EmptyLatentImage; width/height are either numbers or outputs of ResolutionSelector (same formula as ComfyUI 0.46).
  */
 export function graphImageSize(graph: Graph): [number, number] | null {
-  const ks = graph[FIELDS.seed.node];
-  const lat = linkOf(ks?.inputs?.latent_image);
-  const latent = lat && graph[lat[0]];
-  if (!latent || latent.class_type !== "EmptyLatentImage") return null;
+  const latent = emptyLatent(graph);
+  if (!latent) return null;
   const dim = (v: unknown): number | null => {
     if (typeof v === "number") return v;
     const l = linkOf(v);
