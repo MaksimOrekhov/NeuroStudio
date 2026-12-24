@@ -1,0 +1,200 @@
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import type { DraftSummary, DraftView } from "../../../src/releaseDraft";
+import { app } from "../store";
+import { titleOf } from "../lib";
+import Thumb from "./Thumb.vue";
+
+const props = defineProps<{ collectionId?: string }>();
+const dialog = ref<HTMLDialogElement>();
+const rows = ref<DraftSummary[]>([]);
+const view = ref<DraftView>();
+const draft = computed(() => view.value?.draft);
+const busy = ref(false);
+const error = ref("");
+const conflict = ref(false);
+const groups = computed(() => {
+  const map = new Map<number,DraftView["options"]>();
+  for (const option of view.value?.options ?? []) {
+    if (!map.has(option.frame)) map.set(option.frame,[]);
+    map.get(option.frame)!.push(option);
+  }
+  return [...map];
+});
+function title(id: string) {
+  const c = app.collections.find(c => c.id === id);
+  return c ? titleOf(c) : id;
+}
+const chosen = (frame: number) => draft.value?.picks.find(p => p.frame === frame)?.variant;
+const photo = (frame: number) => view.value?.options.find(o => o.frame === frame && o.variant === chosen(frame));
+
+async function request(action: string, fields: object = {}) {
+  const res = await fetch("/api/drafts", { method:"POST", headers:{ "Content-Type":"application/json" },
+    body:JSON.stringify({ action,...fields }) });
+  const result = await res.json();
+  if (!res.ok) {
+    conflict.value = res.status === 409;
+    throw new Error(result.message || "Не удалось выполнить действие.");
+  }
+  return result;
+}
+
+async function run(action: string, fields: object = {}) {
+  if (busy.value) return;
+  if (!dialog.value?.open) {
+    rows.value = [];
+    view.value = undefined;
+    dialog.value?.showModal();
+  }
+  busy.value = true;
+  error.value = "";
+  conflict.value = false;
+  try {
+    if (action === "delete") await request(action,fields);
+    if (action === "list" || action === "delete") {
+      view.value = undefined;
+      rows.value = await request("list");
+    } else {
+      view.value = await request(action,fields);
+    }
+  } catch (e) {
+    error.value = e instanceof TypeError || e instanceof SyntaxError ? "Сервер недоступен. Повторите действие." : (e as Error).message;
+  } finally { busy.value = false; }
+}
+
+function edit(action: string, fields: object = {}) {
+  if (!draft.value) return;
+  const { draftId,revision } = draft.value;
+  return run(action,{ draftId,revision,...fields });
+}
+function removeDraft({ draftId,revision }: DraftSummary | DraftView["draft"]) {
+  if (confirm("Удалить этот черновик? Изображения и оценки останутся в коллекции.")) run("delete",{draftId,revision});
+}
+function toggle(frame: number, variant: number) {
+  if (chosen(frame) === variant && !view.value?.problems[frame]) edit("remove",{frame});
+  else edit("select",{frame,variant});
+}
+</script>
+
+<template>
+  <button v-if="props.collectionId" class="btn sm" @click="run('create',{ collectionId:props.collectionId })">Создать выпуск</button>
+  <button v-else class="btn sm" @click="run('list')">Черновики выпусков</button>
+  <Teleport to="body">
+    <dialog ref="dialog" class="release" :class="{ compact:!draft }" aria-labelledby="release-heading"
+      @cancel="busy && $event.preventDefault()">
+      <header>
+        <div>
+          <button v-if="draft" class="link" :disabled="busy" @click="run('list')">← Черновики выпусков</button>
+          <h2 id="release-heading">{{ draft ? title(draft.collectionId) : "Черновики выпусков" }}</h2>
+        </div>
+        <span class="muted small" role="status">{{ busy ? "Сохраняем и проверяем…" : error ? "" : draft ? "Сохранено локально" : "Только на этом компьютере" }}</span>
+        <button class="btn sm" :disabled="busy" @click="dialog?.close()">Закрыть</button>
+      </header>
+      <div v-if="error" class="note warn" role="alert">
+        {{ error }}
+        <button v-if="draft" class="link" @click="run('open',{ draftId:draft.draftId })">Обновить</button>
+        <button v-else class="link" @click="run('list')">К списку</button>
+      </div>
+      <div v-if="!draft" class="list">
+        <p v-if="!rows.length && !busy && !error" class="empty-state">Пока нет черновиков. Откройте готовую коллекцию и нажмите «Создать выпуск».</p>
+        <div v-for="row in rows" :key="row.draftId" class="entry">
+          <button class="open" :disabled="busy || row.broken" @click="run('open',{ draftId:row.draftId })">
+            <b>{{ row.broken ? "Данные черновика повреждены" : title(row.collectionId) }}</b>
+            <small v-if="!row.broken">{{ new Date(row.updatedAt).toLocaleString("ru-RU") }} · Выбрано {{ row.count }} · {{ row.draftId.slice(0,6) }}</small>
+            <small v-else>Восстановите резервную копию или создайте выпуск заново.</small>
+            <small v-if="!row.broken && row.status === 'blocked'" class="warn">Проверьте исходники</small>
+          </button>
+          <button class="btn sm" :disabled="busy" @click="removeDraft(row)">Удалить</button>
+        </div>
+      </div>
+      <div v-else-if="view" class="editor" :inert="busy || conflict">
+        <section>
+          <h3>Варианты</h3>
+          <p class="muted small">{{ draft.manual ? "Приватная коллекция. Выберите кадры вручную." : "По одному варианту на сцену. Повторный клик исключит кадр. Best не изменится." }}</p>
+          <p v-if="!groups.length" class="empty-state">Нет доступных кадров. Проверьте папку исходной коллекции.</p>
+          <div class="gallery">
+            <div v-for="[frame,variants] in groups" :key="frame" class="scene">
+              <h4>Сцена {{ frame }}</h4>
+              <div class="variants">
+                <button v-for="v in variants" :key="v.variant" class="shot" :aria-pressed="chosen(frame) === v.variant"
+                  :aria-label="'Сцена '+frame+', вариант '+v.variant" @click="toggle(frame,v.variant)">
+                  <Thumb :id="draft.collectionId" :file="v.image" :stamp="v.stamp" />
+                  <span>{{ v.variant }}{{ v.best ? " · Best" : "" }}</span>
+                  <i v-if="chosen(frame) === v.variant">{{ view.problems[frame] ? "!" : "✓" }}</i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+        <aside>
+          <h3>Выбрано · {{ draft.picks.length }}</h3>
+          <p v-if="draft.status === 'blocked'" class="note warn">Выпуск заблокирован. Выберите замену или исключите проблемный кадр.</p>
+          <p v-if="!draft.picks.length" class="empty-state">Нажмите на изображение, чтобы добавить его в выпуск.</p>
+          <div v-for="(pick,index) in draft.picks" :key="pick.frame" class="pick">
+            <div class="mini">
+              <Thumb v-if="photo(pick.frame) && !view.problems[pick.frame]" :id="draft.collectionId" :file="photo(pick.frame)!.image" :stamp="photo(pick.frame)!.stamp" />
+              <span v-else>!</span>
+            </div>
+            <div class="pick-info">
+              <b>{{ index+1 }}. Сцена {{ pick.frame }} · В{{ pick.variant }}</b>
+              <p v-if="view.problems[pick.frame]" class="warn small">{{ view.problems[pick.frame] }}</p>
+              <div class="controls">
+                <button :disabled="!index" title="Выше" @click="edit('move',{frame:pick.frame,direction:-1})">↑</button>
+                <button :disabled="index === draft.picks.length-1" title="Ниже" @click="edit('move',{frame:pick.frame,direction:1})">↓</button>
+                <button :aria-pressed="draft.cover === pick.frame" :disabled="!!view.problems[pick.frame]" @click="edit('cover',{frame:pick.frame})">Обложка</button>
+                <button title="Исключить" @click="edit('remove',{frame:pick.frame})">×</button>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+      <footer v-if="draft">
+        <small>Черновик · {{ draft.draftId.slice(0,6) }}</small>
+        <button class="btn sm" :disabled="busy || conflict" @click="edit('duplicate')">Дублировать</button>
+        <button class="btn sm" :disabled="busy || conflict" @click="removeDraft(draft)">Удалить</button>
+      </footer>
+    </dialog>
+  </Teleport>
+</template>
+
+<style scoped>
+:global(body:has(dialog.release[open])) { overflow:hidden }
+.release { margin:auto; width:min(1440px,94vw); height:min(960px,91vh); padding:0; color:var(--text); background:var(--panel); border:1px solid var(--line-2); border-radius:20px; overflow:hidden }
+.release[open] { display:flex; flex-direction:column }
+.release::backdrop { background:#06070cd6 }
+.compact { width:min(720px,92vw); height:auto; max-height:80vh }
+header,footer,.entry,.pick,.controls { display:flex; align-items:center; gap:12px }
+header,footer { padding:18px 24px; flex-wrap:wrap }
+header { border-bottom:1px solid var(--line) }
+footer { border-top:1px solid var(--line) }
+header div,footer small,.open { flex:1; min-width:0 }
+h2 { font-size:21px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:4px }
+h3 { font-size:18px; margin-bottom:8px }
+h4 { font-size:14px; margin:0 0 9px }
+small { color:var(--muted); display:block; margin-top:5px }
+.editor { display:grid; grid-template-columns:minmax(0,1fr) 348px; min-height:0; flex:1 }
+section,aside,.list { overflow:auto; padding:22px 24px; overscroll-behavior:contain }
+aside { background:var(--bg); border-left:1px solid var(--line) }
+.gallery { display:flex; align-items:start; gap:24px; flex-wrap:wrap; margin-top:22px }
+.scene { max-width:100% }
+.variants { display:flex; flex-wrap:wrap; gap:9px }
+.shot,.mini { position:relative; border-radius:10px; overflow:hidden; background:#0b0c13 }
+.shot { width:clamp(124px,10.5vw,176px); aspect-ratio:2/3; border:2px solid transparent; padding:0 }
+.shot:hover { border-color:var(--accent-2) }
+.shot[aria-pressed=true] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) }
+.shot span,.shot i { position:absolute; border-radius:7px; color:white; font-style:normal }
+.shot span { bottom:7px; left:7px; background:#0b0c13d9; padding:4px 8px; font-size:12px }
+.shot i { top:7px; right:7px; background:var(--accent); width:24px; line-height:24px }
+.pick,.entry { padding:14px 0; border-bottom:1px solid var(--line); font-size:14px }
+.mini { width:58px; height:84px; flex:none; display:grid; place-items:center; color:var(--bad) }
+.pick-info { flex:1 }
+.controls { gap:5px; margin-top:9px }
+.controls button { color:var(--text-2); background:var(--panel-2); border:0; border-radius:7px; padding:6px 10px; font-size:14px }
+.controls button[aria-pressed=true] { color:#d5cdff; background:#382e65 }
+.controls button:hover:not(:disabled), .open:hover { color:var(--accent-2) }
+.controls button:disabled { opacity:.4 }
+.open { background:none; border:0; color:var(--text); text-align:left; padding:6px; overflow-wrap:anywhere }
+.empty-state { text-align:center; color:var(--muted); line-height:1.55; padding:34px 12px }
+.warn { color:#ffca91 }
+@media(max-width:850px) { .editor { grid-template-columns:1fr; overflow:auto } section,aside { overflow:visible } }
+</style>

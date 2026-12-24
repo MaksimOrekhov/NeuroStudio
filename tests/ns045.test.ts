@@ -115,6 +115,7 @@ test("20 × 2: history, feedback, Arena, regeneration, repair and partial runs",
   const id = runner.state.finished[0];
   const first = await readCollection(dir, id);
   assert.equal(first?.frames.length, 40);
+    assert.equal(first?.generation?.customCollection,true);
   for (const f of first!.frames) assert.equal(f.model, f.frame <= 10 ? "crimson-oath-v03" : "duskrose");
   for (const frame of [5, 10, 20]) {
     await setSelection(dir, id, frame, 2);

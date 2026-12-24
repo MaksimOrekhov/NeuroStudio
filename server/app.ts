@@ -1,4 +1,5 @@
 import { publishing } from "./publishing.ts";
+import { draftRoutes } from "./drafts.ts";
 import { CUSTOM_FRAMES } from "../src/custom.ts";
 import { decodeReference } from "./reference.ts";
 import { resolveCollectionFormat, type CollectionFormat } from "../src/collectionFormat.ts";
@@ -75,6 +76,7 @@ export function buildApp(d: AppDeps) {
   });
 
   publishing(app, d.publishingDir);
+  draftRoutes(app, d.collectionsDir, batchesDir);
   app.get("/api/status", async () => {
     let comfy: Record<string, unknown>;
     try {

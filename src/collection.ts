@@ -109,6 +109,8 @@ export interface RepairSummary {
 }
 
 export interface Generation {
+  /** Private orders require manual selection for a local release. */
+  customCollection?: boolean;
   resolutionProfile?: ResolutionProfile;
   width?: number;
   height?: number;

@@ -7,6 +7,7 @@ import ErrorNote from "./ErrorNote.vue";
 import CollectionDetail from "./CollectionDetail.vue";
 import Thumb from "./Thumb.vue";
 import ReviewIcon from "./ReviewIcon.vue";
+import ReleaseDrafts from "./ReleaseDrafts.vue";
 
 const state = ui.library;
 const filters = computed(() => [
@@ -34,6 +35,7 @@ watch(() => ui.openCollection, id => {
   <div v-else class="lib">
     <div class="toolbar">
       <h1>Библиотека <small>{{ nPlural(app.collections.length, W.collection) }}</small></h1>
+      <ReleaseDrafts />
       <label class="search">
         <ReviewIcon name="search" />
         <input v-model="state.query" class="input" type="search" placeholder="Поиск по названию" aria-label="Поиск по названию коллекции" />

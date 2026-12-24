@@ -417,6 +417,7 @@ export class AutopilotRunner {
     const [width, height] = graphImageSize(baseGraph) ?? [];
     const resolution = { resolutionProfile: cfg.resolutionProfile, width, height };
     const generation: Generation = { theme: theme ?? null, imageModels, composition: resolved, ...resolution };
+    if (order) generation.customCollection = true;
     // The run record exists BEFORE Codex is called, so a failed planning step is still in the history.
     const batchDir = join(batchesDir, `${new Date().toISOString().slice(0, 10)}-${Date.now().toString(36)}`);
     // Expose the ID synchronously in the 202 response, before the first status poll.

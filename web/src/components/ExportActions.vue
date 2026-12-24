@@ -4,6 +4,7 @@ import { exportUrl, type Collection } from "../api";
 import { exportInfo, selectableSingles } from "../lib";
 import { pendingExportCount, selectAll } from "../store";
 import ReviewIcon from "./ReviewIcon.vue";
+import ReleaseDrafts from "./ReleaseDrafts.vue";
 
 const props = defineProps<{ c: Collection }>();
 const info = computed(() => exportInfo(props.c));
@@ -13,6 +14,7 @@ const count = computed(() => pending.value ?? info.value.resolved);
 
 <template>
   <div class="exports">
+    <ReleaseDrafts v-if="c.status === 'done'" :collection-id="c.id" />
     <span v-if="!count || (!info.ready && pending == null)" class="small muted">
       {{ pending === 0 ? "Выберите изображения для скачивания" : info.message }}
     </span>
