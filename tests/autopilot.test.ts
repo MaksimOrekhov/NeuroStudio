@@ -44,6 +44,7 @@ test("runCollection: success writes 4 scenes and manifest", async () => {
   const dir = await mkdtemp(join(tmpdir(), "ns-"));
   const { client, calls } = fakeClient();
   const m = await runCollection({ plan, jobs: buildJobs(plan, base, "demo"), dir, client });
+  assert.equal(m.releasePrivacy,"public");
   assert.equal(m.status, "done");
   assert.equal(calls.submit, 4);
   assert.equal(JSON.parse(await readFile(join(dir, "collection.json"), "utf8")).frames.length, 4);

@@ -4,10 +4,10 @@ import { thumbUrl } from "../api";
 import { app } from "../store";
 import { thumbnailRetry } from "../thumbRetry";
 
-const props = defineProps<{ id: string; file: string; alt?: string; eager?: boolean }>();
+const props = defineProps<{ id: string; file: string; alt?: string; eager?: boolean; stamp?: number }>();
 const emit = defineEmits<{ ready: [] }>();
 // Strict preview endpoint never falls back to the full PNG.
-const src = computed(() => thumbUrl(props.id, props.file) + "?preview=1");
+const src = computed(() => thumbUrl(props.id, props.file) + "?preview=1" + (props.stamp ? "&v=" + props.stamp : ""));
 const state = ref<"loading" | "ready" | "waiting" | "failed">("loading");
 const revision = ref(0);
 function reload() {

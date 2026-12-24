@@ -1,0 +1,39 @@
+export interface DraftPick {
+  frame: number;
+  variant: number;
+  sha256: string;
+}
+
+export type Privacy = "public" | "private" | "unknown";
+export interface PendingBest {
+  frame: number;
+  variant: number;
+  reason: "missing" | "damaged" | "unavailable";
+}
+
+export interface ReleaseDraft {
+  schema: 1;
+  draftId: string;
+  revision: number;
+  collectionId: string;
+  createdAt: string;
+  updatedAt: string;
+  manual: boolean;
+  privacy: Privacy;
+  pendingBest: PendingBest[];
+  status: "empty" | "blocked" | "draft";
+  approval: null;
+  picks: DraftPick[];
+  cover: number | null;
+}
+
+export interface DraftView {
+  draft: ReleaseDraft;
+  options: { frame: number; variant: number; image: string; best: boolean; stamp: number }[];
+  problems: Record<number,string>;
+}
+
+export type DraftSummary = Pick<ReleaseDraft, "draftId" | "collectionId" | "updatedAt" | "status" | "revision"> & {
+  count: number;
+  broken?: boolean;
+};
