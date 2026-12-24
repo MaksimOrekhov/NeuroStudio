@@ -65,26 +65,33 @@ export function compositionGuided(f: Pick<FormState, "frames" | "global" | "scen
  * The immutable snapshot that is sent when the user starts a run: a deep copy, frozen, so later edits
  * of the form cannot change a request that is already built or in flight.
  */
-export function buildStartRequest(f: FormState): Readonly<StartRequest> {
-  const frames = f.frames;
-  const models = assignModels(f.modelMode, frames, f.custom);
+export function buildStartRequest(f: FormState, order?: { text: string; reference: string; frames: number; mode: ModelMode }): Readonly<StartRequest> {
+  const frames = order?.frames ?? f.frames;
+  const mode = order?.mode ?? f.modelMode;
+  const models = assignModels(mode, frames, f.custom);
   const imageModels: StartRequest["imageModels"] =
-    f.modelMode === "auto" ? { mode: "auto" } : f.modelMode === "custom" ? { mode: "custom", perScene: models } : { mode: "only", model: f.modelMode.slice("only:".length) };
+    mode === "auto" ? { mode: "auto" } : mode === "custom" ? { mode: "custom", perScene: models } : { mode: "only", model: mode.slice("only:".length) };
   const req: StartRequest = {
-    theme: f.theme.trim(),
-    collections: f.collections,
+    theme: (order?.text ?? f.theme).trim(),
+    collections: order ? 1 : f.collections,
     frames,
     variations: f.variations,
     imageModels,
   };
   if (f.resolutionProfile !== "standard") req.resolutionProfile = f.resolutionProfile;
+  if (f.codexModel) req.codexModel = f.codexModel;
+  if (f.codexEffort) req.codexReasoningEffort = f.codexEffort;
+  if (order) {
+    req.customCollection = true;
+    req.collectionFormat = "same-heroine";
+    if (order.reference) req.reference = order.reference;
+    return freeze(req);
+  }
   if (f.collectionFormat !== "free") req.collectionFormat = f.collectionFormat;
   if (compositionGuided(f)) {
     const composition: Composition = { global: { ...f.global }, scenes: f.scenes.slice(0, frames).map((s) => ({ ...s })) };
     req.composition = composition;
   }
-  if (f.codexModel) req.codexModel = f.codexModel;
-  if (f.codexEffort) req.codexReasoningEffort = f.codexEffort;
   if (f.promptEvolution) req.promptEvolution = true; // off = the request is exactly what it was before NS-020
   if (f.poseMode === "auto") req.poseSelection = "auto"; // free = the request is exactly what it was before NS-026
   if (f.poseMode === "auto" && f.depthMode === "auto") req.depthConditioning = "auto"; // off = exactly the pre-NS-027 request

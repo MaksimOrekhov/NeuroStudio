@@ -92,6 +92,27 @@ export async function creativeMemory(dir: string, recent: readonly { id: string;
   return { ids, text: ids.length ? text : "" };
 }
 
+/** Orders share only matched shot terms. No titles, character descriptions or free text. */
+export async function shotMemory(dir: string, recent: readonly { id: string }[]): Promise<CreativeMemory> {
+  const ids: string[] = [];
+  const shots: string[] = [];
+  const cues = /\b(?:high angle|low angle|from above|from below|from behind|overhead|eye level|profile|three[- ]quarter view|over the shoulder|front view|back view|close[- ]up|portrait|waist[- ]up|thigh[- ]up|full[- ]body|full[- ]length|diagonal|seated|sitting|standing|kneeling|walking|reclining|lying|leaning|arms crossed|arms up|looking back)\b/gi;
+  for (const { id } of recent.slice(0, MEMORY_LIMIT)) {
+    try {
+      const plan: PromptPlan = JSON.parse(await readFile(join(dir, id, "prompt-plan.json"), "utf8"));
+      const terms = plan.frames.slice(0, 20).flatMap(f => {
+        const matches = String(f.positive ?? f.summary ?? "").toLowerCase().match(cues) ?? [];
+        return [...new Set(matches)].slice(0, 3).join(", ");
+      }).filter(Boolean).slice(0, 6);
+      if (terms.length) {
+        ids.push(id);
+        shots.push(terms.join(" / "));
+      }
+    } catch { /* Missing or malformed plans cannot supply shot data. */ }
+  }
+  return { ids, text: shots.length ? "Recent shots only. Vary freely where the customer leaves room. Never infer identity from history.\n" + shots.join("\n") : "" };
+}
+
 export async function saveCreativeMemory(dir: string, memory: CreativeMemory): Promise<void> {
   await writeAtomic(join(dir, "creative-memory.json"), JSON.stringify(memory, null, 2));
 }

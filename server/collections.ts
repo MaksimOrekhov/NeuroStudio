@@ -150,7 +150,7 @@ export function exportStatus(c: CollectionView): ExportStatus {
   return { ready: true, resolved };
 }
 
-export async function loadSelections(dir: string, id: string): Promise<Record<string, number>> {
+export async function loadSelections(dir: string, id: string, frames = 4): Promise<Record<string, number>> {
   let text: string;
   try {
     text = await readFile(join(dir, id, "selections.json"), "utf8");
@@ -160,20 +160,20 @@ export async function loadSelections(dir: string, id: string): Promise<Record<st
   }
   try {
     const raw = JSON.parse(text);
-    if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.entries(raw).some(([k, v]) => !/^[1-4]$/.test(k) || !Number.isInteger(v) || (v as number) < 1)) throw new Error("unexpected structure");
+    if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.entries(raw).some(([k, v]) => !/^[1-9]\d*$/.test(k) || Number(k) > Math.max(4, frames) || !Number.isInteger(v) || (v as number) < 1)) throw new Error("unexpected structure");
     return raw;
   } catch (e) {
     throw new SelectionError(`selections.json cannot be used: ${(e as Error).message}`);
   }
 }
 
-const readSelections = (dir: string, id: string) => loadSelections(dir, id).catch(() => ({}));
+const readSelections = (dir: string, id: string, frames: number) => loadSelections(dir, id, frames).catch(() => ({}));
 
 /**
  * Reads image-feedback.json strictly. A missing file (ENOENT) is "no feedback". Anything else that stops the file from being
  * understood (read error, invalid JSON, wrong structure) is reported as `unreadable`, so that nothing ever overwrites it.
  */
-async function loadImageFeedback(dir: string, id: string): Promise<
+async function loadImageFeedback(dir: string, id: string, frames: number): Promise<
   { images: Record<string, ImageFeedback>; raw: Record<string, unknown> & { images: Record<string, unknown> }; unreadable: null }
   | { images: Record<string, ImageFeedback>; unreadable: string }
 > {
@@ -196,7 +196,7 @@ async function loadImageFeedback(dir: string, id: string): Promise<
   }
   const out: Record<string, ImageFeedback> = {};
   for (const [k, v] of Object.entries(raw.images as Record<string, Partial<ImageFeedback>>)) {
-    if (!/^[1-4]-[1-9]\d*$/.test(k) || !v || (v.verdict !== "like" && v.verdict !== "dislike")) continue; // single unknown entries are ignored
+    if (!/^[1-9]\d*-[1-9]\d*$/.test(k) || parseInt(k, 10) > Math.max(4, frames) || !v || (v.verdict !== "like" && v.verdict !== "dislike")) continue; // single unknown entries are ignored
     if (v.note !== undefined && typeof v.note !== "string") return { images: {}, unreadable: "image-feedback.json has an invalid note" };
     const allowed = IMAGE_TAGS[v.verdict] as readonly string[];
     out[k] = { verdict: v.verdict, tags: Array.isArray(v.tags) ? v.tags.filter((t): t is string => allowed.includes(t as string)) : [], ...(v.note ? { note: v.note } : {}), updatedAt: typeof v.updatedAt === "string" ? v.updatedAt : "" };
@@ -306,8 +306,8 @@ export async function readCollection(dir: string, id: string, activeId?: string)
         }
       }
     }
-    const selections = await readSelections(dir, id);
-    const imageFb = await loadImageFeedback(dir, id);
+    const selections = await readSelections(dir, id, m.frameCount ?? 4);
+    const imageFb = await loadImageFeedback(dir, id, m.frameCount ?? 4);
     const view: CollectionView = {
       id,
       title: m.title,
@@ -393,7 +393,7 @@ async function applySelection(dir: string, id: string, frame: unknown, variant: 
   const c = await readCollection(dir, id);
   if (!c) throw new SelectionError("collection not found");
   if (typeof frame !== "number" || !Number.isInteger(frame) || frame < 1 || frame > c.frameCount) throw new SelectionError(`frame must be 1-${c.frameCount}`);
-  const sel = await loadSelections(dir, id);
+  const sel = await loadSelections(dir, id, c.frameCount);
   if (variant === null) {
     delete sel[String(frame)];
   } else {
@@ -467,7 +467,7 @@ async function applyImageFeedback(dir: string, id: string, frame: unknown, varia
   if (!Array.isArray(tags)) throw new ImageFeedbackError("tags must be an array");
   if (note !== undefined && (typeof note !== "string" || note.length > IMAGE_NOTE_MAX)) throw new ImageFeedbackError(`note must be a string of at most ${IMAGE_NOTE_MAX} characters`);
   if (noteOnly && "tags" in input) throw new ImageFeedbackError("a note-only update cannot change tags");
-  const cur = await loadImageFeedback(dir, id); // strict: never write over a file that could not be read
+  const cur = await loadImageFeedback(dir, id, c.frameCount); // strict: never write over a file that could not be read
   if (cur.unreadable !== null) throw new ImageFeedbackFileError(cur.unreadable);
   const all = { ...cur.raw.images };
   const k = `${frame}-${variant}`;

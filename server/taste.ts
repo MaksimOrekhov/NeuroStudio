@@ -182,7 +182,7 @@ export type TasteAction = { action: "rebuild" | "local" } | { action: "toggle"; 
   | { action: "edit"; key: string; text: string; excluded: boolean; hash: string };
 
 export async function analyzeTaste(prompt: string) {
-  return (await runCodex(prompt, tasteSchema, 300_000, undefined, {}, true)).json;
+  return (await runCodex(prompt, tasteSchema, 300_000, undefined, {}, { isolated: true })).json;
 }
 
 export async function updateTaste(dir: string, input: TasteAction, analyze = analyzeTaste, format: CollectionFormat = "free") {

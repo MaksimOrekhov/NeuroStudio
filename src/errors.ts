@@ -9,6 +9,9 @@ export const ERROR_CODES = [
   "ALREADY_RUNNING", // 409
   "COMFY_UNREACHABLE", // 503 on start; also the run error when ComfyUI disappears
   "PLAN_INVALID", // run failed: Codex output did not pass validation
+  "INVALID_REFERENCE",
+  "CODEX_VISION_FAILED",
+  "CODEX_COUNT_CONFLICT",
   "CODEX_FAILED", // fallback, including older batch records
   "CODEX_LAUNCH_FAILED",
   "CODEX_MODEL_UNAVAILABLE",

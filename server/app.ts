@@ -1,3 +1,5 @@
+import { CUSTOM_FRAMES } from "../src/custom.ts";
+import { decodeReference } from "./reference.ts";
 import { resolveCollectionFormat, type CollectionFormat } from "../src/collectionFormat.ts";
 import { isArtDirection } from "../src/artDirection.ts";
 import { directorMode } from "../src/codex.ts";
@@ -91,8 +93,22 @@ export function buildApp(d: AppDeps) {
     return reply.code(202).send(d.runner.state);
   });
 
-  app.post("/api/autopilot/start", async (req, reply) => {
+  app.post("/api/autopilot/start", { bodyLimit: 12 * 1024 * 1024 }, async (req, reply) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
+    const custom = body.customCollection === true;
+    const theme = typeof body.theme === "string" ? body.theme.trim() : "";
+    let order: { image?: Buffer } | undefined;
+    if (custom) {
+      if ((!theme && body.reference === undefined) || (body.theme !== undefined && typeof body.theme !== "string"))
+        return fail(reply, 400, "INVALID_REQUEST", "Добавьте описание или референс");
+      try {
+        order = body.reference === undefined ? {} : { image: await decodeReference(body.reference) };
+      } catch {
+        return fail(reply, 400, "INVALID_REFERENCE", "Некорректный референс");
+      }
+    } else if (body.reference !== undefined || (body.customCollection !== undefined && body.customCollection !== false)) {
+      return fail(reply, 400, "INVALID_REQUEST", "Референс поддерживается только в Custom Collection");
+    }
     let resolutionProfile: ResolutionProfile;
     let collectionFormat: CollectionFormat;
     let count: number;
@@ -111,13 +127,16 @@ export function buildApp(d: AppDeps) {
       if (body.referenceLibrary !== undefined && typeof body.referenceLibrary !== "boolean") throw new Error("Invalid reference library");
       if (body.requireReference !== undefined && typeof body.requireReference !== "boolean") throw new Error("Invalid reference switch");
       if (body.creativeMemory !== undefined && typeof body.creativeMemory !== "boolean") throw new Error("Invalid creative memory switch");
-      collectionFormat = resolveCollectionFormat(body.collectionFormat, directorMode());
+      collectionFormat = custom ? "same-heroine" : resolveCollectionFormat(body.collectionFormat, directorMode());
       resolutionProfile = parseResolutionProfile(body.resolutionProfile);
       count = parseCount(body.collections);
-      frames = parseFrames(body.frames);
+      frames = parseFrames(body.frames, custom ? CUSTOM_FRAMES : undefined);
       variations = parseVariations(body.variations);
       if (body.promptEvolution !== undefined && typeof body.promptEvolution !== "boolean") throw new Error("promptEvolution must be a boolean");
-      promptEvolution = body.promptEvolution === true;
+      if (custom && (count !== 1 || (body.collectionFormat && body.collectionFormat !== collectionFormat) ||
+        body.composition || body.poseSelection === "auto" || body.depthConditioning === "auto"))
+        throw new Error("Custom Collection: одна серия со свободными позами");
+      promptEvolution = !custom && body.promptEvolution === true;
       poseSelection = parsePoseMode(body.poseSelection); // NS-026: absent = "free", the pre-NS-026 behaviour
       depth = parseDepthMode(body.depthConditioning, poseSelection); // NS-027: absent = "off", the pre-NS-027 behaviour
       images = resolveImageModels(body.imageModels, frames);
@@ -126,10 +145,9 @@ export function buildApp(d: AppDeps) {
     } catch (e) {
       return fail(reply, 400, "INVALID_GENERATION_SETTINGS", (e as Error).message);
     }
-    const theme = typeof body.theme === "string" ? body.theme.trim() : "";
     try {
       return reply.code(202).send(await d.runner.start(theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth, collectionFormat, resolutionProfile,
-        body.planningMode === "enhanced" && directorMode() === "freedom", body.creativeMemory as boolean | undefined, body.requireReference === true, body.artDirection, body.referenceLibrary !== false));
+        body.planningMode === "enhanced" && directorMode() === "freedom", custom ? body.creativeMemory === true : body.creativeMemory as boolean | undefined, body.requireReference === true, body.artDirection, body.referenceLibrary !== false, order));
     } catch (e) {
       if (e instanceof RunError) return fail(reply, e.httpStatus, e.code, e.message);
       throw e;
