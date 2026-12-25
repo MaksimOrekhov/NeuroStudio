@@ -6,6 +6,9 @@ import {tmpdir} from "node:os";
 import sharp from "sharp";
 import Fastify from "fastify";
 import {draftRoutes} from "../server/drafts.ts";
+import {DraftError} from "../server/draftSources.ts";
+import {Reviews,fingerprint,projection,verifyReview} from "../server/releaseReview.ts";
+import type {Review} from "../src/releaseReview.ts";
 import {savedCapabilities} from "../server/publishing.ts";
 import {instructions,validateField,validateVision,type Vision} from "../server/releaseVision.ts";
 import {pixels,preview,warnings,wideFocus} from "../server/releasePixels.ts";
@@ -29,7 +32,7 @@ const manual={field:"title",operation:"set",target:0,value:"Moon Rise"};
 const png=(background:string)=>sharp({create:{width:840,height:1100,channels:3,background}})
   .withMetadata({exif:{IFD0:{Artist:"SECRET TEST OWNER"}}}).png().toBuffer();
 
-async function fixture(t:TestContext,privacy="public",count=2,offline=false) {
+async function fixture(t:TestContext,privacy="public",count=2,offline=false,reviews?:Reviews) {
   const root=await mkdtemp(join(tmpdir(),"NS 049C "));
   const dir=join(root,"collections"),folder=join(dir,"original"),batches=join(root,"batches");
   await mkdir(folder,{recursive:true});
@@ -48,7 +51,7 @@ async function fixture(t:TestContext,privacy="public",count=2,offline=false) {
   const provider:{run:Vision}={run:async images=>({json:answer(images.length),tokens:123})};
   function start() {
     const app=Fastify();
-    draftRoutes(app,dir,batches,root,async(...args)=>{calls.push(args);return provider.run(...args);});
+    draftRoutes(app,dir,batches,root,async(...args)=>{calls.push(args);return provider.run(...args);},reviews);
     return app;
   }
   let app=start();
@@ -339,4 +342,210 @@ test("corrupt cache preserves prior results until explicit refresh, concurrent r
   await changeCatalog(f.root);
   assert.equal((await f.call("vision",{...token(d),...vision})).statusCode,409);
   assert.equal((await f.call("metadata",{...token(d),operation:"accept",target:1,field:"title",value:null})).statusCode,409);
+});
+
+class LocalReviews extends Reviews {
+  available=true;
+  expire(id:string){this.sessions.get(id)!.review.preview.expiresAt=new Date(0).toISOString();}
+  active(){return this.sessions.size;}
+  override async reachable(){return this.available;}
+  base="a".repeat(40);
+  override async current(_:ReleaseDraft,base:string){return base===this.base;}
+  override async prepare(d:ReleaseDraft){
+    projection(d);
+    const review={reviewId:"f".repeat(64),base:this.base,preview:{expiresAt:new Date(Date.now()+60000).toISOString()}} as Review;
+    this.sessions.set(d.draftId,{review,content:fingerprint(d),revision:d.revision,stop(){}});
+    return {review,identity:"{}"};
+  }
+}
+const confirmations={rights:true,publicOnly:true,reviewId:"f".repeat(64)};
+test("NS-049D manual private release, no Vision, no private projection, rights, revision and fresh base",async t=>{
+  const reviews=new LocalReviews();
+  const f=await fixture(t,"private",1,false,reviews);
+  let d=await f.edit(f.draft,"local");
+  assert.equal((await f.call("review",token(d))).statusCode,400);
+  const {works,cover,...fields}=answer(1);
+  for(const [field,value] of Object.entries(fields))
+    d=await f.edit(d,"metadata",{...manual,field,value});
+  for(const field of ["title","alt","tags","hair","light"] as const)
+    d=await f.edit(d,"metadata",{...manual,target:1,field,value:works[0][field]});
+  assert.equal(f.calls.length,0);
+  assert.doesNotMatch(JSON.stringify(projection(d)),/SECRET|seed|sha256|original|feedback/i);
+  assert.equal((await f.call("approve",{...token(d),...confirmations})).statusCode,409);
+  await f.edit(d,"review");
+  for(const patch of [{rights:false},{publicOnly:false},{publicOnly:"true"},{extra:1}]){
+    assert.equal((await f.call("approve",{...token(d),...confirmations,...patch})).statusCode,400);
+  }
+  reviews.base="b".repeat(40);
+  assert.equal((await f.call("approve",{...token(d),...confirmations})).statusCode,409);
+  await f.edit(d,"review");
+  const approvals=await Promise.all([1,2].map(()=>f.call("approve",{...token(d),...confirmations})));
+  assert.deepEqual(approvals.map(r=>r.statusCode).sort(),[200,409]);
+  await f.restart();
+  d=(await f.call("open",{draftId:d.draftId})).json().draft;
+  assert.equal(d.approval!.content,fingerprint(d));
+  reviews.base="c".repeat(40);
+  d=(await f.call("open",{draftId:d.draftId})).json().draft;
+  assert.equal(d.approval,null);
+});
+
+test("NS-049D bulk acceptance preserves edits, review invalidation, order and deletion",async t=>{
+  const f=await fixture(t,"public",2,false,new LocalReviews());
+  let d=await f.edit(f.draft,"local");
+  d=await f.edit(d,"vision",vision);
+  d=await f.edit(d,"metadata",manual);
+  d=await f.edit(d,"accept",{target:1});
+  assert.ok(d.metadata!.works[1].fields.alt.manual);
+  assert.ok(d.metadata!.works[2].fields.alt.vision);
+  d=await f.edit(d,"accept",{target:0});
+  assert.equal(d.metadata!.fields.title.manual,manual.value);
+  for(const [action,values] of [
+    ["date",{publishedAt:"2026-04-04"}],["cover",{frame:1}],
+    ["metadata",{...manual,field:"portrait",target:1,value:[.55,.22]}],
+    ["metadata",{...manual,value:"Blue Lake"}],["reorder",{frame:1,index:1}]
+  ] as const){
+    await f.edit(d,"review");
+    d=await f.edit(d,"approve",confirmations);
+    assert.ok(d.approval);
+    d=await f.edit(d,action,values);
+    assert.equal(d.approval,null);
+  }
+  assert.deepEqual(projection(d).works.map(w=>w.scene),[2,1]);
+  await f.edit(d,"review");
+  await f.edit(d,"dismiss");
+  assert.equal((await f.call("approve",{...token(d),...confirmations})).statusCode,409);
+  await f.edit(d,"review");
+  d=await f.edit(d,"approve",confirmations);
+  await rm(join(f.folder,"scene-01.png"));
+  const stale=(await f.call("open",{draftId:d.draftId})).json().draft;
+  assert.equal(stale.approval,null);
+  assert.equal(stale.status,"blocked");
+});
+
+test("NS-049D production report must agree on projection, order, output geometry and downloaded bytes",async t=>{
+  const f=await fixture(t,"public",1);
+  const local=await f.edit(f.draft,"local");
+  const d=await f.edit(local,"vision",vision);
+  const q=projection(d),base="a".repeat(40);
+  const assets=["thumb","preview","download"].map(role=>({
+    url:"./releases/river/night-v1-"+role+".webp",bytes:100,sha256:"a".repeat(64)
+  }));
+  const xy=(k:string)=>(effective(d.metadata!.works[1].fields[k]) as number[]).map(n=>Math.round(n*100)+"%").join(" ");
+  const item={...q.works[0],id:5,portrait:xy("portrait"),landscape:xy("landscape"),
+    variants:{thumb:assets[0],preview:assets[1],download:{...assets[2],width:840,height:1100}}};
+  const url="http://127.0.0.1:8123/"+ "b".repeat(48)+"/";
+  const report={entry:{release:{...q,cover:5},works:[item]},assets,bytes:300,base,reviewId:"c".repeat(64),
+    frames:[{id:5,crops:catalog.ratios.map(n=>({ratio:"9:"+n,...crop(840,1100,9/n,[.4,.2],true)}))}],
+    preview:{url,release:url+"#/collections/river",expiresAt:new Date(Date.now()+60000).toISOString()}} as unknown as Review;
+  verifyReview(d,report,base);
+  const changes:((r:Review)=>void)[]=[
+    r=>r.frames[0].crops[0].x++,r=>r.entry.works[0].title="Changed",r=>r.entry.release.cover++,
+    r=>r.assets[2].bytes++,r=>r.bytes++,r=>r.preview.url="https://example.org/",r=>r.base="b".repeat(40),
+    r=>r.entry.works[0].variants.download.height++,r=>r.preview.expiresAt="2000-01-01"
+  ];
+  for(const change of changes){
+    const altered=structuredClone(report);
+    change(altered);
+    assert.throws(()=>verifyReview(d,altered,base));
+  }
+});
+
+test("NS-049D reopening a preview checks main without rebuilding and discards a stale session",async t=>{
+  const reviews=new LocalReviews();
+  const f=await fixture(t,"public",2,false,reviews);
+  const d=await f.edit(await f.edit(f.draft,"local"),"vision",vision);
+  await f.edit(d,"review");
+  const resume=()=>f.call("resume",{...token(d),reviewId:confirmations.reviewId});
+  const valid=await resume();
+  assert.equal(valid.statusCode,200,valid.body);
+  assert.equal(valid.json().review.reviewId,confirmations.reviewId);
+  reviews.base="b".repeat(40);
+  assert.notEqual((await resume()).statusCode,200);
+  reviews.base="a".repeat(40);
+  assert.notEqual((await f.call("approve",{...token(d),...confirmations})).statusCode,200);
+});
+
+for(const scenario of ["missing","replaced","damaged","contract","expired","stopped","restart","other tab","offline"]){
+  test("NS-049D resume fails closed: "+scenario,async t=>{
+    const reviews=new LocalReviews();
+    const f=await fixture(t,"public",1,false,reviews);
+    const d=await f.edit(await f.edit(f.draft,"local"),"vision",vision);
+    await f.edit(d,"review");
+    const file=join(f.folder,"scene-01.png");
+    switch(scenario){
+      case "missing":await rm(file);break;
+      case "replaced":await writeFile(file,await png("green"));break;
+      case "damaged":await writeFile(file,"invalid");break;
+      case "contract":await changeCatalog(f.root);break;
+      case "expired":reviews.expire(d.draftId);break;
+      case "stopped":reviews.available=false;break;
+      case "restart":await f.restart();break;
+      case "other tab":await f.edit(d,"metadata",manual);break;
+      case "offline":reviews.current=async()=>{throw new DraftError("GitHub недоступен.");};break;
+    }
+    const result=await f.call("resume",{...token(d),reviewId:confirmations.reviewId});
+    assert.ok([400,409,410,422].includes(result.statusCode),result.body);
+    assert.ok(!result.json().review);
+    assert.equal(reviews.active(),0);
+    if(scenario==="offline"){
+      reviews.current=async()=>true;
+      await f.edit(d,"review");
+      await f.edit(d,"approve",confirmations);
+    }
+  });
+}
+
+test("NS-049D successful resume cannot authorize a later changed source or main",async t=>{
+  const reviews=new LocalReviews();
+  const f=await fixture(t,"public",1,false,reviews);
+  const d=await f.edit(await f.edit(f.draft,"local"),"vision",vision);
+  const params={...token(d),reviewId:confirmations.reviewId};
+  await f.edit(d,"review");
+  assert.notEqual((await f.call("resume",{...params,reviewId:"wrong"})).statusCode,200);
+  assert.equal((await f.call("resume",params)).statusCode,200);
+  reviews.base="b".repeat(40);
+  assert.equal((await f.call("approve",{...token(d),...confirmations})).statusCode,409);
+  await f.edit(d,"review");
+  assert.equal((await f.call("resume",params)).statusCode,200);
+  await writeFile(join(f.folder,"scene-01.png"),await png("red"));
+  assert.equal((await f.call("approve",{...token(d),...confirmations})).statusCode,409);
+  assert.equal(reviews.active(),0);
+});
+
+test("NS-049D one resume per draft, independent confirmation and concurrent edit",async t=>{
+  const reviews=new LocalReviews();
+  const f=await fixture(t,"public",1,false,reviews);
+  const d=await f.edit(await f.edit(f.draft,"local"),"vision",vision);
+  await f.edit(d,"review");
+  const resume=()=>f.call("resume",{...token(d),reviewId:confirmations.reviewId});
+  let calls=0;
+  reviews.current=async()=>{
+    calls++;
+    assert.equal((await resume()).statusCode,409);
+    await f.edit(d,"metadata",manual);
+    return true;
+  };
+  assert.notEqual((await resume()).statusCode,200);
+  assert.equal(calls,1);
+  assert.equal(reviews.active(),0);
+  assert.equal((await f.call("open",{draftId:d.draftId})).json().draft.metadata.fields.title.manual,manual.value);
+});
+
+test("NS-049D real loopback preview must respond, missing capabilities fail closed",async t=>{
+  const {createServer}=await import("node:http");
+  const server=createServer((_,res)=>res.end("preview"));
+  await new Promise<void>(ok=>server.listen(0,"127.0.0.1",ok));
+  t.after(()=>{if(server.listening)server.close();});
+  const address=server.address();
+  assert.ok(address && typeof address==="object");
+  class Probe extends Reviews {
+    check(url:string){return this.reachable({preview:{url}} as Review,new AbortController().signal);}
+  }
+  const f=await fixture(t,"public",1,true);
+  const reviews=new Probe(f.root);
+  const url="http://127.0.0.1:"+address.port+"/";
+  assert.equal(await reviews.check(url),true);
+  await new Promise<void>(ok=>server.close(()=>ok()));
+  assert.equal(await reviews.check(url),false);
+  await assert.rejects(reviews.current(f.draft,"a".repeat(40),new AbortController().signal),DraftError);
 });

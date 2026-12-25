@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, nextTick, watch, onBeforeUnmount } from "vue";
 import type { DraftSummary, DraftView } from "../../../src/releaseDraft";
 import { app } from "../store";
 import { titleOf } from "../lib";
 import Thumb from "./Thumb.vue";
+import ReleaseCheck from "./ReleaseCheck.vue";
 import ReleaseMetadata from "./ReleaseMetadata.vue";
 
 const props = defineProps<{ collectionId?: string }>();
@@ -12,8 +13,45 @@ const rows = ref<DraftSummary[]>([]);
 const view = ref<DraftView>();
 const draft = computed(() => view.value?.draft);
 const busy = ref(false);
-const preparing = ref(false);
+const editing=ref(false);
+const previousReview=ref<string>();
 const stage = ref("");
+const checking=computed(()=>stage.value==="review" || stage.value==="resume");
+const canEdit=computed(()=>!busy.value && !conflict.value);
+const expiryMessage="Срок предпросмотра истёк. Повторите подготовку.";
+function expire(){
+  if(!view.value?.review)return;
+  dismiss();
+  error.value=expiryMessage;
+}
+watch(()=>view.value?.review, (review,_,cleanup)=>{
+  if(!review)return;
+  const left=Date.parse(review.preview.expiresAt)-Date.now();
+  const timer=setTimeout(()=>{if(view.value?.review===review)expire();},Math.max(0,left));
+  cleanup(()=>clearTimeout(timer));
+});
+onBeforeUnmount(()=>{controller?.abort();dismiss();});
+function back(){
+  if(view.value?.review){
+    previousReview.value=view.value.review.reviewId;
+    delete view.value.review;
+  }else preparing.value=false;
+}
+function dismiss(){
+  if(view.value && (view.value.review || previousReview.value) && draft.value){
+    previousReview.value=undefined;
+    const {draftId,revision}=draft.value;
+    delete view.value.review;
+    void fetch("/api/drafts",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({action:"dismiss",draftId,revision})}).catch(()=>{});
+  }
+}
+const preparing = ref(false);
+function replaceFrame(frame:number){
+  if(!canEdit.value || editing.value)return;
+  preparing.value=false;
+  nextTick(()=>dialog.value?.querySelector<HTMLElement>('[data-scene="'+frame+'"] .shot')?.focus());
+}
 let controller:AbortController | undefined;
 const error = ref("");
 const conflict = ref(false);
@@ -37,8 +75,9 @@ async function request(action: string, fields: object = {}) {
   const res = await fetch("/api/drafts", { method:"POST", headers:{ "Content-Type":"application/json" },
     signal:controller?.signal, body:JSON.stringify({ action,...fields }) });
   const result = await res.json();
+  controller?.signal.throwIfAborted();
   if (!res.ok) {
-    conflict.value = res.status === 409;
+    conflict.value = res.status === 409 && !["resume","approve"].includes(action);
     throw new Error(result.message || "Не удалось выполнить действие.");
   }
   return result;
@@ -46,6 +85,12 @@ async function request(action: string, fields: object = {}) {
 
 async function run(action: string, fields: object = {}) {
   if (busy.value) return;
+  if(action==="dismiss"){back();return;}
+  if(action==="review" && previousReview.value){
+    fields={...fields,reviewId:previousReview.value};
+    previousReview.value=undefined;
+    action="resume";
+  }else if(previousReview.value) dismiss();
   if (["list","open","create","delete","duplicate"].includes(action)) preparing.value=false;
   stage.value=action;
   controller=new AbortController();
@@ -63,17 +108,22 @@ async function run(action: string, fields: object = {}) {
       view.value = undefined;
       rows.value = await request("list");
     } else {
-      view.value = await request(action,fields);
-      if(action==="local") preparing.value=true;
+      const next = await request(action,fields);
+      if(next.review && !(Date.parse(next.review.preview.expiresAt)>Date.now()))throw new Error(expiryMessage);
+      view.value = next;
+      if(action==="local" || (action==="open" && view.value?.draft.approval)) preparing.value=true;
+      if(view.value?.draft.status!=="draft") preparing.value=false;
     }
   } catch (e) {
-    error.value = controller.signal.aborted ? "Анализ отменён. Обновите черновик перед повтором." :
+    if(action==="approve" && view.value)delete view.value.review;
+    error.value = controller.signal.aborted ? "Операция отменена. Обновите черновик перед повтором." :
       e instanceof TypeError || e instanceof SyntaxError ? "Сервер недоступен. Повторите действие." : (e as Error).message;
   } finally { busy.value = false; stage.value=""; }
 }
 
 function edit(action: string, fields: object = {}) {
-  if (!draft.value) return;
+  if (!draft.value || !canEdit.value || (editing.value && action!=="metadata")) return;
+  if(action==="approve" && !(Date.parse(view.value?.review?.preview.expiresAt??"")>Date.now())){expire();return;}
   const { draftId,revision } = draft.value;
   return run(action,{ draftId,revision,...fields });
 }
@@ -90,17 +140,17 @@ function toggle(frame: number, variant: number) {
   <button v-if="props.collectionId" class="btn sm" @click="run('create',{ collectionId:props.collectionId })">Создать выпуск</button>
   <button v-else class="btn sm" @click="run('list')">Черновики выпусков</button>
   <Teleport to="body">
-    <dialog ref="dialog" class="release" :class="{ compact:!draft }" aria-labelledby="release-heading"
-      @cancel="busy && $event.preventDefault()">
+    <dialog ref="dialog" class="release" :class="{ compact:!draft, studio:preparing }" @close="dismiss();editing=false" aria-labelledby="release-heading"
+      @cancel="(busy || editing) && $event.preventDefault()">
       <header>
         <div>
-          <button v-if="preparing" class="link" :disabled="busy" @click="preparing=false">← Выбор кадров</button>
+          <button v-if="preparing" class="link" :disabled="busy || editing" @click="back">← {{view?.review?'Редактор':'Выбор кадров'}}</button>
           <button v-else-if="draft" class="link" :disabled="busy" @click="run('list')">← Черновики выпусков</button>
           <h2 id="release-heading">{{ draft ? title(draft.collectionId) : "Черновики выпусков" }}</h2>
         </div>
-        <span class="muted small" role="status">{{ stage==="vision" ? "Vision анализирует изображения…" : stage==="local" ? "Локальный анализ…" : busy ? "Сохраняем и проверяем…" : error ? "" : draft ? "Сохранено локально" : "Только на этом компьютере" }}</span>
-        <button v-if="stage==='vision'" class="btn sm" @click="controller?.abort()">Отменить анализ</button>
-        <button class="btn sm" :disabled="busy" @click="dialog?.close()">Закрыть</button>
+        <span class="muted small" role="status">{{ stage==="resume" ? "Проверка актуальности предпросмотра…" : stage==="review" ? "Проверка сайта и сборка превью…" : stage==="vision" ? "Vision анализирует изображения…" : stage==="local" ? "Локальный анализ…" : busy ? "Сохраняем и проверяем…" : error ? "" : draft ? "Сохранено локально" : "Только на этом компьютере" }}</span>
+        <button v-if="stage==='vision'||checking" class="btn sm" @click="controller?.abort()">Отменить операцию</button>
+        <button class="btn sm" :disabled="busy || editing" @click="dialog?.close()">Закрыть</button>
       </header>
       <div v-if="error" class="note warn" role="alert">
         {{ error }}
@@ -112,14 +162,19 @@ function toggle(frame: number, variant: number) {
         <div v-for="row in rows" :key="row.draftId" class="entry">
           <button class="open" :disabled="busy || row.broken" @click="run('open',{ draftId:row.draftId })">
             <b>{{ row.broken ? "Данные черновика повреждены" : title(row.collectionId) }}</b>
-            <small v-if="!row.broken">{{ new Date(row.updatedAt).toLocaleString("ru-RU") }} · Выбрано {{ row.count }} · {{ row.draftId.slice(0,6) }}</small>
+            <small v-if="!row.broken">{{ new Date(row.updatedAt).toLocaleString("ru-RU") }} · Выбрано {{ row.count }}</small>
             <small v-else>Восстановите резервную копию или создайте выпуск заново.</small>
             <small v-if="!row.broken && row.status === 'blocked'" class="warn">Проверьте исходники</small>
           </button>
           <button class="btn sm" :disabled="busy" @click="removeDraft(row)">Удалить</button>
         </div>
       </div>
-      <ReleaseMetadata v-else-if="preparing && view && draft.metadata" :view="view" :inert="busy || conflict" @edit="edit" />
+      <template v-else-if="preparing && view && draft.metadata">
+        <ReleaseCheck v-if="view.review" :view="view" :inert="busy || conflict" @edit="edit" />
+        <ReleaseMetadata v-show="!view.review" :view="view" :editable="canEdit && !view.review"
+          :inert="!!view.review || (busy && !checking) || conflict"
+          @replace="replaceFrame" @editing="editing=$event" @edit="edit" />
+      </template>
       <div v-else-if="view" class="editor" :inert="busy || conflict">
         <section>
           <h3>Варианты</h3>
@@ -128,7 +183,7 @@ function toggle(frame: number, variant: number) {
           <p v-else class="muted small">По одному варианту на сцену. Повторный клик исключит кадр. Best не изменится.</p>
           <p v-if="!groups.length" class="empty-state">Нет доступных кадров. Проверьте папку исходной коллекции.</p>
           <div class="gallery">
-            <div v-for="[frame,variants] in groups" :key="frame" class="scene">
+            <div v-for="[frame,variants] in groups" :key="frame" class="scene" :data-scene="frame">
               <h4>Сцена {{ frame }}</h4>
               <div class="variants">
                 <button v-for="v in variants" :key="v.variant" class="shot" :aria-pressed="chosen(frame) === v.variant"
@@ -169,10 +224,11 @@ function toggle(frame: number, variant: number) {
         </aside>
       </div>
       <footer v-if="draft && !preparing">
-        <small>Черновик · {{ draft.draftId.slice(0,6) }}</small>
+        <small>{{draft.approval?"Выпуск подтверждён":"Локальный черновик"}}</small>
         <button class="btn sm" :disabled="busy || conflict" @click="edit('duplicate')">Дублировать</button>
         <button class="btn sm" :disabled="busy || conflict" @click="removeDraft(draft)">Удалить</button>
-        <button class="btn primary sm" :disabled="busy || conflict || draft.status!=='draft'" @click="edit('local')">Подготовить выпуск</button>
+        <button v-if="draft.approval" class="btn primary sm" :disabled="busy || conflict" @click="preparing=true">Вернуться в редактор</button>
+        <button v-else class="btn primary sm" :disabled="busy || conflict || draft.status!=='draft'" @click="edit('local')">Подготовить выпуск</button>
       </footer>
     </dialog>
   </Teleport>
@@ -181,6 +237,7 @@ function toggle(frame: number, variant: number) {
 <style scoped>
 :global(body:has(dialog.release[open])) { overflow:hidden }
 .release { margin:auto; width:min(1440px,94vw); height:min(960px,91vh); padding:0; color:var(--text); background:var(--panel); border:1px solid var(--line-2); border-radius:20px; overflow:hidden }
+.release.studio{width:97vw;height:95vh;max-width:2300px;max-height:97vh}
 .release[open] { display:flex; flex-direction:column }
 .release::backdrop { background:#06070cd6 }
 .compact { width:min(720px,92vw); height:auto; max-height:80vh }

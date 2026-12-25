@@ -1,0 +1,130 @@
+<script setup lang="ts">
+import { ref, computed } from "vue";
+import type { DraftView } from "../../../src/releaseDraft";
+import Thumb from "./Thumb.vue";
+const props = defineProps<{ view: DraftView }>();
+const emit = defineEmits<{ edit: [string, object] }>();
+const report = computed(() => props.view.review!);
+const release = computed(() => report.value.entry.release);
+const file = (i: number) => {
+  const p = props.view.draft.picks[i];
+  return props.view.options.find((o) => o.frame === p.frame && o.variant === p.variant)!;
+};
+const rights = ref(false),
+  publicOnly = ref(false);
+const bytes = (n: number) => n.toLocaleString("ru-RU") + " Б";
+function confirm() {
+  if (!rights.value || !publicOnly.value) return;
+  emit("edit", "approve", { reviewId: report.value.reviewId, rights: true, publicOnly: true });
+}
+</script>
+<template>
+  <div class="final">
+    <article>
+      <small>Финальная проверка · {{ release.publishedAt }} · {{ release.theme }}</small>
+      <h2>{{ release.title }}</h2>
+      <p>{{ release.description }}</p>
+      <p>{{ release.swatches.join(" · ") }}</p>
+      <section v-for="(w, i) in report.entry.works" :key="w.id">
+        <div class="cover">
+          <Thumb :id="view.draft.collectionId" :file="file(i).image" :stamp="file(i).stamp" />
+        </div>
+        <div>
+          <h3>{{ i + 1 }}. {{ w.title }} {{ release.cover === w.id ? "· Обложка" : "" }}</h3>
+          <p>{{ w.alt }}</p>
+          <p>{{ w.tags.join(", ") }}</p>
+          <p>{{ w.palette.join(" · ") }} · {{ w.hair }} · {{ w.light }}</p>
+          <p>Портрет {{ w.portrait }} · Альбом {{ w.landscape }}</p>
+          <small v-for="v in report.frames[i].crops" :key="v.ratio"
+            >JPG {{ v.ratio }} · {{ v.width }} × {{ v.height }}{{ v.clockRisk ? " · часы" : ""
+            }}{{ v.undersized ? " · узкий кадр" : "" }}</small
+          >
+          <p>WebP · {{ bytes(report.assets.slice(3 * i, 3 * i + 3).reduce((s, a) => s + a.bytes, 0)) }}</p>
+          <p class="warn">{{ view.draft.metadata?.works[view.draft.picks[i].frame].warnings.join(" · ") }}</p>
+        </div>
+      </section>
+      <details>
+        <summary>Состав изменений · {{ report.assets.length + 1 }} файлов</summary>
+        <p>Изменён · app/src/content/published.json</p>
+        <p v-for="a in report.assets" :key="a.url">
+          Новый · app/public/{{ a.url.slice(2) }} · {{ bytes(a.bytes) }}
+        </p>
+      </details>
+    </article>
+    <aside>
+      <h3>✓ Проверено NeuroDreamsVerse</h3>
+      <p>MaksimOrekhov/neuro-dreams-verse · Pull Request → main</p>
+      <p>{{ report.entry.works.length }} работ · WebP всего {{ bytes(report.bytes) }}</p>
+      <a :href="report.preview.release" target="_blank" rel="noreferrer">Страница выпуска ↗</a>
+      <a :href="report.preview.url" target="_blank" rel="noreferrer">Главная и каталог ↗</a>
+      <p>
+        Локальный просмотр доступен до {{ new Date(report.preview.expiresAt).toLocaleTimeString("ru-RU") }} или до
+        изменения выпуска.
+      </p>
+      <p>При будущей отправке ветка и содержимое Pull Request могут стать публичными ещё до слияния.</p>
+      <label><input type="checkbox" v-model="rights" /> У меня есть право публиковать выбранные работы</label>
+      <label><input type="checkbox" v-model="publicOnly" /> Выпуск не содержит приватных материалов</label>
+      <button
+        class="btn primary"
+        type="button"
+        :disabled="!rights || !publicOnly || !!view.draft.approval"
+        @click="confirm"
+      >
+        Подтвердить выпуск
+      </button>
+      <small>Только локальный статус. Отправки в GitHub не будет.</small>
+      <button class="link" @click="emit('edit', 'dismiss', {})">Вернуться к редактированию</button>
+    </aside>
+  </div>
+</template>
+<style scoped>
+.final {
+  display: grid;
+  grid-template-columns: 1fr minmax(320px, 29%);
+  min-height: 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+article,
+aside {
+  overflow: auto;
+  padding: clamp(18px, 2.4vw, 48px);
+}
+article {
+  background: var(--bg);
+}
+aside > * {
+  display: block;
+  margin-bottom: 18px;
+}
+section {
+  display: grid;
+  grid-template-columns: 22% 1fr;
+  gap: 24px;
+  padding: 24px 0;
+  border-bottom: 1px solid var(--line);
+}
+.cover :deep(img) {
+  width: 100%;
+  border-radius: 12px;
+}
+a,
+h3 {
+  color: var(--accent-2);
+}
+h2 {
+  font-size: 30px;
+}
+small,
+p {
+  color: var(--text-2);
+  margin: 7px 0;
+}
+small {
+  display: block;
+}
+summary {
+  cursor: pointer;
+  padding: 14px 0;
+}
+</style>

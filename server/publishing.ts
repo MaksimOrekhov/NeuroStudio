@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import type { FastifyInstance } from "fastify";
 
-const repository = "MaksimOrekhov/neuro-dreams-verse";
+export const repository = "MaksimOrekhov/neuro-dreams-verse";
 const remote = "https://github.com/" + repository;
 const errors = {
   path: "Папка не найдена. Укажите существующий checkout через NDV_CHECKOUT и перезапустите сервер.",
@@ -71,7 +71,7 @@ export function capabilities(raw: string) {
 }
 
 type Run = (file: string, args: string[], cwd: string, code: Code, input?: string) => Promise<string>;
-function runner(signal: AbortSignal): Run {
+export function runner(signal: AbortSignal): Run {
   return (file, args, cwd, code, input) => new Promise((accept, reject) => {
     if (signal.aborted) return reject(new Failure("cancelled"));
     // Never pass the server's credentials to the site process.
@@ -104,7 +104,7 @@ async function directory(path: string) {
 }
 
 // The private bare cache owns the detached tree. Never write into the selected clone.
-async function isolated(root: string, sha: string, run: Run) {
+export async function isolated(root: string, sha: string, run: Run) {
   const bare = join(root, "mirror.git");
   const tree = join(root, "checkout");
   const git = (...args: string[]) => run("git", ["--git-dir", bare, ...args], root, "workspace");
