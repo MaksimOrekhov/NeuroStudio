@@ -4,6 +4,7 @@ import { join, resolve, sep } from "node:path";
 import type { Generation, Manifest, RepairSummary } from "../src/collection.ts";
 import type { PromptPlan } from "../src/promptPlan.ts";
 import { io, writeAtomic } from "../src/persistence.ts";
+import { isTasteReason, type ImageTasteSignals } from "../src/tasteSignals.ts";
 import { IMAGE_NOTE_MAX, IMAGE_TAGS } from "../src/imageFeedback.ts";
 import { FREE_POSE, poseById, readFramePose, loadPoseCatalog } from "../src/poses.ts";
 import { readConditioning, type Conditioning } from "../src/depth.ts";
@@ -90,8 +91,8 @@ export const FEEDBACK_NOTE_MAX = 500;
 export type Verdict = keyof typeof IMAGE_TAGS;
 
 /** The review of one frame and variant. The prompt, graph, seed and PNG stay in the existing files. */
-export interface ImageFeedback {
-  verdict: Verdict;
+export interface ImageFeedback extends ImageTasteSignals {
+  verdict: Verdict | null;
   tags: string[];
   note?: string;
   updatedAt: string;
@@ -197,10 +198,15 @@ async function loadImageFeedback(dir: string, id: string, frames: number): Promi
   }
   const out: Record<string, ImageFeedback> = {};
   for (const [k, v] of Object.entries(raw.images as Record<string, Partial<ImageFeedback>>)) {
-    if (!/^[1-9]\d*-[1-9]\d*$/.test(k) || parseInt(k, 10) > Math.max(4, frames) || !v || (v.verdict !== "like" && v.verdict !== "dislike")) continue; // single unknown entries are ignored
+    if (!/^[1-9]\d*-[1-9]\d*$/.test(k) || parseInt(k, 10) > Math.max(4, frames) || !v || (v.verdict !== "like" && v.verdict !== "dislike" && v.verdict !== null)) continue; // single unknown entries are ignored
     if (v.note !== undefined && typeof v.note !== "string") return { images: {}, unreadable: "image-feedback.json has an invalid note" };
-    const allowed = IMAGE_TAGS[v.verdict] as readonly string[];
-    out[k] = { verdict: v.verdict, tags: Array.isArray(v.tags) ? v.tags.filter((t): t is string => allowed.includes(t as string)) : [], ...(v.note ? { note: v.note } : {}), updatedAt: typeof v.updatedAt === "string" ? v.updatedAt : "" };
+    const allowed: readonly string[] = v.verdict ? IMAGE_TAGS[v.verdict] : [];
+    if ((v.rating !== undefined && !validImageRating(v.rating)) || (v.publish !== undefined && typeof v.publish !== "boolean")
+      || (v.reasons !== undefined && (!Array.isArray(v.reasons) || !v.reasons.every(isTasteReason)))) {
+      return { images: {}, unreadable: "image-feedback.json has invalid preference fields" };
+    }
+    out[k] = { ...(v.rating === undefined ? {} : { rating: v.rating }), ...(v.publish === undefined ? {} : { publish: v.publish }),
+      ...(v.reasons?.length ? { reasons: [...new Set(v.reasons)] } : {}), verdict: v.verdict, tags: Array.isArray(v.tags) ? v.tags.filter((t): t is string => allowed.includes(t as string)) : [], ...(v.note ? { note: v.note } : {}), updatedAt: typeof v.updatedAt === "string" ? v.updatedAt : "" };
   }
   return { images: out, raw, unreadable: null };
 }
@@ -456,6 +462,10 @@ export function setImageFeedback(dir: string, id: string, frame: unknown, varian
   return queued(imageFeedbackLocks, dir, id, () => applyImageFeedback(dir, id, frame, variant, input));
 }
 
+function validImageRating(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 5;
+}
+
 async function applyImageFeedback(dir: string, id: string, frame: unknown, variant: unknown, input: unknown): Promise<ImageFeedback | null> {
   const c = await readCollection(dir, id);
   if (!c) throw new ImageFeedbackError("collection not found");
@@ -463,8 +473,14 @@ async function applyImageFeedback(dir: string, id: string, frame: unknown, varia
   if (typeof variant !== "number" || !Number.isInteger(variant) || variant < 1) throw new ImageFeedbackError("variant must be a positive integer");
   if (!c.frames.some((f) => f.frame === frame && f.variant === variant && f.image)) throw new ImageFeedbackError("that image does not exist yet");
   if (typeof input !== "object" || input === null || Array.isArray(input)) throw new ImageFeedbackError("body must be an object");
-  const { verdict, tags = [], note } = input as Record<string, unknown>;
-  const noteOnly = verdict === undefined && note !== undefined;
+  const { verdict, tags = [], note, rating, publish, reasons, independent } = input as Record<string, unknown>;
+  const signalPatch = independent === true;
+  const noteOnly = !signalPatch && verdict === undefined && note !== undefined;
+  if ((rating !== undefined && rating !== null && !validImageRating(rating))
+    || (publish !== undefined && publish !== null && typeof publish !== "boolean")
+    || (reasons !== undefined && (!Array.isArray(reasons) || !reasons.every(isTasteReason)))
+    || (!signalPatch && [rating, publish, reasons].some(v => v !== undefined))
+    || (signalPatch && (verdict !== undefined || "tags" in input))) throw new ImageFeedbackError("invalid preference fields");
   if (verdict !== undefined && verdict !== null && verdict !== "like" && verdict !== "dislike") throw new ImageFeedbackError('verdict must be "like", "dislike" or null');
   if (!Array.isArray(tags)) throw new ImageFeedbackError("tags must be an array");
   if (note !== undefined && (typeof note !== "string" || note.length > IMAGE_NOTE_MAX)) throw new ImageFeedbackError(`note must be a string of at most ${IMAGE_NOTE_MAX} characters`);
@@ -475,21 +491,29 @@ async function applyImageFeedback(dir: string, id: string, frame: unknown, varia
   const k = `${frame}-${variant}`;
   const previous = cur.images[k];
   if (noteOnly && !previous) throw new ImageFeedbackError("rate the image before adding a note");
-  const nextVerdict = noteOnly ? previous.verdict : verdict;
+  const nextVerdict = (noteOnly || signalPatch ? previous?.verdict : verdict) ?? null;
+  const nextRating = rating === undefined ? previous?.rating : rating;
+  const nextPublish = publish === undefined ? previous?.publish : publish;
+  const nextReasons = reasons === undefined ? previous?.reasons : [...new Set(reasons as NonNullable<ImageTasteSignals["reasons"]>)];
+  const nextNote = typeof note === "string" ? note.trim() : verdict === null && !signalPatch && nextRating == null && nextPublish == null && !nextReasons?.length ? "" : previous?.note;
   let entry: ImageFeedback | null = null;
-  if (!nextVerdict) {
+  if (!nextVerdict && !nextNote && nextRating == null && nextPublish == null && !nextReasons?.length) {
     delete all[k];
   } else {
-    const allowed = IMAGE_TAGS[nextVerdict] as readonly string[];
+    const allowed: readonly string[] = nextVerdict ? IMAGE_TAGS[nextVerdict] : [];
     if (tags.some((t) => typeof t !== "string" || !allowed.includes(t))) throw new ImageFeedbackError(`unknown tag for "${nextVerdict}"`);
-    const nextTags = noteOnly ? previous.tags : allowed.filter((t) => tags.includes(t));
-    const nextNote = typeof note === "string" ? note.trim() : previous?.note;
-    if (previous?.verdict === nextVerdict && (previous.note ?? "") === (nextNote ?? "") && JSON.stringify(previous.tags) === JSON.stringify(nextTags)) return previous;
-    entry = { verdict: nextVerdict, tags: nextTags, ...(nextNote ? { note: nextNote } : {}), updatedAt: new Date().toISOString() };
-    if (noteOnly) {
-      const { note: _previousNote, ...rawEntry } = all[k] as Record<string, unknown>;
-      all[k] = { ...rawEntry, ...(nextNote ? { note: nextNote } : {}), updatedAt: entry.updatedAt };
-    } else all[k] = entry;
+    const nextTags = signalPatch || noteOnly ? previous?.tags ?? [] : allowed.filter((t) => tags.includes(t));
+    entry = { verdict: nextVerdict as Verdict | null, tags: nextTags, ...(nextNote ? { note: nextNote } : {}),
+      ...(nextRating == null ? {} : { rating: nextRating as number }),
+      ...(nextPublish == null ? {} : { publish: nextPublish as boolean }),
+      ...(nextReasons?.length ? { reasons: nextReasons } : {}), updatedAt: previous?.updatedAt ?? "" };
+    if (previous && entry.verdict === previous.verdict && entry.note === previous.note && entry.rating === previous.rating
+      && entry.publish === previous.publish && JSON.stringify(entry.tags) === JSON.stringify(previous.tags)
+      && JSON.stringify(entry.reasons) === JSON.stringify(previous.reasons)) return previous;
+    entry.updatedAt = new Date().toISOString();
+    const { note: _note, rating: _rating, publish: _publish, reasons: _reasons, ...extra } = (all[k] ?? {}) as Record<string, unknown>;
+    const preserveTags = signalPatch || noteOnly;
+    all[k] = { ...extra, ...entry, ...(preserveTags && Array.isArray(extra.tags) ? { tags: extra.tags } : {}) };
   }
   const file = join(dir, id, "image-feedback.json");
   if (!Object.keys(all).length) {

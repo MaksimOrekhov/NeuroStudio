@@ -504,7 +504,7 @@ export class AutopilotRunner {
       const avoid = director === "classic" ? recent.map((c) => c.title) : [];
       let history: string;
       if (director === "freedom") {
-        const memory = cfg.creativeMemory === false ? { ids: [], text: "" } : order ? await shotMemory(collectionsDir, recent) : await creativeMemory(collectionsDir, recent, theme, enhanced);
+        const memory = cfg.creativeMemory === false ? { ids: [], text: "" } : order ? await shotMemory(collectionsDir, recent) : await creativeMemory(collectionsDir, recent, theme, enhanced, collectionFormat === "thematic");
         batch.personalization.memoryApplied = !!memory.text;
         await saveCreativeMemory(batchDir, memory);
         history = memory.text;

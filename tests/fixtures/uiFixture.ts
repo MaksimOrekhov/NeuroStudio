@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import sharp from "sharp";
-import { buildApp } from "../../server/app.ts";
+import { buildApp, type AppDeps } from "../../server/app.ts";
 import { AutopilotRunner } from "../../server/runner.ts";
 import { createHash } from "node:crypto";
 import { MODELS, applyDepth, applyParams, loadWorkflow } from "../../src/comfy.ts";
@@ -222,7 +222,7 @@ export interface FakeBehaviour {
 }
 
 /** The real runner and API over a fake ComfyUI and a fake Codex. No GPU, no Codex process, no network. */
-export async function createFakeApp(opts: { fx: Awaited<ReturnType<typeof createFixture>>; port: number; behaviour?: FakeBehaviour; webDist?: string }) {
+export async function createFakeApp(opts: { fx: Awaited<ReturnType<typeof createFixture>>; port: number; behaviour?: FakeBehaviour; webDist?: string; tasteAnalysis?: AppDeps["tasteAnalysis"] }) {
   const b: FakeBehaviour = opts.behaviour ?? {};
   const seen = { plan: [] as unknown[], submit: 0 };
   const png = await placeholderPng(210, 1, 1, 320, 480);
@@ -289,6 +289,7 @@ export async function createFakeApp(opts: { fx: Awaited<ReturnType<typeof create
     port: opts.port,
     depthDir: opts.fx.depthDir,
     depthClient,
+    tasteAnalysis: opts.tasteAnalysis,
     repairClient: rf.client,
     webDist: opts.webDist,
     codexAvailable: async () => !b.codexDown,

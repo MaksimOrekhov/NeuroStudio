@@ -1,3 +1,8 @@
+import { acceptedTaste, acceptedTasteContext } from "./tasteRefresh.ts";
+import type { TasteVersion } from "../src/tasteAnalysis.ts";
+import { randomUUID } from "node:crypto";
+import { libraryRatings, summarizeTaste, type ExplicitTaste } from "./tasteProfile.ts";
+import { isTasteReason, type TasteReason } from "../src/tasteSignals.ts";
 import { localFindings } from "./tasteLocal.ts";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -20,6 +25,8 @@ interface State {
   edits: Record<string, Edit>;
   profile?: Profile;
   error?: string;
+  explicit?: ExplicitTaste[];
+  excludedSignals?: TasteReason[];
 }
 const file = (dir: string) => join(dir, ".personal-taste.json");
 const validKey = (key: string) => typeof key === "string" && /^[a-z][a-z0-9-]{0,79}$/.test(key) && key !== "constructor";
@@ -33,8 +40,13 @@ function clean(text: string) {
 
 async function load(dir: string): Promise<State> {
   try {
-    const state = JSON.parse(await readFile(file(dir), "utf8"));
+    const state: State = JSON.parse(await readFile(file(dir), "utf8"));
     if (state?.version !== 1 || typeof state.enabled !== "boolean" || !state.edits) throw new Error("Повреждён профиль вкуса");
+    if ((state.explicit !== undefined && (!Array.isArray(state.explicit) || state.explicit.length > 5
+      || state.explicit.some(v => typeof v?.id !== "string" || typeof v?.text !== "string" || v.text.length > 140)))
+      || (state.excludedSignals !== undefined && (!Array.isArray(state.excludedSignals) || !state.excludedSignals.every(isTasteReason)))) {
+      throw new Error("Повреждены настройки профиля вкуса");
+    }
     return state;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, enabled: false, edits: {} };
@@ -82,7 +94,7 @@ async function upgrade(dir: string, state: State, h: History) {
   }
 }
 
-function describe(state: State, h: History, format: CollectionFormat) {
+function describe(state: State, h: History, format: CollectionFormat, approved?: TasteVersion) {
   const p = state.profile;
   const old = p?.baseline;
   const { reviews, choices } = h.snapshot;
@@ -142,7 +154,12 @@ function describe(state: State, h: History, format: CollectionFormat) {
     return { ...f, counter, edit, groups, independent, confidence, manual, omission, disputed: conflicts.length > 0,
       observation: clean(edit?.text || f.text), selected: false, latest: sources.map(e => e.date).sort().at(-1) };
   });
-  const { preview, selected } = selectTaste(findings, analyzed, format);
+  const legacy = selectTaste(findings, analyzed, format);
+  const profile = summarizeTaste(libraryRatings(h.collections), state.explicit ?? [], state.excludedSignals ?? []);
+  const acceptedContext = acceptedTasteContext(approved ?? { id: 0, at: "", findings: [] }, profile.explicit);
+  const preview = approved || profile.explicit.length ? acceptedContext.text : legacy.preview;
+  const selected = approved ? acceptedContext.ids
+    : profile.explicit.length ? profile.explicit.map(v => v.id) : legacy.selected;
   const unmatched = Object.keys(state.edits).filter(key => !findings.some(f => f.key === key));
   const stats = { ...h.stats, pending: changed.size, removed, pendingChoices, invalid: invalid.length,
     applied: state.enabled ? selected.length : 0 };
@@ -151,18 +168,18 @@ function describe(state: State, h: History, format: CollectionFormat) {
     : findings.length ? "ready" : "empty";
   const reason = !state.enabled ? "disabled" : preview ? "included" : !p && state.error ? "error"
     : status === "ready" ? "no-eligible" : status;
-  const context = { enabled: state.enabled, built: !!p, status, reason, error: state.error, format,
+  const context = { enabled: state.enabled, built: !!approved || !!p, status, reason, error: state.error, format,
     mode: p?.mode, createdAt: p?.createdAt, hash: p?.hash, stats, invalid,
     omitted: findings.filter(f => f.omission).map(f => ({ key: f.key, reason: f.omission })),
     selected: state.enabled ? selected : [], text: state.enabled ? preview : "" };
-  return { ...context, context, unmatched, preview, findings, sources: h.reasons };
+  return { ...context, context, unmatched, preview, profile, findings, sources: h.reasons };
 }
 
 export async function tasteView(dir: string, format: CollectionFormat = "free") {
   const state = await load(dir);
   const history = await tasteEvidence(dir);
   await upgrade(dir, state, history);
-  return describe(state, history, format);
+  return describe(state, history, format, await acceptedTaste(dir));
 }
 
 export async function tasteContext(dir: string, format: CollectionFormat = "free") {
@@ -171,7 +188,7 @@ export async function tasteContext(dir: string, format: CollectionFormat = "free
     if (!state.enabled) return { enabled: false, built: !!state.profile, reason: "disabled", format, selected: [], text: "", error: state.error };
     const h = await tasteEvidence(dir);
     await upgrade(dir, state, h);
-    return describe(state, h, format).context;
+    return describe(state, h, format, await acceptedTaste(dir)).context;
   } catch (e) {
     return { enabled: null, built: false, reason: "error", format, error: (e as Error).message, selected: [], text: "" };
   }
@@ -179,6 +196,8 @@ export async function tasteContext(dir: string, format: CollectionFormat = "free
 
 const busy = new Set<string>();
 export type TasteAction = { action: "rebuild" | "local" } | { action: "toggle"; enabled: boolean }
+  | { action: "signal"; id: TasteReason; excluded: boolean }
+  | { action: "preference"; id?: string; text: string }
   | { action: "edit"; key: string; text: string; excluded: boolean; hash: string };
 
 export async function analyzeTaste(prompt: string) {
@@ -195,6 +214,20 @@ export async function updateTaste(dir: string, input: TasteAction, analyze = ana
     if (state.profile && !state.profile.baseline) await upgrade(dir, state, await tasteEvidence(dir));
     if (input?.action === "toggle" && typeof input.enabled === "boolean") {
       state.enabled = input.enabled;
+    } else if (input?.action === "signal" && isTasteReason(input.id) && typeof input.excluded === "boolean") {
+      const excluded = new Set(state.excludedSignals);
+      if (input.excluded) excluded.add(input.id);
+      else excluded.delete(input.id);
+      state.excludedSignals = [...excluded];
+    } else if (input?.action === "preference" && typeof input.text === "string" && input.text.length <= 140) {
+      const previous = state.explicit ?? [];
+      if (input.id !== undefined && !previous.some(v => v.id === input.id)) throw new Error("Предпочтение уже изменено или удалено");
+      const text = input.text.trim() ? clean(input.text) : "";
+      const next = input.id
+        ? previous.flatMap(v => v.id !== input.id ? [v] : text ? [{ ...v, text }] : [])
+        : text ? [...previous, { id: randomUUID(), text }] : previous;
+      if (next.length > 5) throw new Error("Сохраните до пяти личных пожеланий");
+      state.explicit = next;
     } else if (input?.action === "edit" && typeof input.excluded === "boolean" && validKey(input.key)) {
       if (!state.profile || input.hash !== state.profile.hash
         || !describe(state, await tasteEvidence(dir), format).findings.some(f => f.key === input.key)) throw new Error("Обновите профиль перед изменением");
