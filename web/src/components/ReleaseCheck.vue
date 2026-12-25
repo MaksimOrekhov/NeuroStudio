@@ -10,12 +10,13 @@ const file = (i: number) => {
   const p = props.view.draft.picks[i];
   return props.view.options.find((o) => o.frame === p.frame && o.variant === p.variant)!;
 };
+const mode=ref("manual");
 const rights = ref(false),
   publicOnly = ref(false);
 const bytes = (n: number) => n.toLocaleString("ru-RU") + " Б";
 function confirm() {
   if (!rights.value || !publicOnly.value) return;
-  emit("edit", "approve", { reviewId: report.value.reviewId, rights: true, publicOnly: true });
+  emit("edit", "publish", { mode:mode.value, reviewId: report.value.reviewId, rights: true, publicOnly: true });
 }
 </script>
 <template>
@@ -61,7 +62,13 @@ function confirm() {
         Локальный просмотр доступен до {{ new Date(report.preview.expiresAt).toLocaleTimeString("ru-RU") }} или до
         изменения выпуска.
       </p>
-      <p>При будущей отправке ветка и содержимое Pull Request могут стать публичными ещё до слияния.</p>
+      <p>При отправке ветка и содержимое Pull Request могут стать публичными ещё до слияния.</p>
+      <select class="input" aria-label="Режим публикации" v-model="mode" @change="rights=publicOnly=false">
+        <option value="manual">Создать PR · ручное слияние</option>
+        <option value="auto">Опубликовать после проверок</option>
+      </select>
+      <p v-if="mode==='auto'" class="warn">Разрешаю автоматически слить в main только эту версию выпуска после успешных проверок.</p>
+      <p v-else>После проверок вы сами решаете, когда слить PR.</p>
       <label><input type="checkbox" v-model="rights" /> У меня есть право публиковать выбранные работы</label>
       <label><input type="checkbox" v-model="publicOnly" /> Выпуск не содержит приватных материалов</label>
       <button
@@ -70,9 +77,9 @@ function confirm() {
         :disabled="!rights || !publicOnly || !!view.draft.approval"
         @click="confirm"
       >
-        Подтвердить выпуск
+        {{ mode==="auto"?"Опубликовать после проверок":"Создать Pull Request" }}
       </button>
-      <small>Только локальный статус. Отправки в GitHub не будет.</small>
+      <small>Ход отправки останется в Библиотеке.</small>
       <button class="link" @click="emit('edit', 'dismiss', {})">Вернуться к редактированию</button>
     </aside>
   </div>
@@ -93,9 +100,10 @@ aside {
 article {
   background: var(--bg);
 }
+aside select {width:100%;font-size:14px}
 aside > * {
   display: block;
-  margin-bottom: 18px;
+  margin-bottom: 12px;
 }
 section {
   display: grid;
@@ -126,5 +134,9 @@ small {
 summary {
   cursor: pointer;
   padding: 14px 0;
+}
+@media(max-height:850px){
+aside{padding:14px 18px;font-size:13px;line-height:1.35}
+aside > *{margin:0 0 9px}
 }
 </style>

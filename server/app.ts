@@ -41,6 +41,7 @@ export interface AppDeps {
   port: number;
   webDist?: string;
   publishingDir?: string;
+  publicationRemote?: import("./releaseRemote.ts").GitHub;
   releaseVision?: import("./releaseVision.ts").Vision;
   /** Thumbnail cache (default: ../thumbs next to the collections folder, inside output/). */
   thumbsDir?: string;
@@ -77,7 +78,7 @@ export function buildApp(d: AppDeps) {
   });
 
   publishing(app, d.publishingDir);
-  draftRoutes(app, d.collectionsDir, batchesDir, d.publishingDir, d.releaseVision);
+  draftRoutes(app, d.collectionsDir, batchesDir, d.publishingDir, d.releaseVision, undefined, d.publicationRemote);
   app.get("/api/status", async () => {
     let comfy: Record<string, unknown>;
     try {

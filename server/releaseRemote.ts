@@ -1,0 +1,337 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readFile, writeFile } from "node:fs/promises";
+import { isDeepStrictEqual as same } from "node:util";
+import type { Review } from "../src/releaseReview.ts";
+import { repository, runner, Failure } from "./publishing.ts";
+import { Changed, Stop, hash } from "./publicationGuard.ts";
+import type { Job, Evidence } from "./publication.ts";
+
+const index = "app/src/content/published.json";
+const remote = "https://github.com/" + repository + ".git";
+const site = "https://maksimorekhov.github.io/neuro-dreams-verse/";
+const sha = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{40}$/.test(v);
+function ensure(ok: unknown, reason = "Состав выпуска изменился. Проверьте выпуск заново."): asserts ok {
+  if (!ok) throw new Changed(reason);
+}
+export async function buildRelease(
+  tree: string,
+  folder: string,
+  r: Review,
+  draft: unknown,
+  signal: AbortSignal,
+): Promise<Evidence> {
+  const run = runner(signal),
+    app = join(tree, "app");
+  const git = (...args: string[]) => run("git", args, tree, "workspace");
+  const identity = await readFile(join(folder, "assignment.json"));
+  ensure((await git("rev-parse", "HEAD")) === r.base && !(await git("status", "--porcelain")));
+  for (const operation of ["prepare", "validate", "activate"]) {
+    const extra = operation === "activate" ? { base: r.base, approval: "APPROVE-" + r.reviewId } : {};
+    const result = JSON.parse(
+      await run(
+        process.execPath,
+        ["--experimental-strip-types", "scripts/studio.mjs", folder],
+        app,
+        "cli",
+        JSON.stringify({ version: 1, operation, draft, ...extra }),
+      ),
+    );
+    const data = result.data;
+    ensure(
+      result.version === 1 &&
+        result.ok === true &&
+        data.base === r.base &&
+        data.reviewId === r.reviewId &&
+        same(data.entry, r.entry) &&
+        same(data.assets, r.assets) &&
+        same(identity, await readFile(join(folder, "assignment.json"))),
+    );
+  }
+  const files = [index, ...r.assets.map((a) => "app/public/" + a.url.slice(2))];
+  for (const [i, a] of r.assets.entries()) {
+    const b = await readFile(join(tree, files[i + 1]));
+    ensure(b.length === a.bytes && hash(b) === a.sha256);
+  }
+  await git("add", "--", ...files);
+  const changes = (await git("diff", "--cached", "--name-status", "--no-renames")).split(/\r?\n/);
+  ensure(same(changes.sort(), files.map((f, i) => (i ? "A" : "M") + "\t" + f).sort()));
+  await git(
+    "-c",
+    "user.name=NeuroStudio",
+    "-c",
+    "user.email=neurostudio@users.noreply.github.com",
+    "-c",
+    "commit.gpgSign=false",
+    "commit",
+    "-m",
+    "Publish reviewed gallery edition",
+  );
+  const expected = join(folder, "expected.json");
+  await writeFile(expected, JSON.stringify({ entry: r.entry, assets: r.assets, base: r.base }), {
+    mode: 0o600,
+  });
+  const report = JSON.parse(
+    await run(
+      process.execPath,
+      ["--experimental-strip-types", "scripts/release-gate.mjs", r.base, expected],
+      app,
+      "cli",
+    ),
+  );
+  const head = await git("rev-parse", "HEAD");
+  ensure(
+    sha(head) &&
+      report.revision === head &&
+      same(report.assets, r.assets) &&
+      same(report.paths, [...files].sort()) &&
+      (await git("rev-parse", "HEAD^")) === r.base,
+  );
+  ensure(
+    report.links.length === r.entry.works.length + 1 &&
+      report.links.every((x: string) => /^#\/(collections\/|wallpapers\?art=)[a-z0-9-]+$/.test(x)),
+  );
+  return { sha: head, entry: r.entry, assets: r.assets, routes: report.links, files };
+}
+type State = { pr?: number; head?: string; merged?: string; clean?: boolean };
+type Live = { links?: string[]; message: string };
+export class GitHub {
+  protected async api(signal: AbortSignal, path: string, filter = ".", body?: object, method = "POST") {
+    const args = [
+      "api",
+      "--hostname",
+      "github.com",
+      "repos/" + repository + path,
+      "--jq",
+      filter + " | @json",
+    ];
+    if (body) args.push("-X", method, "--input", "-");
+    return JSON.parse(
+      await runner(signal)("gh", args, tmpdir(), "github", body ? JSON.stringify(body) : undefined),
+    );
+  }
+  async permissions(j: Job, s: AbortSignal) {
+    if ((await this.api(s, "", ".permissions.push")) !== true) throw new Failure("rights");
+    const main = await this.api(s, "/branches/main", "{sha:.commit.sha,protected}");
+    if (j.mode === "auto" && main.protected !== false) {
+      // Protected branches must not rely on an administrator's ability to override blocked checks.
+      const role = await this.api(s, "", ".permissions");
+      if (role.admin !== false || role.maintain !== false)
+        throw new Stop("Для защищённой main требуется проверка прав. Используйте ручное слияние.");
+    }
+    ensure(main.sha === j.approval.base, "Основная ветка изменилась. Подготовьте новый просмотр.");
+  }
+  async push(tree: string, j: Job, s: AbortSignal) {
+    await runner(s)(
+      "git",
+      [
+        "-c",
+        "credential.helper=",
+        "-c",
+        "credential.helper=!gh auth git-credential",
+        "push",
+        "--no-follow-tags",
+        remote,
+        j.proof!.sha + ":refs/heads/" + j.branch,
+      ],
+      tree,
+      "github",
+    );
+  }
+  async inspect(j: Job, s: AbortSignal): Promise<State> {
+    const pulls = await this.api(
+      s,
+      "/pulls?state=all&head=MaksimOrekhov:" + encodeURIComponent(j.branch),
+      "map(.number)",
+    );
+    ensure(pulls.length <= 1 && (!j.pr || j.pr === pulls[0]), "Состав Pull Request изменился.");
+    if (!pulls.length) {
+      const refs = await this.api(s, "/git/matching-refs/heads/" + j.branch, "map({ref,sha:.object.sha})");
+      ensure(
+        !refs.length || (refs.length === 1 && refs[0].ref === "refs/heads/" + j.branch && sha(refs[0].sha)),
+      );
+      return { head: refs[0]?.sha };
+    }
+    const pr = pulls[0];
+    ensure(Number.isSafeInteger(pr) && pr > 0);
+    const p = await this.api(
+      s,
+      "/pulls/" + pr,
+      "{state,merged,merge_commit_sha,mergeable,mergeable_state,draft,commits,changed_files,head:.head.sha,branch:.head.ref,repo:.head.repo.full_name,base:.base.ref,target:.base.repo.full_name,baseSha:.base.sha}",
+    );
+    ensure(
+      j.proof &&
+        p.repo === repository &&
+        p.target === repository &&
+        p.base === "main" &&
+        p.branch === j.branch &&
+        p.head === j.proof.sha,
+      "Цель или коммит PR изменён.",
+    );
+    if (p.merged === true && sha(p.merge_commit_sha)) return { pr, merged: p.merge_commit_sha };
+    if (p.merged === true) throw new Failure("github");
+    ensure(
+      p.state === "open" && !p.draft && p.commits === 1 && p.baseSha === j.approval.base,
+      "PR закрыт, изменён или требует новой проверки.",
+    );
+    const files: { filename: string; status: string }[] = [];
+    for (let page = 1; files.length < j.proof.files.length; page++) {
+      const part = await this.api(
+        s,
+        "/pulls/" + pr + "/files?per_page=100&page=" + page,
+        "map({filename,status})",
+      );
+      ensure(Array.isArray(part) && part.length > 0);
+      files.push(...part);
+    }
+    ensure(
+      p.changed_files === j.proof.files.length &&
+        files.length === p.changed_files &&
+        j.proof.files.every((f, i) =>
+          files.some((x) => x.filename === f && x.status === (i ? "added" : "modified")),
+        ),
+    );
+    if (p.mergeable === false || p.mergeable_state === "dirty")
+      throw new Changed("Ветка конфликтует с main. Повторите проверку.");
+    return { pr, head: p.head, clean: p.mergeable === true && p.mergeable_state === "clean" };
+  }
+  async create(j: Job, s: AbortSignal) {
+    const n = await this.api(s, "/pulls", ".number", {
+      head: j.branch,
+      base: "main",
+      title: "Publish reviewed gallery edition",
+      body: "Reviewed public catalog entry and WebP assets.",
+    });
+    ensure(Number.isSafeInteger(n) && n > 0);
+    return n as number;
+  }
+  async ci(j: Job, s: AbortSignal) {
+    const head = j.proof!.sha;
+    for (const [workflow, name] of [
+      ["quality", "verify"],
+      ["backend", "backend"],
+    ]) {
+      const runs = await this.api(
+        s,
+        "/actions/workflows/" + workflow + ".yml/runs?event=pull_request&head_sha=" + head,
+        ".workflow_runs | map({id,head_sha,head_branch,status,conclusion,prs:[.pull_requests[].number]})",
+      );
+      const r = runs[0];
+      if (
+        !r ||
+        r.head_sha !== head ||
+        r.head_branch !== j.branch ||
+        !r.prs.includes(j.pr) ||
+        r.status !== "completed"
+      )
+        return "Ожидаем " + name;
+      if (r.conclusion !== "success")
+        throw new Stop("Проверка " + name + " не прошла. Откройте PR и повторите CI.");
+      ensure(Number.isSafeInteger(r.id));
+      const jobs = await this.api(
+        s,
+        "/actions/runs/" + r.id + "/jobs",
+        '.jobs | map({name,head_sha,conclusion,steps:[.steps[]|select(.conclusion=="success")|.name]})',
+      );
+      if (
+        !jobs.some(
+          (x: any) =>
+            x.name === name &&
+            x.head_sha === head &&
+            x.conclusion === "success" &&
+            (name !== "verify" || x.steps.includes("Check release-only changes against the merge base")),
+        )
+      )
+        return "Нет обязательной проверки " + name;
+    }
+    return "Проверки пройдены";
+  }
+  async merge(j: Job, s: AbortSignal) {
+    ensure(j.mode === "auto" && j.approval.mode === "auto" && j.pr && j.proof);
+    const result = await this.api(
+      s,
+      "/pulls/" + j.pr + "/merge",
+      "{merged,sha}",
+      {
+        sha: j.proof.sha,
+        merge_method: "squash",
+        commit_title: "Publish reviewed gallery edition",
+        commit_message: "Reviewed catalog and WebP assets.",
+      },
+      "PUT",
+    );
+    ensure(result.merged === true && sha(result.sha), "GitHub не разрешил слияние.");
+    return result.sha as string;
+  }
+  protected async get(path: string, s: AbortSignal) {
+    const res = await fetch(new URL(path, site), {
+      signal: AbortSignal.any([s, AbortSignal.timeout(12000)]),
+      cache: "no-store",
+      redirect: "error",
+    });
+    if (!res.ok) throw new Error();
+    return res;
+  }
+  async live(j: Job, s: AbortSignal): Promise<Live> {
+    const proof = j.proof!,
+      rev = await this.api(s, "/branches/main", ".commit.sha");
+    ensure(sha(rev) && sha(j.merged));
+    if (rev !== j.merged && (await this.api(s, "/compare/" + j.merged + "..." + rev, ".status")) !== "ahead")
+      throw new Stop("Слияние отсутствует в main.");
+    const runs = await this.api(
+      s,
+      "/actions/workflows/quality.yml/runs?branch=main&head_sha=" + rev,
+      ".workflow_runs | map({id,status,conclusion,head_sha})",
+    );
+    const run = runs[0];
+    if (!run || run.head_sha !== rev || run.status !== "completed")
+      return { message: "Ожидаем обновление Pages" };
+    ensure(Number.isSafeInteger(run.id));
+    if (run.conclusion !== "success")
+      throw new Stop("Сбой deployment. Проверьте Actions и повторите проверку.");
+    const jobs = await this.api(
+      s,
+      "/actions/runs/" + run.id + "/jobs",
+      ".jobs | map({name,head_sha,conclusion})",
+    );
+    if (
+      !["verify", "deploy", "readback"].every((name) =>
+        jobs.some((x: any) => x.name === name && x.head_sha === rev && x.conclusion === "success"),
+      )
+    )
+      return { message: "Ожидаем deployment и проверку маршрутов" };
+    const content = await this.api(s, "/contents/" + index + "?ref=" + rev, ".content");
+    const catalog = JSON.parse(Buffer.from(content, "base64").toString());
+    if (!catalog.some((e: unknown) => same(e, proof.entry)))
+      throw new Stop("Утверждённый выпуск отсутствует в каталоге main.");
+    const marker = await (await this.get("revision.json?rev=" + rev, s)).json();
+    if (marker.revision !== rev) return { message: "Ожидаем обновление кеша Pages" };
+    if (
+      !marker.releases.some(
+        (r: any) =>
+          same(r.links, proof.routes) &&
+          same(r.assets, proof.assets) &&
+          r.release === Reflect.get(proof.entry.release, "id"),
+      )
+    )
+      return { message: "Выпуск отсутствует в опубликованном каталоге" };
+    for (const path of proof.routes) {
+      const html = await (await this.get(path, s)).text();
+      if (!html.includes('id="app"') || !html.includes('content="' + rev + '"'))
+        return { message: "Ожидаем обновление страниц" };
+    }
+    for (const a of proof.assets) {
+      const bytes = await this.get(a.url, s)
+        .then(async (r) => Buffer.from(await r.arrayBuffer()))
+        .catch(() => null);
+      if (!bytes || bytes.length !== a.bytes || hash(bytes) !== a.sha256)
+        return { message: "Часть изображений недоступна или изменилась" };
+    }
+    if ((await this.api(s, "/branches/main", ".commit.sha")) !== rev)
+      return { message: "Проверяем более новую версию сайта" };
+    return {
+      message: rev === j.merged ? "Pages проверен" : "Проверена более новая версия сайта",
+      links: proof.routes.map((x) => site + x),
+    };
+  }
+}

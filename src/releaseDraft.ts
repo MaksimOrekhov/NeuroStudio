@@ -26,6 +26,7 @@ export interface ReleaseDraft {
   status: "empty" | "blocked" | "draft";
   publishedAt?:string;
   approval: null | {
+    mode?:"manual"|"auto"; assignmentHash?:string;
     repository:string; base:string; reviewId:string; content:string;
     revision:number; at:string; rights:true; publicOnly:true;
   };
@@ -42,5 +43,6 @@ export interface DraftView {
 
 export type DraftSummary = Pick<ReleaseDraft, "draftId" | "collectionId" | "updatedAt" | "status" | "revision"> & {
   count: number;
+  locked?:boolean;
   broken?: boolean;
 };

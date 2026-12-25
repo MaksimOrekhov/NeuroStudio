@@ -192,6 +192,7 @@ async function launch(app: string, workspace: string, draft: ReturnType<typeof p
 }
 
 type Session = {
+  identity?:string;
   review: Review;
   revision: number;
   content: string;
@@ -252,6 +253,7 @@ export class Reviews {
     if (!(Date.parse(review.preview.expiresAt) > Date.now()))
       throw new DraftError("Срок предпросмотра истёк. Повторите подготовку.", 410);
   }
+  assigned(id:string){return this.sessions.get(id)?.identity}
   assertPending(d:ReleaseDraft,id:string) {
     const review=this.sessions.get(d.draftId)?.review;
     if(!review || review.reviewId!==id)
@@ -287,6 +289,7 @@ export class Reviews {
     read: (p: DraftPick) => Promise<Buffer>,
     assignment: string | undefined,
     signal: AbortSignal,
+    publish?: (tree:string,folder:string,review:Review)=>Promise<void>,
   ) {
     const draft = projection(d);
     const saved = await savedCapabilities(this.publishingDir);
@@ -331,8 +334,15 @@ export class Reviews {
       if ((await main(signal)) !== base)
         throw new DraftError("Основная ветка сайта изменилась. Повторите проверку.");
       signal.throwIfAborted();
+      if(publish){
+        stop();
+        if(identity!==assignment) throw new DraftError("Изменилось назначение работ.");
+        try {await publish(join(this.tree.root,"checkout"),folder,result.review);}
+        catch(e){await this.close();throw e;}
+        return {review:result.review,identity};
+      }
       this.stop(d.draftId);
-      const session: Session = { ...result, content: fingerprint(d), revision: d.revision };
+      const session: Session = { ...result, identity, content: fingerprint(d), revision: d.revision };
       this.sessions.set(d.draftId, session);
       const dispose = () => {
         if (this.sessions.get(d.draftId) === session) this.stop(d.draftId);
@@ -343,7 +353,7 @@ export class Reviews {
       return { review: result.review, identity };
     } catch (e) {
       stop?.();
-      if (e instanceof DraftError) throw e;
+      if (publish || e instanceof DraftError) throw e;
       throw new DraftError(
         e instanceof Failure
           ? e.message

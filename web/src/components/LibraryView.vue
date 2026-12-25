@@ -7,6 +7,8 @@ import ErrorNote from "./ErrorNote.vue";
 import CollectionDetail from "./CollectionDetail.vue";
 import Thumb from "./Thumb.vue";
 import ReviewIcon from "./ReviewIcon.vue";
+import PublicationStatus from "./PublicationStatus.vue";
+import {ref as vueRef} from "vue"
 import ReleaseDrafts from "./ReleaseDrafts.vue";
 
 const state = ui.library;
@@ -24,6 +26,7 @@ watch(() => ui.openCollection, id => {
     if (!ui.openCollection && ui.view === "library") window.scrollTo(0, y);
   });
 }, { immediate: true, flush: "post" });
+const releases=vueRef<InstanceType<typeof ReleaseDrafts>>()
 </script>
 
 <template>
@@ -35,7 +38,7 @@ watch(() => ui.openCollection, id => {
   <div v-else class="lib">
     <div class="toolbar">
       <h1>Библиотека <small>{{ nPlural(app.collections.length, W.collection) }}</small></h1>
-      <ReleaseDrafts />
+      <ReleaseDrafts ref="releases" />
       <label class="search">
         <ReviewIcon name="search" />
         <input v-model="state.query" class="input" type="search" placeholder="Поиск по названию" aria-label="Поиск по названию коллекции" />
@@ -46,6 +49,7 @@ watch(() => ui.openCollection, id => {
         <option value="rating">По оценке</option>
       </select>
     </div>
+    <PublicationStatus @open="releases?.open($event)"/>
     <div class="filters" role="group" aria-label="Фильтр коллекций">
       <button v-for="f in filters" :key="f.id" :aria-pressed="state.filter === f.id" @click="state.filter = f.id">
         {{ f.label }} <span>{{ f.n }}</span>
