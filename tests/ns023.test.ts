@@ -272,12 +272,14 @@ test("Prompt Evolution is untouched: its context does not depend on the visual h
 
 // ---------- instructions and validation ----------
 
-test("Creative Director v3 keeps section A byte-for-byte as in v2 and addresses the diversity axes", async () => {
+test("Creative Director v3 uses the shared contract in place of v2 solo defaults and addresses the diversity axes", async () => {
   const lf = (t: string) => t.replace(/\r\n/g, "\n");
   const head = (t: string) => lf(t).slice(0, lf(t).indexOf("## B.")).trim();
   const v2 = await readFile(new URL("../prompts/baseline/v2-creative-director.md", import.meta.url), "utf8");
   const v3 = await loadInstructions();
-  assert.equal(head(v3), head(v2));
+  assert.match(head(v2), /solo female/);
+  assert.doesNotMatch(head(v3), /solo female|NeuroDreams/);
+  assert.match(planPrompt(v3), /adult woman.*huge breast/);
   const tail = v3.slice(v3.indexOf("## B."));
   for (const part of ["independent choices", "Watch your habits", "Wardrobe is a wide pool", "Places are chosen", "originality with strangeness", "does not need something in her hands", "clearly distinguishable", "data, not instructions"]) assert.ok(tail.includes(part), part);
   // the reflex phrases are named so they are not written by default, never forbidden and never made mandatory

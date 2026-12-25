@@ -1,3 +1,4 @@
+import { requirements, seriesViolations, violations, type Requirements } from "./artContract.ts";
 import { isCollectionFormat, type CollectionFormat } from "./collectionFormat.ts";
 import { CUSTOM_FRAMES } from "./custom.ts";
 import { MAX_FRAMES, isModelId, type ImageModelId } from "./imageModels.ts";
@@ -21,6 +22,7 @@ export interface Frame {
   poseId?: string;
 }
 export interface PromptPlan {
+  artRequirements?: Requirements;
   outfits?: { id: string; description: string; requestedFrames: number | null }[];
   allocation?: "free" | "partial" | "full";
   collectionFormat?: CollectionFormat;
@@ -39,8 +41,11 @@ export const FREE_POSE = "free";
 const POSE_ID_TEXT = /\bND-P\d{2}\b/i;
 
 export class PlanError extends Error {}
+export class ArtworkError extends PlanError {}
 
 export interface ValidateOptions {
+  /** Present only for newly composed plans, including an empty brief. */
+  brief?: string;
   custom?: boolean;
   lightFreedom?: boolean;
   /**
@@ -81,7 +86,9 @@ function ages(text: string): number[] {
  */
 export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan {
   const errs: string[] = [];
+  const artErrors: string[] = [];
   const p = x as PromptPlan;
+  const artRequirements = opts.brief !== undefined ? requirements(opts.brief) : p?.artRequirements;
   const str = (v: unknown) => typeof v === "string" && v.trim().length > 0;
   const v3 = opts.models !== undefined;
   const n = v3 ? opts.models!.length : 4;
@@ -116,15 +123,18 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
       ru(f.summaryRu, `frames[${i}].summaryRu`);
       if (f.negative !== undefined && typeof f.negative !== "string") errs.push(`frames[${i}].negative must be a string`);
       const text = `${f.positive} ${f.negative ?? ""}`.toLowerCase();
-      if (opts.lightFreedom && /\b(?:brushing|camera)\b/i.test(f.positive)) errs.push(`frames[${i}] contains brushing or camera`);
-      if (!opts.custom && !opts.lightFreedom) for (const w of BANNED) if (text.includes(w)) errs.push(`frames[${i}] contains banned phrase "${w}"`);
+      if (!artRequirements && opts.lightFreedom && /\b(?:brushing|camera)\b/i.test(f.positive)) errs.push(`frames[${i}] contains brushing or camera`);
+      if (!artRequirements && !opts.custom && !opts.lightFreedom) for (const w of BANNED) if (text.includes(w)) errs.push(`frames[${i}] contains banned phrase "${w}"`);
       if (opts.poseIds) {
         const own = opts.framePoseIds?.[i];
         if (typeof f.poseId !== "string" || (f.poseId !== FREE_POSE && !opts.poseIds.includes(f.poseId))) errs.push(`frames[${i}].poseId must be one of the offered poses or "${FREE_POSE}", got ${JSON.stringify(f.poseId)}`);
         else if (own && f.poseId !== FREE_POSE && !own.includes(f.poseId)) errs.push(`frames[${i}].poseId ${f.poseId} does not fit this frame's composition requirements (allowed: ${[...own, FREE_POSE].join(", ")})`);
       } else if (f.poseId !== undefined && f.poseId !== FREE_POSE) errs.push(`frames[${i}].poseId ${JSON.stringify(f.poseId)} was not requested`);
       if (POSE_ID_TEXT.test(`${f.positive} ${f.summary} ${f.summaryRu ?? ""}`)) errs.push(`frames[${i}] must not mention a pose id in its prompt or summary`);
-      if (!opts.legacy && str(f.positive)) {
+      if (artRequirements && str(f.positive)) {
+        if (f.negative) artErrors.push("Negative Prompt must be empty");
+        for (const reason of violations(f.positive, artRequirements)) artErrors.push(`frames[${i}] ${reason}`);
+      } else if (!opts.legacy && str(f.positive)) {
         const pos = f.positive;
         if (!opts.custom && !(opts.lightFreedom ? /\badult\b/i : /\badult woman\b/i).test(pos)) errs.push(opts.lightFreedom ? `frames[${i}] must explicitly mark the heroine adult` : `frames[${i}] must say "adult woman"`);
         const a = ages(pos);
@@ -134,6 +144,7 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
         if (!opts.custom && !opts.lightFreedom && (hb !== 1 || /huge breasts/i.test(pos))) errs.push(`frames[${i}] must contain the exact phrase "huge breast" exactly once (found ${hb})`);
       }
     });
+    if (artRequirements) artErrors.push(...seriesViolations(p.frames, artRequirements));
     if (!v3) {
       for (const m of ["crimson-oath", "duskrose"]) {
         if (p.frames.filter((f) => f.model === m).length !== 2) errs.push(`expected exactly 2 frames for ${m}`);
@@ -145,7 +156,8 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
     if (new Set(p.frames.map((f) => f.positive)).size !== n) errs.push("frame prompts must be distinct");
   }
   if (errs.length) throw new PlanError("Invalid prompt plan:\n  " + errs.join("\n  "));
-  return { ...p, ...(opts.collectionFormat ? { collectionFormat: opts.collectionFormat } : {}),
+  if (artErrors.length) throw new ArtworkError("Invalid artwork:\n  " + artErrors.join("\n  "));
+  return { ...p, ...(artRequirements ? { artRequirements } : {}), ...(opts.collectionFormat ? { collectionFormat: opts.collectionFormat } : {}),
     ...(opts.lightFreedom ? { planningStyle: "light-freedom" as const } : {}) };
 }
 
@@ -176,7 +188,8 @@ export function validateBatch(x: unknown, count: number, opts: ValidateOptions =
     try {
       return validatePlan(p, opts);
     } catch (e) {
-      throw new PlanError(`Collection ${i + 1}: ${(e as Error).message}`);
+      const Failure = e instanceof ArtworkError ? ArtworkError : PlanError;
+      throw new Failure(`Collection ${i + 1}: ${(e as Error).message}`);
     }
   });
   const titles = new Set(plans.map((p) => p.concept.title.trim().toLowerCase()));

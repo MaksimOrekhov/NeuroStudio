@@ -1,6 +1,6 @@
 ---
 name: neurostudio-anima
-description: Optional Anima prompt craft for one adult heroine, with local reference lookup.
+description: Optional Anima prompt craft for the requested adult cast, with local reference lookup.
 license: CC-BY-SA-4.0
 ---
 # NeuroStudio Anima · 1.1

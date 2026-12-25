@@ -79,7 +79,7 @@
           },
           "heroine": {
             "type": "string",
-            "description": "Visual identity of the heroine in this image, in Russian"
+            "description": "Visual identity of each requested character in this image, in Russian"
           },
           "positive": {
             "type": "string",

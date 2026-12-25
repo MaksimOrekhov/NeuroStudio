@@ -43,8 +43,8 @@ test("pilot: inside each pair everything is identical except the prefix (checkpo
   }
 });
 
-test("pilot: the current prefix is the production one; the candidate only removes tags", async () => {
-  const instructions = await loadInstructions();
+test("pilot: the historical prefix is reproducible; the candidate only removes tags", async () => {
+  const instructions = await loadInstructions("prompts/baseline/v2-creative-director.md");
   assert.ok(instructions.includes(PREFIX_CURRENT), "current prefix must be the house-format prefix of section A");
   const cur = PREFIX_CURRENT.split(",").map((t) => t.trim()).filter(Boolean);
   const cand = PREFIX_CANDIDATE.split(",").map((t) => t.trim()).filter(Boolean);

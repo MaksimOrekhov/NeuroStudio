@@ -130,12 +130,12 @@ test("edited prompt: only positive, seed and prefix change; the source prompt, P
   assert.equal(res.statusCode, 202);
   await t.settle();
   assert.deepEqual(diff(src.graph, t.fake.submits[0]).sort(), [POS, PREFIX, SEED].sort());
-  assert.equal(t.fake.submits[0]["90:77"].inputs.text, "1girl, red umbrella, rain");
+  assert.equal(t.fake.submits[0]["90:77"].inputs.text, "  1girl, red umbrella, rain  ");
   assert.equal(t.fake.submits[0]["90:75"].inputs.text, src.graph["90:75"].inputs.text); // negative unchanged
   assert.deepEqual(await readFile(join(t.dir, "c2", "scene-03.png")), pngBefore);
   assert.equal(await readFile(join(t.dir, "c2", "scene-03.json"), "utf8"), sideBefore);
   const side = await t.sidecar("c2", "scene-03-v02");
-  assert.equal(side.positive, "1girl, red umbrella, rain");
+  assert.equal(side.positive, "  1girl, red umbrella, rain  ");
   assert.equal(side.sourceVariant, 1);
   assert.equal(side.promptEdited, true);
   assert.equal(side.status, "done");

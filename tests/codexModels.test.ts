@@ -91,5 +91,5 @@ test("mock CLI receives the selection once per batch (no retry); without selecti
   assert.equal(calls.length, 2);
   const i = calls[0].indexOf("exec");
   assert.deepEqual(calls[0].slice(i, i + 5), ["exec", "-m", "m-big", "-c", 'model_reasoning_effort="high"']);
-  assert.ok(!calls[1].includes("-c"));
+  assert.ok(!calls[1].some(arg => arg.startsWith("model_reasoning_effort=")));
 });

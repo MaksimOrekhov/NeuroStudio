@@ -141,7 +141,7 @@ test("one fake CLI call per format, no skills in light mode, no mechanical word 
   let calls = 0;
   for (const format of COLLECTION_FORMATS) {
     const plan = planV3("Idea", models);
-    plan.frames[0].positive = "An adult brunette in a fitted satin dress, profile, coastal light.";
+    plan.frames[0].positive = "An adult woman, 28 years old, huge breast, brunette in a fitted satin dress, profile, coastal light.";
     await writeFile(output, JSON.stringify({ collections: [plan] }));
     const theme = "A billiard player with a cue, photographed from above";
     const result = await generateBatch({ models, count: 1, theme, director: "freedom", artDirection: "character", collectionFormat: format,

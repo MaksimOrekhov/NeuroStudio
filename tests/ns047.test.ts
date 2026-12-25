@@ -67,7 +67,7 @@ test("Clean Face covers both modes, all formats and explicit exceptions without 
   for (const enhanced of [false, true]) {
     const instructions = await artisticInstructions("freedom", enhanced);
     assert.equal(instructions.includes("$neurostudio-anima"), enhanced);
-    assert.equal(instructions.includes("simple, unobtrusive background"), !enhanced);
+    assert.match(planPrompt(instructions), /simple, unobtrusive background/);
     for (const format of COLLECTION_FORMATS) {
       const prompt = planPrompt(instructions, "mole under eye", [], 1, undefined, ["crimson-oath-v03", "duskrose"],
         true, "old feedback", "old history", "", "freedom", format);
