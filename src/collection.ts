@@ -1,4 +1,4 @@
-import { violations, type Requirements } from "./artContract.ts";
+import { sceneRules, violations, type Requirements } from "./artContract.ts";
 import { executablePrompt, type NegativeState } from "./negativePrompt.ts";
 import { randomInt, randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
@@ -69,7 +69,7 @@ export function buildJobs(plan: PromptPlan, base: Graph, slug: string, variation
       // NS-027: every seed variant of a frame gets the same decision; the map is added to this job's own copy only.
       const d = depth?.get(f.frame);
       const graph = d?.params ? applyDepth(params, d.params) : params;
-      checkArtwork(graph, plan.artRequirements);
+      if (plan.artRequirements) checkArtwork(graph, sceneRules(plan.artRequirements, f.frame, f.intent, plan.frames));
       const pose = framePose(f.poseId, poseCatalogVersion);
       jobs.push({ frame: f.frame, variant, file, model: f.model, seed, summary: f.summary, graph, ...(pose ? { pose } : {}), ...(d ? { conditioning: structuredClone(d.conditioning) } : {}) });
     }
@@ -226,7 +226,8 @@ export async function runCollection(opts: {
       const tj = Date.now();
       log(`[${i + 1}/${jobs.length}] ${name} ${job.model}: submitting`);
       const checkedPrompt = executablePrompt(job.graph);
-      checkArtwork(checkedPrompt.graph, plan.artRequirements);
+      const artRequirements = plan.artRequirements && sceneRules(plan.artRequirements, job.frame, plan.frames[job.frame - 1].intent, plan.frames);
+      checkArtwork(checkedPrompt.graph, artRequirements);
       rec.negativePrompt = checkedPrompt.state;
       rec.promptId = await client.submit(checkedPrompt.graph, randomUUID()); // failure here: nothing was accepted
       rec.status = "submitted";
@@ -245,7 +246,7 @@ export async function runCollection(opts: {
       await writeAtomic(join(dir, `${name}.png`), png);
       await writeAtomic(
         join(dir, `${name}.json`),
-        JSON.stringify({ artRequirements: plan.artRequirements, frame: job.frame, model: job.model, summary: job.summary, variant: job.variant, seed: job.seed, ...(job.pose ? { pose: job.pose } : {}), ...(job.conditioning ? { conditioning: job.conditioning } : {}), promptId: rec.promptId, seconds, image: images[0], graph: checkedPrompt.graph, negativePrompt: rec.negativePrompt, history }, null, 2),
+        JSON.stringify({ artRequirements, frame: job.frame, model: job.model, summary: job.summary, variant: job.variant, seed: job.seed, ...(job.pose ? { pose: job.pose } : {}), ...(job.conditioning ? { conditioning: job.conditioning } : {}), promptId: rec.promptId, seconds, image: images[0], graph: checkedPrompt.graph, negativePrompt: rec.negativePrompt, history }, null, 2),
       );
       rec.png = `${name}.png`;
       rec.seconds = seconds;

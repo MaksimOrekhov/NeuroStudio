@@ -1,3 +1,4 @@
+import { clauses, scopeBrief, validIntent, type Intent } from "./sceneIntent.ts";
 import type { CollectionFormat } from "./collectionFormat.ts";
 
 const adult = "adult woman";
@@ -25,7 +26,7 @@ export const artContract = [
 
 // Classify whole features, never delete words from prose. Keep allowances independent.
 const features = {
-  neck: /\b(?:(?:long|lengthened|elongated|extended|stretched|elongate|swan(?:[- ]?like|'s)?)(?:[,\s-]+(?:and|elegant|graceful|slender|slim|delicate|beautiful|supple|thin|swan-like))*[,\s-]+neck(?:ed)?(?![- ](?:lace|tie|strap|line|ribbons|laces|guitar|wrap|band|chain|scarf|ribbon|pendant|bow|collar|hair|jewelry|of)\b)|neck (?:is |looks |appears |held )?(?:very |unusually |gracefully )?(?:long|elongated|stretched|lengthened)|neck like a swan)\b|(?:длинн|вытянут|удлин[её]н|лебедин)\p{L}* (?:изящн\p{L}* )?ше[яиюе]/iu,
+  neck: /\b(?:(?:long|lengthened|elongated|extended|stretched|elongate|swan(?:[- ]?like|'s)?)(?:[,\s-]+(?:and|elegant|graceful|slender|slim|delicate|beautiful|supple|thin|swan-like))*[,\s-]+neck(?:ed)?(?![- ](?:lace|tie|strap|line|ribbons|laces|guitar|wrap|band|chain|scarf|ribbon|pendant|bow|collar|hair|jewelry|of)\b)|neck (?:is |looks |appears |held )?(?:very |unusually |gracefully )?(?:long|elongated|stretched|lengthened)|neck like a swan)\b|(?:длинн|вытянут|удлин|лебедин)\p{L}* (?:изящн\p{L}* )?ше[яиюе]/iu,
   shortNeck: /\bshort(?:ened)?[ -]neck\b|коротк\p{L}* ше[яиюе]/iu,
   waist: /\b(?:(?:unnaturally|implausibly|impossibly|extremely|unrealistically|overly|excessively|absurdly) (?:narrow|small|slim|thin|tiny)|wasp(?:-like)?|pencil-thin|impossibly cinched)[ -]waist\b|(?:неестественно|чрезмерно) (?:тонк|узк)\p{L}* тали/iu,
   proportions: /\b(?:exaggerated|distorted|unnatural|unrealistic|extreme|overstated|caricatured) (?:body |anatomical |hourglass )?proportions\b|(?:утрирован|преувеличен|неестествен)\p{L}* пропорц/iu,
@@ -41,7 +42,9 @@ const separate = /по очереди|по одной|в разных кадра
 const cues = {
   profile: [/строг\p{L}* (?:в )?профил|строго в профиль|strict (?:side )?profile/iu, /\bprofile\b/i, /front(?:al)? view|three.quarter|direct eye contact|looking at (?:the )?viewer/i],
   unsmiling: [/без улыб|не улыба|no smile|without (?:a )?smil|unsmiling/i, null, /\b(?:smil(?:e|es|ing)|grin(?:s|ning)?|smirk(?:s|ing)?)\b/i],
-  full: [/в полный рост|full[- ](?:body|length)|head.to.toe/i, /full[- ](?:body|length|figure)|head.to.(?:toe|foot|feet)|from head to (?:her )?(?:feet|toes)/i, /(?:waist|chest)[- ]up|close[- ]?up|bust shot/i],
+  waist: [/по пояс|waist[- ]up/i, /waist[- ]up|from (?:the )?waist up/i, /full[- ](?:body|length)/i],
+  portrait: [/портрет|portrait/i, /portrait|close[- ]?up|(?:waist|chest)[- ]up|headshot/i, /full[- ](?:body|length)|head.to.toe/i],
+  full: [/(?:в полный рост|полного роста)|full[- ](?:body|length)|head.to.toe/i, /full[- ](?:body|length|figure)|head.to.(?:toe|foot|feet)|from head to (?:her )?(?:feet|toes)/i, /(?:waist|chest)[- ]up|close[- ]?up|bust shot/i],
   away: [/смотрит в сторону|взгляд в сторону|looking away|не смотрит на зрителя/i, /looking (?:away|aside|to the (?:left|right))|gaze (?:turned|averted|directed|to the side)|eyes (?:turned|averted)/i, /direct eye contact|looking at (?:the )?viewer/i],
   throne: [/на троне|on (?:a |the )?throne/i, /\bthrone\b/i, null],
   casino: [/казино|casino/i, /casino|poker|roulette/i, null],
@@ -72,20 +75,106 @@ function assignments(brief: string) {
   });
 }
 
-export function requirements(brief: string) {
-  const alternating = separate.test(brief) && (pair.test(brief) || /разны[ех] героин|different (?:heroines|women)/i.test(brief));
-  const together = !alternating && (pair.test(brief) ||
-    /(?:блондинк|blonde)[^.!?]*(?:брюнетк|brunette)/i.test(brief) && /вместе|у одного|за одним|together/i.test(brief));
-  const continuous = /одн[ау] и т[ау] же|одной и той же|same (?:woman|heroine)|трансформац|transformation/i.test(brief);
-  const scoped = alternating || /(?:кадр|сцен)[аеу]?\s*№?\s*\d|(?:first|second|last) (?:frame|shot)|(?:frame|shot) \d|(?:первом|втором|последнем) кадре/i.test(brief);
-  const requests = brief.split(/[,.;!\n]/).filter(s => !/(?:не надо|без |не нужно|не нужна|не хочу|не должно|не удлиняй|не делай|не добав|avoid |without |\bno )/i.test(s));
-  const required = (Object.keys(cues) as (keyof typeof cues)[]).filter(k =>
-    !scoped && (together || ["profile","unsmiling","full","throne","away"].includes(k)) && cues[k][0].test(brief));
-  return { version: 1 as const, together, alternating, continuous, required, roles: (together || alternating) && !continuous ? assignments(brief) : [], allowed: detected(requests.join(". ")) };
+type Cue = keyof typeof cues;
+type Role = ReturnType<typeof assignments>[number];
+export interface Requirements {
+  version: 1;
+  together: boolean;
+  alternating: boolean;
+  continuous: boolean;
+  required: Cue[];
+  roles: Role[];
+  allowed: Feature[];
+  separate?: boolean;
+  castSpecified?: boolean;
+  forbidden?: Cue[];
+  start?: Role["identity"];
+  scenes?: Record<number, Requirements>;
+  anchors?: string[];
+  sourceFrame?: number;
+  neighbors?: string[];
+  conflict?: boolean;
 }
-export type Requirements = ReturnType<typeof requirements>;
+
+const sizes: Cue[] = ["full","portrait","waist"];
+const unique = <T>(values: T[]) => [...new Set(values)];
+
+function explicit(text: string): Requirements {
+  const parts = clauses(text);
+  const yes = parts.filter(c => !c.negative).map(c => c.part).join(". ");
+  const no = parts.filter(c => c.negative).map(c => c.part).join(". ");
+  const alternating = /по очереди|череду|попеременно|alternat(?:e|ing)|take turns/i.test(yes);
+  const apart = alternating || separate.test(yes) || /не вместе|not together/i.test(no);
+  const together = !apart && (pair.test(yes) ||
+    identities.every(k => cues[k][0].test(yes)) && /вместе|у одного|за одним|together/i.test(yes));
+  const solo = pair.test(no) || /одна (?:взрослая )?(?:героин|девуш|женщин)|\b(?:solo|one (?:adult )?woman|alone)\b/i.test(yes);
+  const continuous = /одн[ау] и т[ау] же|одной и той же|same (?:woman|heroine)|трансформац|transformation/i.test(yes);
+  const required = (Object.keys(cues) as Cue[]).filter(k =>
+    (together || sizes.includes(k) || ["profile","unsmiling","throne","away"].includes(k))
+    && cues[k][0].test(k === "unsmiling" || k === "away" ? text : yes));
+  if (required.includes("waist") || required.includes("full")) {
+    const index = required.indexOf("portrait");
+    if (index >= 0) required.splice(index, 1);
+  }
+  const forbidden = sizes.filter(k => cues[k][0].test(no));
+  const first = /(?:начни|начать|начинаем|начиная|сначала|первой|первую|start(?:ing)? with|first is)\s+(?:с\s+|the )?([^,.;]+)/i.exec(text)?.[1];
+  const start = first && alternating ? identities.find(k => cues[k][0].test(first)) : undefined;
+  const denied = detected(no);
+  const allowed = detected(yes).filter(k => !denied.includes(k));
+  return { version: 1, together, alternating, continuous, required, allowed, forbidden,
+    roles: (together || apart) && !continuous ? assignments(yes) : [],
+    separate: apart, castSpecified: together || solo || apart, start,
+    conflict: (together && solo) || forbidden.some(k => required.includes(k)) ||
+      sizes.filter(k => required.includes(k)).length > 1 || denied.some(k => detected(yes).includes(k)) };
+}
+
+export function requirements(brief: string): Requirements {
+  const { global, local } = scopeBrief(brief);
+  const base = explicit(global);
+  if (!Object.keys(local).length) return base;
+  const scenes: Record<number, Requirements> = {};
+  for (const [key, body] of Object.entries(local)) {
+    const own = explicit(body);
+    const resize = own.required.some(k => sizes.includes(k));
+    const recast = own.castSpecified;
+    const keep = (k: Cue) => !(resize && sizes.includes(k)) && !own.forbidden?.includes(k)
+      && !(recast && !own.together && !["profile","unsmiling","throne","away",...sizes].includes(k));
+    scenes[+key] = { ...base, together: recast ? own.together : base.together,
+      castSpecified: recast || base.castSpecified, roles: recast ? own.roles : base.roles,
+      required: unique([...base.required.filter(keep), ...own.required]),
+      forbidden: unique([...(base.forbidden ?? []).filter(k => !own.required.includes(k)), ...own.forbidden ?? []]),
+      allowed: unique([...base.allowed.filter(k => !detected(body).includes(k)), ...own.allowed]),
+      conflict: base.conflict || own.conflict };
+  }
+  if (base.alternating && local[1]) base.start ??= identities.find(k => cues[k][0].test(local[1]));
+  return { ...base, scenes };
+}
+
+// Freeze the resolved scene in its sidecar. A replay uses the original scene
+// number and identity even if it runs alone or the job queue is model-sorted.
+export function sceneRules(r: Requirements, frame: number, intent?: Intent, frames?: { intent?: Intent }[]): Requirements {
+  const { scenes, ...base } = r.scenes?.[frame] ?? r;
+  const result = { ...base, sourceFrame: frame };
+  if (!intent) return result;
+  result.anchors = intent.cast.map(x => x.trim().toLowerCase());
+  if (r.alternating || intent.alternating) {
+    result.neighbors = [frames?.[frame-2], frames?.[frame]].flatMap(f =>
+      validIntent(f?.intent) ? f.intent.cast.map(x => x.trim().toLowerCase()) : []);
+  }
+  if (r.scenes && !base.castSpecified) result.together = intent.cast.length === 2;
+  if (intent.shot !== "free") {
+    if (base.required.some(k => sizes.includes(k) && k !== intent.shot)) result.conflict = true;
+    result.required = unique([...base.required, intent.shot]);
+  }
+  if (intent.excludeFull) result.forbidden = unique([...(base.forbidden ?? []), "full"]);
+  if (intent.longNeck && !base.allowed.includes("neck")) result.conflict = true;
+  if (!intent.longNeck) result.allowed = base.allowed.filter(k => k !== "neck");
+  return result;
+}
 
 export function castDirection(r: Requirements, format?: CollectionFormat) {
+  if (r.scenes) return "Follow the cast and shot specified for each individual scene. Retain all other global requirements.";
+  if (r.separate && !r.alternating) return "Show the requested heroines separately. Follow any specified order.";
   if (r.together) return "Show two adult women together in every frame. Describe each adult woman separately with her own age, features, clothes and position, and show their interaction. Omit solo tags. Keep the requested pair across the series." +
     (format === "transformation" ? " Show the requested progression while preserving both identities." : "");
   if (r.alternating) return "Show one heroine per frame. Alternate the requested identities across frames, keeping their individual features and wardrobe.";
@@ -101,6 +190,10 @@ export function advisory(text: string, r: Requirements) {
 
 export function violations(text: string, r: Requirements): string[] {
   const errors: string[] = [];
+  if (r.neighbors?.some(anchor => text.toLowerCase().includes(anchor))) errors.push("adjacent identity in alternating shot");
+  if (r.conflict) errors.push("conflicting scene requirements");
+  if (r.anchors && (r.anchors.length !== (r.together ? 2 : 1) || r.anchors.some(a => !text.toLowerCase().includes(a)))) errors.push("cast evidence missing from positive");
+  for (const k of r.forbidden ?? []) if (cues[k][1]?.test(text)) errors.push("forbidden shot: " + k);
   if (!new RegExp("\\b" + adult + "\\b").test(text)) errors.push('must say "' + adult + '"');
   if ((text.match(/\bhuge breasts?\b/gi) ?? []).length !== 1 || !new RegExp("\\b" + figure + "\\b").test(text))
     errors.push('must contain "' + figure + '" exactly once');
@@ -118,6 +211,9 @@ export function violations(text: string, r: Requirements): string[] {
   if (r.together && (adults !== 2 || /\b(?:solo|1girl|alone|single (?:adult )?woman|one woman only)\b/i.test(text)))
     errors.push("show both adult women together without single-subject tags");
   if (!r.together && two) errors.push("show one heroine per frame");
+  if (r.alternating || r.separate) for (const { identity, color } of r.roles) {
+    if (cues[identity][1].test(text) && !cues[color][1].test(text)) errors.push("keep wardrobe in separate shots");
+  }
   if (r.together && r.roles.length) {
     const subjects = text.split(/\badult woman\b/).slice(1);
     for (const { identity, color } of r.roles) {
@@ -133,12 +229,27 @@ export function violations(text: string, r: Requirements): string[] {
 }
 
 export function seriesViolations(frames: { positive: string }[], r: Requirements) {
-  if (!r.alternating) return [];
+  const intents = frames.map(f => "intent" in f && validIntent(f.intent) ? f.intent : undefined);
+  const alternate = r.alternating || intents.some(v => v?.alternating);
+  if (alternate && r.separate && !r.alternating) return ["separate shots do not imply alternation"];
+  if (!alternate && !r.separate) return [];
   const errors: string[] = [];
   for (const { identity, color } of r.roles) {
     const shots = frames.filter(f => cues[identity][1].test(f.positive));
     if (!shots.length || shots.some(f => !cues[color][1].test(f.positive)))
       errors.push("include the requested " + identity + " in " + color + " in separate shots");
+  }
+  if (alternate) {
+    const ids = frames.map((f, index) => {
+      const intent = intents[index];
+      if (intent && (!intent.alternating || intent.cast.length !== 1)) errors.push("inconsistent alternation intent");
+      const matches = identities.filter(k => cues[k][1].test(f.positive));
+      if (r.roles.length === 2 && matches.length !== 1) errors.push("expected one distinct identity per scene");
+      return matches.length === 1 ? matches[0] : intent?.cast[0]?.trim().toLowerCase();
+    });
+    if (r.start && ids[0] !== r.start) errors.push("wrong starting heroine");
+    if (ids.length < 2 || ids.some((id,i) => !id || id === ids[i-1] || (i >= 2 && id !== ids[i-2])))
+      errors.push("alternate identities in adjacent scenes");
   }
   return errors;
 }

@@ -1,9 +1,11 @@
-import { requirements, seriesViolations, violations, type Requirements } from "./artContract.ts";
+import { type Intent, validIntent } from "./sceneIntent.ts";
+import { requirements, sceneRules, seriesViolations, violations, type Requirements } from "./artContract.ts";
 import { isCollectionFormat, type CollectionFormat } from "./collectionFormat.ts";
 import { CUSTOM_FRAMES } from "./custom.ts";
 import { MAX_FRAMES, isModelId, type ImageModelId } from "./imageModels.ts";
 
 export interface Frame {
+  intent?: Intent;
   outfitId?: string | null;
   heroine?: string;
   frame: number;
@@ -46,6 +48,7 @@ export class ArtworkError extends PlanError {}
 export interface ValidateOptions {
   /** Present only for newly composed plans, including an empty brief. */
   brief?: string;
+  requireIntent?: boolean;
   custom?: boolean;
   lightFreedom?: boolean;
   /**
@@ -133,7 +136,9 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
       if (POSE_ID_TEXT.test(`${f.positive} ${f.summary} ${f.summaryRu ?? ""}`)) errs.push(`frames[${i}] must not mention a pose id in its prompt or summary`);
       if (artRequirements && str(f.positive)) {
         if (f.negative) artErrors.push("Negative Prompt must be empty");
-        for (const reason of violations(f.positive, artRequirements)) artErrors.push(`frames[${i}] ${reason}`);
+        if ((opts.requireIntent || f.intent !== undefined) && !validIntent(f.intent)) artErrors.push("missing or malformed scene intent");
+        const rules = sceneRules(artRequirements, f.frame, validIntent(f.intent) ? f.intent : undefined, p.frames);
+        for (const reason of violations(f.positive, rules)) artErrors.push(`frames[${i}] ${reason}`);
       } else if (!opts.legacy && str(f.positive)) {
         const pos = f.positive;
         if (!opts.custom && !(opts.lightFreedom ? /\badult\b/i : /\badult woman\b/i).test(pos)) errs.push(opts.lightFreedom ? `frames[${i}] must explicitly mark the heroine adult` : `frames[${i}] must say "adult woman"`);

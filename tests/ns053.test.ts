@@ -63,6 +63,7 @@ test("casino together vs alternating, continuity, transformation and format conf
   assert.throws(() => validatePlan(alternate, opts), /separate shots/);
   alternate.frames[0].positive = single + ", blonde in red";
   alternate.frames[1].positive = single + ", brunette in black";
+  alternate.frames.forEach((f,i) => { f.intent!.cast = [i ? "brunette" : "blonde"]; f.intent!.alternating = true; });
   assert.doesNotThrow(() => validatePlan(alternate, opts));
   assert.ok(errors(dual, different).length);
   assert.deepEqual(errors(single, different), []);
@@ -88,6 +89,7 @@ test("new graphs, saved plans, old plans and verbatim edited repeats", async t =
   for (const model of ["crimson-oath-v03", "duskrose"]) for (const size of ["standard", "wallpaper"] as const) {
     const plan = planV3("Casino", [model]);
     plan.frames[0].positive = dual;
+    plan.frames[0].intent!.cast = ["blonde", "brunette"];
     const saved = validatePlan(plan, { models: [model], brief: casino });
     const [job] = buildJobs(saved, withResolution(e.graph, size), "test");
     assert.equal(job.graph["90:77"].inputs.text, dual);
@@ -129,6 +131,7 @@ test("private CLI paths, Enhanced references, one corrective attempt and failure
     ].join("\n");
     const bad = JSON.stringify({collections:[plan]});
     plan.frames[0].positive = dual;
+    plan.frames[0].intent!.cast = ["blonde", "brunette"];
     const run = (response: string) => generateBatch({models, count:1, enhanced:true, requireReference:true, theme:casino,
       launcher:{command:process.execPath,args:["-e",script,"--",record,bad,response]}});
     assert.equal((await run(JSON.stringify({collections:[plan]}))).plans[0].frames[0].positive, dual);

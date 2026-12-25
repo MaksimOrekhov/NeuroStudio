@@ -27,6 +27,7 @@ export function planV3(title = "Test Concept", models: readonly string[] = autoM
       model: model as PromptPlan["frames"][number]["model"],
       summary: `Shot ${i + 1} of ${title}`,
       heroine,
+      intent: { cast: ["chestnut bob"], shot: "free", alternating: false, longNeck: false, excludeFull: false },
       summaryRu: `Кадр ${i + 1}: ${title}`,
       positive: `realistic, masterpiece, best quality,\n\n${heroine},\n\n${views[i % views.length]}, soft window light, ${title} scene ${i + 1}`,
     })),
