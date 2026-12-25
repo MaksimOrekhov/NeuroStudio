@@ -4,6 +4,8 @@ import type { DraftSummary, DraftView } from "../../../src/releaseDraft";
 import { app } from "../store";
 import { titleOf } from "../lib";
 import Thumb from "./Thumb.vue";
+import PilotTimer from "./PilotTimer.vue";
+import { requestTime } from "../pilot";
 import PublicationStatus from "./PublicationStatus.vue";
 import ReleaseCheck from "./ReleaseCheck.vue";
 import ReleaseMetadata from "./ReleaseMetadata.vue";
@@ -93,6 +95,7 @@ async function run(action: string, fields: object = {}) {
     action="resume";
   }else if(previousReview.value) dismiss();
   if (["list","open","create","delete","duplicate"].includes(action)) preparing.value=false;
+  const record=requestTime(action,fields);
   stage.value=action;
   controller=new AbortController();
   if (!dialog.value?.open) {
@@ -116,7 +119,9 @@ async function run(action: string, fields: object = {}) {
       if(action==="local" || (action==="open" && view.value?.draft.approval)) preparing.value=true;
       if(view.value?.draft.status!=="draft") preparing.value=false;
     }
+    record(true,view.value?.review?.bytes);
   } catch (e) {
+    record(false);
     if((action==="approve"||action==="publish") && view.value)delete view.value.review;
     error.value = controller.signal.aborted ? "Операция отменена. Обновите черновик перед повтором." :
       e instanceof TypeError || e instanceof SyntaxError ? "Сервер недоступен. Повторите действие." : (e as Error).message;
@@ -146,12 +151,13 @@ defineExpose({open:(draftId:string)=>run("open",{draftId})})
     <dialog ref="dialog" class="release" :class="{ compact:!draft, studio:preparing }" @close="dismiss();editing=false" aria-labelledby="release-heading"
       @cancel="(busy || editing) && $event.preventDefault()">
       <header>
+        <PilotTimer/>
         <div>
-          <button v-if="preparing" class="link" :disabled="busy || editing" @click="back">← {{view?.review?'Редактор':'Выбор кадров'}}</button>
+          <button v-if="preparing && !draft?.approval?.mode" class="link" :disabled="busy || editing" @click="back">← {{view?.review?'Редактор':'Выбор кадров'}}</button>
           <button v-else-if="draft" class="link" :disabled="busy" @click="run('list')">← Черновики выпусков</button>
           <h2 id="release-heading">{{ draft ? title(draft.collectionId) : "Черновики выпусков" }}</h2>
         </div>
-        <span class="muted small" role="status">{{ stage==="resume" ? "Проверка актуальности предпросмотра…" : stage==="review" ? "Проверка сайта и сборка превью…" : stage==="vision" ? "Vision анализирует изображения…" : stage==="local" ? "Локальный анализ…" : busy ? "Сохраняем и проверяем…" : error ? "" : draft ? "Сохранено локально" : "Только на этом компьютере" }}</span>
+        <span class="muted small" role="status">{{ stage==="resume" ? "Проверка актуальности предпросмотра…" : stage==="review" ? "Проверка сайта и сборка превью…" : stage==="vision" ? "Vision анализирует изображения…" : stage==="local" ? "Локальный анализ…" : busy ? "Сохраняем и проверяем…" : error ? "" : draft?.approval?.mode ? "Статус в Библиотеке" : draft ? "Сохранено локально" : "Только на этом компьютере" }}</span>
         <button v-if="stage==='vision'||checking" class="btn sm" @click="controller?.abort()">Отменить операцию</button>
         <button class="btn sm" :disabled="busy || editing" @click="dialog?.close()">Закрыть</button>
       </header>

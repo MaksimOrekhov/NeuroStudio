@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed } from "vue";
+import {observeQueue} from "../pilot"
 import { stages, type Progress } from "../../../src/publication";
 const props = defineProps<{ draftId?: string }>();
 defineEmits<{ open: [string] }>();
@@ -33,6 +34,7 @@ async function refresh(action = "list", id?: string) {
       return;
     }
     rows.value = data;
+    observeQueue(rows.value);
     error.value = "";
     failures = 0;
     if (action !== "list") window.dispatchEvent(new Event("publication"));

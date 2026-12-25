@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from "vue";
+import PilotTimer from "./components/PilotTimer.vue";
+import { listen, unlisten } from "./pilot";
 import ActivityView from "./components/ActivityView.vue";
 import SettingsView from "./components/SettingsView.vue";
 import CreateView from "./components/CreateView.vue";
@@ -25,6 +27,8 @@ const runLabel = computed(() => {
   if (state.value === "failed") return "Генерация остановлена";
   return "";
 });
+onMounted(listen);
+onBeforeUnmount(unlisten);
 onMounted(startPolling);
 onBeforeUnmount(stopPolling);
 </script>
@@ -34,6 +38,7 @@ onBeforeUnmount(stopPolling);
     <header class="top">
       <div class="brand"><b>Neuro<span>Studio</span></b></div>
 
+      <PilotTimer/>
       <nav class="tabs" aria-label="Разделы">
         <button v-for="t in tabs" :key="t.id" :class="{ on: ui.view === t.id }" :aria-current="ui.view === t.id ? 'page' : undefined" @click="go(t.id)">
           {{ t.label }}
