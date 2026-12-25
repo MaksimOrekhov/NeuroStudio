@@ -1,6 +1,7 @@
 export type Point = [number,number];
 export type Value = string | string[] | Point;
 export interface Field {
+  suggestion?: Value;
   local?: Value;
   vision?: Value;
   manual?: Value;

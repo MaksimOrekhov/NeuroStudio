@@ -24,12 +24,17 @@ export interface ReleaseDraft {
   privacy: Privacy;
   pendingBest: PendingBest[];
   status: "empty" | "blocked" | "draft";
-  approval: null;
+  publishedAt?:string;
+  approval: null | {
+    repository:string; base:string; reviewId:string; content:string;
+    revision:number; at:string; rights:true; publicOnly:true;
+  };
   picks: DraftPick[];
   cover: number | null;
 }
 
 export interface DraftView {
+  review?: import("./releaseReview").Review;
   draft: ReleaseDraft;
   options: { frame: number; variant: number; image: string; best: boolean; stamp: number }[];
   problems: Record<number,string>;

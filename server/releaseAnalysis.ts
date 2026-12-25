@@ -33,7 +33,10 @@ export function invalidate(d:ReleaseDraft) {
   for(const id of Object.keys(m.works).map(Number)) {
     if(!d.picks.some(p=>p.frame===id && p.sha256===m.works[id].sha256)) delete m.works[id];
   }
-  for(const field of Object.values(m.fields)) delete field.vision;
+  for(const field of Object.values(m.fields)) {
+    delete field.vision;
+    delete field.suggestion;
+  }
   delete m.recommended;
   if(d.coverSource==="vision" || !d.picks.some(p=>p.frame===d.cover)) {
     d.cover=d.picks[0]?.frame??null;
@@ -119,14 +122,31 @@ export function editMetadata(d:ReleaseDraft,cmd:AnalysisCommand) {
   checkTarget(m,cmd);
   const fields=cmd.target ? m.works[cmd.target].fields : m.fields;
   const f=fields[cmd.field]??={};
-  if(cmd.operation==="reject") delete f.vision;
+  if(cmd.operation==="reject") {
+    if(f.vision!==undefined) f.suggestion=f.vision;
+    delete f.vision;
+  }
   else if(cmd.operation==="accept" && f.vision!==undefined) {
+    f.suggestion=f.vision;
     f.manual=f.vision;
     delete f.vision;
   } else if(cmd.operation==="set") {
     if(cmd.value===null) delete f.manual;
     else f.manual=validateValue(cmd.field,cmd.value,m.contract?.catalog);
   } else throw new DraftError("Предложение недоступно.");
+  assess(m,d);
+}
+
+export function acceptSuggestions(d:ReleaseDraft,target:number) {
+  const m=d.metadata;
+  if(!m || !Number.isSafeInteger(target) || (target && !m.works[target])) throw new DraftError("Выберите работу.");
+  const groups=target?[m.works[target].fields]:[m.fields,...Object.values(m.works).map(w=>w.fields)];
+  for(const fields of groups) for(const [key,f] of Object.entries(fields)) {
+    if(f.manual!==undefined || f.vision===undefined) continue;
+    f.manual=validateValue(key,f.vision,m.contract?.catalog);
+    f.suggestion=f.vision;
+    delete f.vision;
+  }
   assess(m,d);
 }
 

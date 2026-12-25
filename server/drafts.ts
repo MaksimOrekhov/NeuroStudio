@@ -5,8 +5,10 @@ import type { DatabaseSync } from "node:sqlite";
 import type { FastifyInstance } from "fastify";
 import type { ReleaseDraft, DraftSummary } from "../src/releaseDraft.ts";
 import { DraftError, draftSources, positive, validId } from "./draftSources.ts";
-import { analyzeVision, editMetadata, invalidate, localAnalysis, verifyContract, type AnalysisCommand } from "./releaseAnalysis.ts";
+import { acceptSuggestions, analyzeVision, editMetadata, invalidate, localAnalysis, verifyContract, type AnalysisCommand } from "./releaseAnalysis.ts";
 import { codexVision, type Vision } from "./releaseVision.ts";
+import {Reviews,fingerprint} from "./releaseReview.ts";
+import {validDate} from "../src/releaseReview.ts";
 
 const digest = (body: string) => createHash("sha256").update(body).digest("hex");
 const conflict = () => new DraftError("Черновик изменён в другом окне. Откройте актуальную версию.",409);
@@ -39,6 +41,10 @@ function decode(row: Row): ReleaseDraft {
 }
 
 const actions = {
+  review:["draftId","revision"], dismiss:["draftId","revision"],
+  approve:["draftId","revision","reviewId","rights","publicOnly"],
+  date:["draftId","revision","publishedAt"], accept:["draftId","revision","target"],
+  reorder:["draftId","revision","frame","index"],
   local:["draftId","revision"],
   vision:["draftId","revision","target","field","consent","refresh"],
   metadata:["draftId","revision","target","field","operation","value"],
@@ -48,7 +54,8 @@ const actions = {
   cover:["draftId","revision","frame"], move:["draftId","revision","frame","direction"],
 };
 type Command = AnalysisCommand & { action:keyof typeof actions; collectionId:string; draftId:string; revision:number;
-  frame:number; variant:number; direction:number };
+  frame:number; variant:number; direction:number; index:number; publishedAt:string;
+  reviewId:string; rights:boolean; publicOnly:boolean };
 
 function command(input: unknown): Command {
   const cmd = input as Command;
@@ -75,11 +82,13 @@ function summaries(db: DatabaseSync): DraftSummary[] {
 }
 
 async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Command,
-  signal:AbortSignal, vision:Vision, publishingDir?:string) {
+  signal:AbortSignal, vision:Vision, reviews:Reviews, publishingDir?:string) {
   const { action,draftId,revision,frame } = cmd;
   if (action === "list") return summaries(db);
   if (action === "delete") {
     if (!db.prepare("DELETE FROM drafts WHERE id=? AND revision=?").run(draftId,revision).changes) throw conflict();
+    reviews.stop(draftId);
+    db.prepare("DELETE FROM identities WHERE id=?").run(draftId);
     return { deleted:true };
   }
   let draft: ReleaseDraft;
@@ -96,16 +105,55 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
 
   const source = await draftSources(dir,batches,draft.collectionId);
   const previous = JSON.stringify(draft.picks);
+  if(action==="dismiss"){
+    reviews.stop(draftId);
+    return {ok:true};
+  }
+  if(action!=="open" && action!=="approve" && action!=="duplicate") reviews.stop(draftId);
+  let approved:ReleaseDraft["approval"]=null;
+  let stale=false;
+  if(action==="open" && draft.approval){
+    const a=draft.approval;
+    stale=a.content!==fingerprint(draft) || a.revision+1!==draft.revision ||
+      !await reviews.current(draft,a.base,signal).catch(()=>false);
+    if(!stale) try {await verifyContract(draft.metadata!,publishingDir);} catch {stale=true;}
+  }
   if (action === "create") {
     Object.assign(draft,await source.initial());
     draft.cover = draft.picks[0]?.frame ?? null;
     draft.coverSource = "local";
+  } else if(action==="date"){
+    if(!validDate(cmd.publishedAt)) throw invalid();
+    draft.publishedAt=cmd.publishedAt;
+  } else if(action==="review" || action==="approve" || action==="accept"){
+    if(!draft.metadata || draft.status!=="draft" || Object.keys(await source.verify(draft.picks)).length)
+      throw new DraftError("Проверьте исходники.",409);
+    await verifyContract(draft.metadata,publishingDir);
+    if(action==="accept") acceptSuggestions(draft,cmd.target);
+    else if(action==="approve"){
+      if(cmd.rights!==true || cmd.publicOnly!==true || draft.approval) throw invalid();
+      approved=await reviews.confirm(draft,cmd.reviewId,signal);
+    } else {
+      const identity=db.prepare("SELECT body FROM identities WHERE id=?").get(draftId);
+      const result=await reviews.prepare(draft,source.selectedBytes,identity?.body as string|undefined,signal);
+      try{
+        await verifyContract(draft.metadata,publishingDir);
+        if(Object.keys(await source.verify(draft.picks)).length ||
+           !db.prepare("SELECT id FROM drafts WHERE id=? AND revision=?").get(draftId,revision)) throw conflict();
+        signal.throwIfAborted();
+        db.prepare("INSERT OR REPLACE INTO identities VALUES(?,?)").run(draftId,result.identity);
+        return {draft,options:source.options,problems:{},review:result.review};
+      }catch(e){reviews.stop(draftId);throw e;}
+    }
   } else if (action === "metadata" || action === "local" || action === "vision") {
     if (draft.status !== "draft" || Object.keys(await source.verify(draft.picks)).length)
       throw new DraftError("Проверьте выбранные исходники и обновите черновик.",409);
     const ctx = { db,signal,vision,publishingDir,read:source.selectedBytes,
       current:()=>!!db.prepare("SELECT id FROM drafts WHERE id=? AND revision=?").get(draftId,revision) };
-    if (action === "local") await localAnalysis(draft,ctx);
+    if (action === "local") {
+      draft.publishedAt??=now.slice(0,10);
+      await localAnalysis(draft,ctx);
+    }
     else if (action === "metadata") editMetadata(draft,cmd);
     else await analyzeVision(draft,cmd,ctx);
   } else if (action === "duplicate") {
@@ -128,6 +176,10 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
     } else {
       if (i < 0) throw invalid();
       if (action === "cover") { draft.cover = frame; draft.coverSource = "manual"; }
+      else if(action==="reorder"){
+        if(!Number.isInteger(cmd.index) || !picks[cmd.index]) throw invalid();
+        picks.splice(cmd.index,0,...picks.splice(i,1));
+      }
       else {
         const j = i + cmd.direction;
         if (!picks[j]) throw invalid();
@@ -140,17 +192,17 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
 
   if (previous !== JSON.stringify(draft.picks)) invalidate(draft);
   const problems = await source.verify(draft.picks);
-  if (action === "vision" && Object.keys(problems).length)
+  if ((action === "vision" || approved) && Object.keys(problems).length)
     throw new DraftError("Исходники изменились во время анализа. Обновите черновик.",409);
-  if (draft.metadata && (action==="vision" || action==="local" ||
+  if (draft.metadata && (action==="vision" || action==="local" || approved || action==="accept" ||
       (action==="metadata" && cmd.operation==="accept") ||
       (action==="cover" && frame===draft.metadata.recommended)))
     await verifyContract(draft.metadata,publishingDir);
   signal.throwIfAborted();
   const status = draft.pendingBest.length || Object.keys(problems).length ? "blocked" : draft.picks.length ? "draft" : "empty";
-  if (action !== "open" || draft.status !== status || (status !== "draft" && draft.approval !== null)) {
+  if (action !== "open" || stale || draft.status !== status || (status !== "draft" && draft.approval !== null)) {
     draft.status = status;
-    draft.approval = null;
+    draft.approval = approved;
     draft.updatedAt = now;
     const insert = action === "create" || action === "duplicate";
     if (!insert) draft.revision++;
@@ -165,13 +217,14 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
     } else if (!db.prepare("UPDATE drafts SET revision=?,body=?,checksum=? WHERE id=? AND revision=?")
       .run(draft.revision,body,hash,draftId,draft.revision-1).changes) throw conflict();
   }
+  if(approved || stale || status!=="draft") reviews.stop(draftId);
   return { draft,options:source.options,problems };
 }
 
-export function draftRoutes(app: FastifyInstance, dir: string, batches: string, publishingDir?:string, vision:Vision=codexVision) {
+export function draftRoutes(app: FastifyInstance, dir: string, batches: string, publishingDir?:string, vision:Vision=codexVision, reviews=new Reviews(publishingDir)) {
   let db: DatabaseSync | undefined;
   const analyzing=new Set<string>();
-  app.addHook("onClose",async () => { db?.close(); });
+  app.addHook("onClose",async () => { db?.close(); await reviews.close(); });
   app.post("/api/drafts",async (req,reply) => {
     if (req.headers.origin !== "http://" + req.headers.host) return reply.code(403).send();
     try {
@@ -181,6 +234,7 @@ export function draftRoutes(app: FastifyInstance, dir: string, batches: string, 
         const folder = dirname(resolve(dir));
         mkdirSync(folder,{ recursive:true });
         db = new DatabaseSync(join(folder,"release-drafts.sqlite"));
+        db.exec("CREATE TABLE IF NOT EXISTS identities(id TEXT PRIMARY KEY,body TEXT NOT NULL)");
         db.exec("PRAGMA busy_timeout=2000; CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL, checksum TEXT NOT NULL)");
       }
       const controller=new AbortController();
@@ -189,7 +243,7 @@ export function draftRoutes(app: FastifyInstance, dir: string, batches: string, 
         if(analyzing.has(cmd.draftId)) throw new DraftError("Vision уже анализирует этот выпуск. Дождитесь окончания.",409);
         analyzing.add(cmd.draftId);
       }
-      try { return await execute(db,dir,batches,cmd,controller.signal,vision,publishingDir); }
+      try { return await execute(db,dir,batches,cmd,controller.signal,vision,reviews,publishingDir); }
       finally { if(cmd.action==="vision") analyzing.delete(cmd.draftId); }
     } catch (e) {
       if (e instanceof DraftError) return reply.code(e.status).send({ message:e.message });

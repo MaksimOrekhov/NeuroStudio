@@ -1,0 +1,306 @@
+import { createHash } from "node:crypto";
+import { spawn } from "node:child_process";
+import { createWriteStream } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { pipeline } from "node:stream/promises";
+import { isDeepStrictEqual } from "node:util";
+import type { DraftPick, ReleaseDraft } from "../src/releaseDraft.ts";
+import { crop, effective, releaseFields, workFields, type Field, type Point } from "../src/releaseMetadata.ts";
+import { downloadSize, issues, type Review } from "../src/releaseReview.ts";
+import { DraftError } from "./draftSources.ts";
+import { zipStream } from "./export.ts";
+import { Failure, isolated, repository, runner, savedCapabilities } from "./publishing.ts";
+import { validateValue } from "./releaseVision.ts";
+
+export function fingerprint(d: ReleaseDraft) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        repository,
+        "main",
+        d.draftId,
+        d.collectionId,
+        d.picks,
+        d.cover,
+        d.publishedAt,
+        d.metadata,
+        d.privacy,
+      ]),
+    )
+    .digest("hex");
+}
+
+export function projection(d: ReleaseDraft) {
+  const m = d.metadata,
+    c = m?.contract?.catalog;
+  if (!m || !c || d.status !== "draft" || issues(d).length)
+    throw new DraftError("Заполните обязательные поля и проверьте исходники.");
+  const values = (fields: Record<string, Field>, keys: string[]) =>
+    Object.fromEntries(keys.map((k) => [k, validateValue(k, effective(fields[k]), c)]));
+  const works = d.picks.map((p) => {
+    const w = m.works[p.frame];
+    if (w.sha256 !== p.sha256) throw new DraftError("Обновите локальный анализ.");
+    return { key: "scene-" + p.frame, scene: p.frame, ...values(w.fields, workFields) };
+  });
+  const cover = m.works[d.cover!];
+  const swatches = (effective(cover.fields.palette) as string[]).map((name) => c.colors[name]);
+  return {
+    key: d.draftId,
+    ...values(m.fields, releaseFields),
+    publishedAt: d.publishedAt,
+    swatches: [...new Set(swatches)],
+    cover: "scene-" + d.cover,
+    works,
+  };
+}
+
+export function verifyReview(d: ReleaseDraft, r: Review, base: string) {
+  const invalid = () => new DraftError("Ответ сайта не совпадает с выпуском. Обновите подключение.");
+  if (
+    r.base !== base ||
+    !/^[a-f0-9]{64}$/.test(r.reviewId) ||
+    !/^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{48}\/$/.test(r.preview.url) ||
+    !r.preview.release.startsWith(r.preview.url + "#/collections/") ||
+    !(Date.parse(r.preview.expiresAt) > Date.now()) ||
+    r.entry.works.length !== d.picks.length ||
+    r.frames.length !== d.picks.length ||
+    r.entry.release.cover !== r.entry.works[d.picks.findIndex((p) => p.frame === d.cover)].id ||
+    r.assets.length !== 3 * d.picks.length ||
+    r.assets.some(
+      (a) =>
+        !/^\.\/releases\/[a-z0-9-]+\/[a-z0-9-]+\.webp$/.test(a.url) ||
+        !/^[a-f0-9]{64}$/.test(a.sha256) ||
+        !Number.isSafeInteger(a.bytes) ||
+        a.bytes <= 0,
+    ) ||
+    r.assets.reduce((n, a) => n + a.bytes, 0) !== r.bytes
+  )
+    throw invalid();
+  const m = d.metadata!;
+  for (const key of releaseFields)
+    if (Reflect.get(r.entry.release, key) !== effective(m.fields[key])) throw invalid();
+  if (
+    r.entry.release.publishedAt !== d.publishedAt ||
+    !isDeepStrictEqual(r.entry.release.swatches, projection(d).swatches) ||
+    new Set(r.assets.map((a) => a.url)).size !== r.assets.length
+  )
+    throw invalid();
+  for (const [i, p] of d.picks.entries()) {
+    const item = r.entry.works[i],
+      fields = m.works[p.frame].fields,
+      frame = r.frames[i];
+    const { width, height } = item.variants.download;
+    const meta = m.works[p.frame];
+    const size = downloadSize(meta.width, meta.height, m.contract!.catalog.ratios);
+    if (width !== size.width || height !== size.height) throw invalid();
+    for (const [j, role] of ["thumb", "preview", "download"].entries()) {
+      const variant = Reflect.get(item.variants, role);
+      const asset = r.assets[i * 3 + j];
+      if (!variant || variant.url !== asset.url || variant.bytes !== asset.bytes) throw invalid();
+    }
+    for (const k of workFields) {
+      const value = effective(fields[k]);
+      const expected =
+        k === "portrait" || k === "landscape"
+          ? (value as Point).map((n) => Math.round(n * 100) + "%").join(" ")
+          : value;
+      if (!isDeepStrictEqual(Reflect.get(item, k), expected)) throw invalid();
+    }
+    const ratios = m.contract!.catalog.ratios;
+    if (frame.id !== item.id || frame.crops.length !== ratios.length) throw invalid();
+    frame.crops.forEach((v, j) => {
+      const rect = crop(width, height, 9 / ratios[j], effective(fields.portrait) as Point, true);
+      if (
+        v.ratio !== "9:" + ratios[j] ||
+        v.x !== rect.x ||
+        v.y !== rect.y ||
+        v.width !== rect.width ||
+        v.height !== rect.height
+      )
+        throw new DraftError("Кадрирование сайта изменилось. Обновите NeuroStudio.");
+    });
+  }
+}
+
+async function main(signal: AbortSignal) {
+  try {
+    const ref = await runner(signal)(
+      "git",
+      ["ls-remote", "https://github.com/" + repository + ".git", "refs/heads/main"],
+      tmpdir(),
+      "github",
+    );
+    if (/^[a-f0-9]{40}\s/.test(ref)) return ref.slice(0, 40);
+  } catch {
+    signal.throwIfAborted();
+  }
+  throw new DraftError("Не удалось проверить main. Проверьте подключение к GitHub.");
+}
+
+async function launch(app: string, workspace: string, draft: ReturnType<typeof projection>, signal: AbortSignal) {
+  const env: NodeJS.ProcessEnv = {};
+  for (const k of ["PATH", "SystemRoot", "TEMP", "TMP", "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "LANG"])
+    env[k] = process.env[k];
+  const child = spawn(process.execPath, ["--experimental-strip-types", "scripts/studio.mjs", workspace], {
+    cwd: app,
+    windowsHide: true,
+    env,
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+  const stop = () => {
+    child.kill();
+  };
+  const timer = setTimeout(stop, 240000);
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    const line = await new Promise<string>((ok, fail) => {
+      const lines = createInterface({ input: child.stdout });
+      lines.once("line", (s) => {
+        lines.close();
+        ok(s);
+      });
+      child.once("error", fail);
+      child.once("close", () => fail(new DraftError("CLI сайта остановлен. Повторите проверку.")));
+      child.stdin
+        .on("error", () => {})
+        .end(JSON.stringify({ version: 1, operation: "review", preview: true, draft }));
+    });
+    const reply = JSON.parse(line);
+    if (reply.version !== 1 || reply.ok !== true || !reply.data) {
+      const e = reply.error;
+      const reason =
+        e?.code === "IDENTITY_CONFLICT"
+          ? "Совпадает с существующим названием. Измените название или создайте копию."
+          : e?.code === "DUPLICATE_IMAGE"
+            ? "Работа уже есть в каталоге."
+            : "Проверьте тексты, дату и параметры работы.";
+      throw new DraftError(
+        "Сайт отклонил выпуск. " + (Number.isInteger(e?.scene) ? "Сцена " + e.scene + ". " : "") + reason,
+      );
+    }
+    return { review: reply.data as Review, stop };
+  } catch (e) {
+    stop();
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
+  }
+}
+
+type Session = { review: Review; revision: number; content: string; stop: () => void };
+export class Reviews {
+  protected sessions = new Map<string, Session>();
+  private tree?: { root: string; base: string; data: unknown };
+  private busy = false;
+  constructor(private publishingDir?: string) {}
+  stop(id: string) {
+    this.sessions.get(id)?.stop();
+    this.sessions.delete(id);
+  }
+  async close() {
+    for (const id of this.sessions.keys()) this.stop(id);
+    const tree = this.tree;
+    this.tree = undefined;
+    if (tree) await rm(tree.root, { recursive: true, force: true, maxRetries: 5 });
+  }
+  async current(d: ReleaseDraft, base: string, signal: AbortSignal) {
+    const saved = await savedCapabilities(this.publishingDir);
+    return saved?.sha === d.metadata?.contract?.sha && !!saved && (await main(signal)) === base;
+  }
+  async confirm(d: ReleaseDraft, id: string, signal: AbortSignal): Promise<NonNullable<ReleaseDraft["approval"]>> {
+    const s = this.sessions.get(d.draftId);
+    if (
+      !s ||
+      s.revision !== d.revision ||
+      s.content !== fingerprint(d) ||
+      s.review.reviewId !== id ||
+      Date.parse(s.review.preview.expiresAt) <= Date.now() ||
+      !(await this.current(d, s.review.base, signal)) ||
+      this.sessions.get(d.draftId) !== s
+    )
+      throw new DraftError("Проверка устарела. Проверьте выпуск заново.", 409);
+    return {
+      repository,
+      base: s.review.base,
+      reviewId: id,
+      content: s.content,
+      revision: d.revision,
+      at: new Date().toISOString(),
+      rights: true,
+      publicOnly: true,
+    };
+  }
+  async prepare(
+    d: ReleaseDraft,
+    read: (p: DraftPick) => Promise<Buffer>,
+    assignment: string | undefined,
+    signal: AbortSignal,
+  ) {
+    const draft = projection(d);
+    const saved = await savedCapabilities(this.publishingDir);
+    if (!saved || saved.sha !== d.metadata?.contract?.sha)
+      throw new DraftError("Проверьте подключение и повторите подготовку.");
+    // Keep the check and claim synchronous across concurrent HTTP requests.
+    if (this.busy) throw new DraftError("Дождитесь окончания другой проверки.");
+    this.busy = true;
+    let folder: string | undefined, stop: (() => void) | undefined;
+    try {
+      const base = await main(signal);
+      if (this.tree?.base !== base) {
+        await this.close();
+        const root = await mkdtemp(join(tmpdir(), "ns-site-"));
+        try {
+          this.tree = { root, base, data: await isolated(root, base, runner(signal)) };
+        } catch (e) {
+          await rm(root, { force: true, recursive: true, maxRetries: 4 });
+          throw e;
+        }
+      }
+      if (!isDeepStrictEqual(this.tree.data, saved.data))
+        throw new DraftError("Контракт сайта изменился. Обновите подключение.");
+      folder = await mkdtemp(join(tmpdir(), "ns-review-"));
+      if (assignment) await writeFile(join(folder, "assignment.json"), assignment, { mode: 0o600 });
+      const files = [];
+      for (const p of d.picks) {
+        signal.throwIfAborted();
+        const name = "scene-" + String(p.frame).padStart(2, "0") + ".png",
+          path = join(folder, name);
+        await writeFile(path, await read(p), { mode: 0o600 });
+        files.push({ name, path });
+      }
+      await pipeline(zipStream(files), createWriteStream(join(folder, "selected.zip"), { mode: 0o600 }), {
+        signal,
+      });
+      signal.throwIfAborted();
+      const result = await launch(join(this.tree.root, "checkout", "app"), folder, draft, signal);
+      stop = result.stop;
+      verifyReview(d, result.review, base);
+      const identity = await readFile(join(folder, "assignment.json"), "utf8");
+      if ((await main(signal)) !== base)
+        throw new DraftError("Основная ветка сайта изменилась. Повторите проверку.");
+      signal.throwIfAborted();
+      this.stop(d.draftId);
+      const session = { ...result, content: fingerprint(d), revision: d.revision };
+      this.sessions.set(d.draftId, session);
+      setTimeout(() => {
+        if (this.sessions.get(d.draftId) === session) this.stop(d.draftId);
+      }, 600000).unref();
+      return { review: result.review, identity };
+    } catch (e) {
+      stop?.();
+      if (e instanceof DraftError) throw e;
+      throw new DraftError(
+        e instanceof Failure
+          ? e.message
+          : "Не удалось подготовить выпуск. Проверьте подключение и свободное место.",
+      );
+    } finally {
+      this.busy = false;
+      if (folder) await rm(folder, { recursive: true, force: true, maxRetries: 4 });
+    }
+  }
+}

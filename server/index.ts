@@ -22,4 +22,7 @@ const runner = new AutopilotRunner({
 
 const app = buildApp({ runner, codexAvailable, collectionsDir, batchesDir, thumbsDir: process.env.THUMBS_DIR ?? join(root, "output/thumbs"), comfyUrl, port, webDist: join(root, "web/dist") });
 await app.listen({ host: "127.0.0.1", port });
+for (const signal of ["SIGINT","SIGTERM"] as const) {
+  process.once(signal, () => { void app.close().then(() => process.exit(0), () => process.exit(1)); });
+}
 console.log(`NeuroStudio: http://127.0.0.1:${port}  (ComfyUI: ${comfyUrl})`);
