@@ -26,7 +26,10 @@ export type Job = Progress & {
   created: number;
   updated: number;
   due: number;
-  attempts: number;
+  // Old rows used attempts for both waits and errors. Conservatively count them as polls.
+  polls: number;
+  failures: number;
+  cycles: number;
   resume?: Stage;
   proof?: Evidence;
   pushed?: boolean;
@@ -55,7 +58,9 @@ export function enqueue(db: DatabaseSync, d: ReleaseDraft, assignment: string, t
     created: now,
     updated: now,
     due: 0,
-    attempts: 0,
+    polls: 0,
+    failures: 0,
+    cycles: 0,
   };
   const body = JSON.stringify(j);
   db.prepare("INSERT INTO publications VALUES(?,?,?,?,?)").run(
@@ -79,8 +84,15 @@ export function jobs(db: DatabaseSync): Job[] {
           j.draftId === row.draft &&
           j.branch === "release/" + j.id &&
           j.approval.revision === row.revision
-        )
-          return j;
+        ) {
+          const { attempts, ...current } = j as Job & { attempts?: number };
+          return {
+            ...current,
+            polls: j.polls ?? attempts ?? 0,
+            failures: j.failures ?? 0,
+            cycles: j.cycles ?? 0,
+          };
+        }
       }
       throw new DraftError(
         "Повреждена очередь выпусков. Отправка остановлена. Восстановите резервную копию.",
@@ -186,7 +198,7 @@ export class Queue {
     if (action === "retry" && j.stage === "failed" && j.resume) {
       j.stage = j.resume;
       j.due = 0;
-      j.attempts = 0;
+      j.polls = j.failures = j.cycles = 0;
       delete j.message;
       save(this.db, j);
     } else if (action === "cancel" && !j.merged && (!terminal.has(j.stage) || j.stage === "failed")) {
@@ -264,10 +276,10 @@ export class Queue {
       await runner(signal)("git", ["switch", "--detach", r.base], tree, "workspace");
     });
   }
-  async tick(now = Date.now()) {
+  async tick(now?: number) {
     if (this.active) return;
     const j = jobs(this.db).find((x) => !terminal.has(x.stage));
-    if (!j || j.due > now) return;
+    if (!j || j.due > (now ?? Date.now())) return;
     const controller = new AbortController(),
       s = controller.signal;
     this.active = { id: j.id, controller };
@@ -275,9 +287,9 @@ export class Queue {
     try {
       delete j.message;
       await this.advance(j, s);
-      if (j.stage !== before) j.attempts = 0;
-      else j.attempts++;
-      if (j.attempts >= (j.stage === "waiting" ? 120 : 24))
+      j.failures = 0;
+      j.polls = j.stage === before ? j.polls + 1 : 0;
+      if (!terminal.has(j.stage) && j.polls >= (j.stage === "waiting" ? 120 : 24))
         throw new Stop("Время ожидания истекло. Повторите проверку.");
     } catch (e) {
       if (s.aborted) return;
@@ -285,17 +297,20 @@ export class Queue {
         this.finish(j, "review", e.message);
         return;
       }
-      if (e instanceof Stop && j.stage === "checking") j.ci = "Проверки не пройдены";
+      if (e instanceof Stop && j.stage === "checking") j.ci = "Проверки не завершены успешно";
       if (e instanceof Stop && j.stage === "deploying") j.deployment = "Статус сайта не подтверждён";
       j.message =
         e instanceof Stop || e instanceof Failure || e instanceof DraftError
           ? e.message
           : "Не удалось проверить публикацию. Проверьте сеть и повторите.";
-      if (
+      const permanent =
         e instanceof Stop ||
-        ++j.attempts >= 6 ||
-        (e instanceof Failure && ["rights", "auth", "limit", "deps", "cli"].includes(e.code))
-      ) {
+        (e instanceof Failure && ["rights", "auth", "limit", "deps", "cli", "protocol"].includes(e.code));
+      if (!permanent) j.failures++;
+      if (permanent || j.failures >= 6) {
+        if (!permanent && j.failures >= 6)
+          j.message =
+            "Не удалось восстановить соединение после шести попыток. Проверьте сеть и повторите проверку.";
         j.resume = j.stage;
         j.stage = "failed";
       }
@@ -303,9 +318,22 @@ export class Queue {
       this.active = undefined;
     }
     if (!s.aborted) {
-      j.due =
-        Date.now() +
-        (before !== j.stage ? 0 : Math.min(j.stage === "waiting" ? 300000 : 60000, 3000 * 2 ** j.attempts));
+      // Bound even alternating errors and CI state changes across a restart.
+      if (++j.cycles >= 720 && !terminal.has(j.stage)) {
+        j.resume = j.stage;
+        j.stage = "failed";
+        j.message = "Время ожидания истекло. Повторите проверку.";
+      }
+      const delay = terminal.has(j.stage)
+        ? 0
+        : j.failures
+          ? Math.min(60000, 3000 * 2 ** j.failures)
+          : before !== j.stage
+            ? 0
+            : Math.min(j.stage === "waiting" ? 300000 : 60000, 3000 * 2 ** j.polls);
+      j.due = (now !== undefined && Number.isFinite(now) ? now : Date.now()) + delay;
+      if (j.failures && !terminal.has(j.stage))
+        j.message = "Связь прервалась. Повторим автоматически через " + delay / 1000 + " с.";
       save(this.db, j);
     }
   }
@@ -340,9 +368,11 @@ export class Queue {
       j.stage = "checking";
       return;
     }
-    j.stage = "checking";
     j.ci = await g.ci(j, s);
-    if (j.ci !== "Проверки пройдены") return;
+    if (j.ci !== "Проверки пройдены") {
+      j.stage = "checking";
+      return;
+    }
     if (j.mode === "manual") {
       j.stage = "waiting";
       return;
@@ -359,6 +389,7 @@ export class Queue {
       throw new Changed("Слияние заблокировано. Проверьте конфликт и правила ветки.");
     const confirmed = await g.ci(j, s);
     if (confirmed !== j.ci) {
+      j.stage = "checking";
       j.ci = confirmed;
       return;
     }
@@ -366,6 +397,12 @@ export class Queue {
     await g.permissions(j, s);
     s.throwIfAborted();
     j.merged = await g.merge(j, s);
+    if (!j.merged) {
+      j.stage = "waiting";
+      j.message =
+        "Автослияние недоступно. GitHub не гарантирует неизменность основной ветки. Проверьте и объедините PR вручную.";
+      return;
+    }
     j.stage = "deploying";
   }
 }

@@ -65,9 +65,9 @@ function confirm() {
       <p>При отправке ветка и содержимое Pull Request могут стать публичными ещё до слияния.</p>
       <select class="input" aria-label="Режим публикации" v-model="mode" @change="rights=publicOnly=false">
         <option value="manual">Создать PR · ручное слияние</option>
-        <option value="auto">Опубликовать после проверок</option>
+        <option value="auto">Автослияние · недоступно</option>
       </select>
-      <p v-if="mode==='auto'" class="warn">Разрешаю автоматически слить в main только эту версию выпуска после успешных проверок.</p>
+      <p v-if="mode==='auto'" class="warn">Разрешаю слияние только этой версии после проверок. Сейчас автослияние недоступно. PR нужно будет объединить вручную.</p>
       <p v-else>После проверок вы сами решаете, когда слить PR.</p>
       <label><input type="checkbox" v-model="rights" /> У меня есть право публиковать выбранные работы</label>
       <label><input type="checkbox" v-model="publicOnly" /> Выпуск не содержит приватных материалов</label>
@@ -77,7 +77,7 @@ function confirm() {
         :disabled="!rights || !publicOnly || !!view.draft.approval"
         @click="confirm"
       >
-        {{ mode==="auto"?"Опубликовать после проверок":"Создать Pull Request" }}
+        {{ mode==="auto"?"Создать PR без автослияния":"Создать Pull Request" }}
       </button>
       <small>Ход отправки останется в Библиотеке.</small>
       <button class="link" @click="emit('edit', 'dismiss', {})">Вернуться к редактированию</button>

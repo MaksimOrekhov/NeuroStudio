@@ -78,7 +78,7 @@ async function copy(url: string) {
     <p v-if="error" role="alert">{{ error }} <button class="link" @click="listen">Обновить</button></p>
     <article v-for="j in shown" :key="j.id">
       <div>
-        <b>{{ j.title }}</b> · {{ j.mode === "auto" ? "Автослияние" : "Ручное слияние" }}
+        <b>{{ j.title }}</b> · {{ j.mode === "auto" ? "Запрошено автослияние" : "Ручное слияние" }}
       </div>
       <strong role="status">{{ stages[j.stage] }}</strong>
       <span v-if="j.ci">{{ j.ci }}</span><span v-if="j.deployment">{{ j.deployment }}</span>

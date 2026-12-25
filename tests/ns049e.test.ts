@@ -29,6 +29,7 @@ const proof = {
 } as unknown as Evidence;
 const scenarios: Record<string, string> = {
   manual: "live",
+  "safe fallback": "live",
   auto: "live",
   offline: "failed",
   auth: "failed",
@@ -62,6 +63,10 @@ const scenarios: Record<string, string> = {
   retry: "live",
   deployment: "failed",
   restart: "live",
+  "late base": "review",
+  "late checks": "failed",
+  "late head": "review",
+  "atomic mismatch": "review",
   "wrong CI": "failed",
   "missing gate": "failed",
   "missing edition": "failed",
@@ -97,14 +102,30 @@ for (const [scenario, expected] of Object.entries(scenarios))
       merge = "",
       calls = 0;
 
+    let inspections = 0,
+      checks = 0,
+      permissions = 0;
     class Fake extends GitHub {
+      // Test-only service that atomically compares both refs.
+      override async merge(j: Job, s: AbortSignal) {
+        if (scenario === "safe fallback") return super.merge(j, s);
+        const currentBase = scenario === "atomic mismatch" ? merged : base;
+        if (currentBase !== j.approval.base) throw new Changed("main");
+        assert.equal(j.mode, "auto");
+        assert.equal(j.approval.mode, "auto");
+        assert.equal(j.approval.base, base);
+        assert.equal(j.proof?.sha, head);
+        return ((await this.api(s, "/pulls/1/merge")) as { sha: string }).sha;
+      }
       override async permissions() {
+        if (scenario === "late base" && pr && ++permissions === 3) throw new Changed("main");
         if (scenario === "offline") throw new Failure("github");
         if (scenario === "auth" || scenario === "rights" || scenario === "limit") throw new Failure(scenario);
         if (scenario === "main" && pr) throw new Changed("main");
         if (scenario === "retry" && calls++ === 0) throw new Failure("auth");
       }
       override async inspect(j: Job, s: AbortSignal) {
+        if (scenario === "late head" && pr && ++inspections === 2) return { head: merged, pr, clean: true };
         if (scenario === "deleted" && branch) return {};
         return super.inspect(j, s);
       }
@@ -144,6 +165,7 @@ for (const [scenario, expected] of Object.entries(scenarios))
             mergeable: scenario !== "conflict",
             mergeable_state: scenario === "protection" ? "blocked" : "clean",
           };
+        if (scenario === "late checks" && path.startsWith("/actions/workflows") && ++checks >= 3) return [];
         if (path.startsWith("/actions/workflows"))
           return scenario === "missing CI"
             ? []
@@ -210,9 +232,16 @@ for (const [scenario, expected] of Object.entries(scenarios))
     for (let n = 0; n < 40; n++) {
       const q = new Trial(db, () => d, "", "", undefined, fake);
       const j = jobs(db)[0];
+      if (j.stage !== "live") assert.equal(j.links, undefined);
       if ((!n && scenario === "cancel") || (n === 1 && scenario === "cancel pushed"))
         q.command(j.id, "cancel");
       if (j.stage === "waiting" && mode === "manual") merge = merged;
+      if (j.stage === "waiting" && scenario === "safe fallback") {
+        assert.equal(j.mode, "auto");
+        assert.equal(j.pr, 1);
+        assert.match(j.message!, /Автослияние недоступно/);
+        merge = merged;
+      }
       if (j.stage === "failed" && scenario === "retry") q.command(j.id, "retry");
       await Promise.all([q.tick(Infinity), q.tick(Infinity)]);
       await q.close();
@@ -233,7 +262,7 @@ for (const [scenario, expected] of Object.entries(scenarios))
     );
     assert.equal(j.stage, expected);
     assert.ok(pushes <= 1 && creates <= 1 && imports <= 1);
-    assert.equal(merges, mode === "auto" && j.merged ? 1 : 0);
+    assert.equal(merges, mode === "auto" && scenario !== "safe fallback" && j.merged ? 1 : 0);
     if (expected === "live") {
       assert.equal(creates, 1);
       assert.equal(j.links?.length, 1);

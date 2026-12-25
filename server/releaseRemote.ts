@@ -96,7 +96,7 @@ export async function buildRelease(
 type State = { pr?: number; head?: string; merged?: string; clean?: boolean };
 type Live = { links?: string[]; message: string };
 export class GitHub {
-  protected async api(signal: AbortSignal, path: string, filter = ".", body?: object, method = "POST") {
+  protected async api(signal: AbortSignal, path: string, filter = ".", body?: object) {
     const args = [
       "api",
       "--hostname",
@@ -105,20 +105,17 @@ export class GitHub {
       "--jq",
       filter + " | @json",
     ];
-    if (body) args.push("-X", method, "--input", "-");
+    if (body) {
+      ensure(path === "/pulls", "Разрешено только создание Pull Request.");
+      args.push("-X", "POST", "--input", "-");
+    }
     return JSON.parse(
       await runner(signal)("gh", args, tmpdir(), "github", body ? JSON.stringify(body) : undefined),
     );
   }
   async permissions(j: Job, s: AbortSignal) {
     if ((await this.api(s, "", ".permissions.push")) !== true) throw new Failure("rights");
-    const main = await this.api(s, "/branches/main", "{sha:.commit.sha,protected}");
-    if (j.mode === "auto" && main.protected !== false) {
-      // Protected branches must not rely on an administrator's ability to override blocked checks.
-      const role = await this.api(s, "", ".permissions");
-      if (role.admin !== false || role.maintain !== false)
-        throw new Stop("Для защищённой main требуется проверка прав. Используйте ручное слияние.");
-    }
+    const main = await this.api(s, "/branches/main", "{sha:.commit.sha}");
     ensure(main.sha === j.approval.base, "Основная ветка изменилась. Подготовьте новый просмотр.");
   }
   async push(tree: string, j: Job, s: AbortSignal) {
@@ -246,22 +243,11 @@ export class GitHub {
     }
     return "Проверки пройдены";
   }
-  async merge(j: Job, s: AbortSignal) {
+  // PUT /merge pins only the PR head. Neither a protection snapshot nor an
+  // administrator's clean mergeability is an atomic condition on main.
+  async merge(j: Job, _signal: AbortSignal): Promise<string | undefined> {
     ensure(j.mode === "auto" && j.approval.mode === "auto" && j.pr && j.proof);
-    const result = await this.api(
-      s,
-      "/pulls/" + j.pr + "/merge",
-      "{merged,sha}",
-      {
-        sha: j.proof.sha,
-        merge_method: "squash",
-        commit_title: "Publish reviewed gallery edition",
-        commit_message: "Reviewed catalog and WebP assets.",
-      },
-      "PUT",
-    );
-    ensure(result.merged === true && sha(result.sha), "GitHub не разрешил слияние.");
-    return result.sha as string;
+    return undefined;
   }
   protected async get(path: string, s: AbortSignal) {
     const res = await fetch(new URL(path, site), {
