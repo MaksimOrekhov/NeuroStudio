@@ -113,7 +113,7 @@ test("strict response shape, English text, coordinates, dynamic lists and future
   for(const patch of [{id:2},{id:0},{id:"1"},{title:"Night 2"},{hair:"Other"},{light:"Unknown"},
     {tags:[]},{tags:["x","X"]},{tags:["https://secret"]},{title:"Кадр"},{alt:"a".repeat(301)},
     {alt:"Prompt 5"},{portrait:{x:.5,y:1.1}},{landscape:[0,1]},{subject:{x:NaN,y:0}},
-    {faces:-1},{cropRisk:"false"},{palette:["Ruby"]}])
+    {regions:[{kind:"eye",left:.4,top:0,right:.1,bottom:.3}]},{regions:[{kind:"hair",left:.4,top:0,right:.6,bottom:.3}]},{faces:-1},{cropRisk:"false"},{palette:["Ruby"]}])
     assert.throws(()=>validateVision({...good,works:[{...work(1),...patch},work(2)]},2,catalog));
   for(const json of [null,{},[],{...good,theme:"fake"},{...good,cover:3},{...good,works:[work(1)]}])
     assert.throws(()=>validateVision(json,2,catalog));

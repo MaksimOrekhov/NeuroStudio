@@ -74,13 +74,14 @@ const date = computed(() => dateFullRu(props.c.createdAt));
       </template>
     </details>
     <details>
-      <summary>Seed и prompt_id</summary>
+      <summary>Seed, prompt_id и Negative Prompt</summary>
       <table>
         <tbody>
           <tr v-for="f in c.frames" :key="`${f.frame}-${f.variant}`">
             <td>Кадр {{ pad2(f.frame) }} · вар. {{ f.variant }}</td>
             <td>{{ f.seed }}</td>
             <td class="pid">{{ f.promptId ?? "—" }}</td>
+            <td>Negative Prompt · {{ !f.negativePrompt?.samplers ? "нет данных" : f.negativePrompt.textEnabled ? "с текстом" : "без текста" }}</td>
           </tr>
         </tbody>
       </table>

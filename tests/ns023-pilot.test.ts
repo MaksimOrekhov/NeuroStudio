@@ -89,7 +89,7 @@ test("pilot: fixed parameters are read from the workflow (CFG, steps, sampler, r
   const f = fixedParameters(base, "sha");
   assert.deepEqual([f.sampler, f.scheduler, f.cfg, f.steps], ["er_sde", "simple", 4, 35]);
   assert.equal(f.resolution.megapixels, 3);
-  assert.match(String(f.negative), /worst quality/);
+  assert.equal(f.negative, "");
   assert.equal(f.checkpoint, MODELS["crimson-oath"]);
 });
 

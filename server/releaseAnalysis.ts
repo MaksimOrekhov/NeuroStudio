@@ -264,7 +264,7 @@ export async function analyzeVision(d:ReleaseDraft,cmd:AnalysisCommand,ctx:Analy
         for(const field of ["title","alt","tags","hair","light","portrait"] as const)
           (work.fields[field]??={}).vision=item[field];
         const {subject,center,uncertain,faces,cropRisk}=item;
-        Object.assign(work,{subject,center,uncertain,faces,cropRisk});
+        Object.assign(work,{subject,center,uncertain,faces,cropRisk,regions:item.regions});
         applyLandscape(work,item.landscape);
       }
       completed+=part.length;

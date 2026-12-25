@@ -1,3 +1,4 @@
+import { executablePrompt } from "./negativePrompt.ts";
 import { readFile } from "node:fs/promises";
 import type { ResolutionProfile } from "./resolution.ts";
 import { IMAGE_MODELS, type ImageModelId } from "./imageModels.ts";
@@ -198,7 +199,7 @@ export async function loadWorkflow(path: string): Promise<Graph> {
   if (typeof g !== "object" || g === null || Array.isArray(g)) {
     throw new WorkflowError("Workflow must be an API-format object {nodeId: {class_type, inputs}}");
   }
-  return g as Graph;
+  return executablePrompt(g as Graph).graph;
 }
 
 /** Returns a modified deep copy; the original graph is never mutated. */
@@ -206,7 +207,7 @@ export function applyParams(graph: Graph, params: GenParams): Graph {
   const copy = structuredClone(graph);
   for (const key of Object.keys(FIELDS) as (keyof GenParams)[]) {
     const value = params[key];
-    if (value === undefined) continue;
+    if (key === "negative" || value === undefined) continue;
     const f = FIELDS[key];
     const node = copy[f.node];
     if (!node) throw new WorkflowError(`Node ${f.node} (${key}) not found in workflow`);
@@ -224,7 +225,7 @@ export function applyParams(graph: Graph, params: GenParams): Graph {
   if (!Number.isSafeInteger(params.seed) || params.seed < 0) {
     throw new WorkflowError("seed must be a non-negative safe integer");
   }
-  return copy;
+  return executablePrompt(copy, params.negative).graph;
 }
 
 // ---------- Client ----------
@@ -305,7 +306,8 @@ export class ComfyClient {
     return { name: r.name, subfolder: r.subfolder ?? "", type: r.type ?? "input" };
   }
 
-  async submit(graph: Graph, clientId: string): Promise<string> {
+  async submit(source: Graph, clientId: string, explicitNegative?: string): Promise<string> {
+    const {graph} = executablePrompt(source, explicitNegative);
     const body = await this.json<{ prompt_id?: string; node_errors?: unknown }>("/prompt", {
       method: "POST",
       headers: { "content-type": "application/json" },

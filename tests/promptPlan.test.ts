@@ -63,7 +63,7 @@ test("lexical hard constraints: banned words, adult age, exactly one literal 'hu
   validatePlan(ok); // an age range of adults is fine
 });
 
-test("new plans need no negative; legacy negatives still work; the workflow's own negative is the default", async () => {
+test("new and legacy plans use empty negative conditioning without changing historical text", async () => {
   const base = await loadWorkflow(join(root, "workflows/anima-crimson-oath.api.json"));
   const fresh = strictPlan();
   assert.ok(fresh.frames.every((f) => f.negative === undefined));
@@ -72,6 +72,7 @@ test("new plans need no negative; legacy negatives still work; the workflow's ow
   const old = validatePlan(await legacy(), { legacy: true });
   const oldJobs = buildJobs(old, base, "demo");
   const f1 = old.frames[0];
-  assert.equal(oldJobs.find((j) => j.frame === 1)!.graph["90:75"].inputs.text, f1.negative);
+  assert.ok(oldJobs.every(j => j.graph["90:75"].inputs.text === ""));
+  assert.ok(f1.negative);
   assert.notEqual(f1.negative, base["90:75"].inputs.text);
 });

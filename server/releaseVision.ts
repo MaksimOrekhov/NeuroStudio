@@ -1,3 +1,4 @@
+import type { Region } from "../src/clockZone.ts";
 import { runCodex } from "../src/codex.ts";
 import { choices,type Catalog,type Value,type Point } from "../src/releaseMetadata.ts";
 import { DraftError } from "./draftSources.ts";
@@ -6,7 +7,7 @@ import { round } from "./releasePixels.ts";
 export interface VisionWork {
   id:number; title:string; alt:string; tags:string[]; hair:string; light:string;
   portrait:Point; landscape:Point; subject:Point; center:Point; faces:number;
-  uncertain:boolean; cropRisk:boolean;
+  uncertain:boolean; cropRisk:boolean; regions?:Region[];
 }
 export interface VisionAnswer {
   title:string; description:string; theme:string; cover:number; works:VisionWork[];
@@ -25,6 +26,7 @@ export function visionSchema(c:Catalog) {
       id:number,title:text,alt:text,tags:{type:"array",items:c.tags?category(c.tags):text},
       hair:category(c.hair),light:category(c.lighting),portrait:point,landscape:point,subject:point,
       center:point,faces:number,uncertain:flag,cropRisk:flag,
+      regions:{type:"array",items:obj({kind:category(["eye","face","accessory"]),left:{type:"number"},top:{type:"number"},right:{type:"number"},bottom:{type:"number"}})},
     })}});
 }
 
@@ -34,7 +36,8 @@ export const visionPrompt=(count:number)=>[
   "Choose one shared theme. Write a short memorable title and a brief atmospheric description grounded in visible details, without promotional filler. Give works distinct, varied titles and concise factual accessible alt text, without identity guesses, backstory, or tag lists. Use short distinct English tags.",
   "Text begins with a letter, at most 300 characters. Only ASCII letters, numbers, spaces and . , ! ? ' - . No technical details, quality labels, links, generation terminology or internal data.",
   "Use exact allowed categories from the schema. If a trait cannot be matched reliably, pick the closest available and flag uncertain. Never infer identity.",
-  "Use coordinates from 0 to 1 from top left of each full image, two decimals. center is the visual center. subject is the center of the primary face or key object. Count faces. Choose portrait focus for a tall phone wallpaper (crop center shifts down by 14 percent of crop height, clock in top 32 percent), landscape focus for a wide banner. Preserve faces and defining details. Mark cropRisk for difficult crops, uncertain for ambiguity, occlusion or low confidence.",
+  "For regions give tight normalized bounding boxes on the full image, from top left (0,0) to bottom right (1,1). Include each visible eye separately, each visible face excluding hair, and only important distinct accessories. Exclude hair and background. Estimate actual edges carefully. If unavailable omit the box and mark uncertain.",
+  "Use coordinates from 0 to 1 from top left of each full image, two decimals. center is the visual center. subject is the center of the primary face or key object. Count faces. Choose portrait focus for a tall phone wallpaper (crop center shifts down by 14 percent of crop height, clock centered horizontally from 11 to 21.45 percent of height), landscape focus for a wide banner. Preserve faces and defining details. Mark cropRisk for difficult crops, uncertain for ambiguity, occlusion or low confidence.",
 ].join("\n");
 
 export type Scope = {field:string; single:boolean; overview?:number};
@@ -109,7 +112,17 @@ export function validateVision(json:unknown,count:number,c:Catalog,coverCount=co
   check(Array.isArray(works) && works.length===count);
   const ids=new Set<number>(),titles=new Set<string>();
   const parsed=works.map(w=>{
-    exact(w,schema.properties.works.items.required);
+    const keys=schema.properties.works.items.required;
+    // Previously validated replies in local drafts have no regions.
+    exact(w,Object.hasOwn(w,"regions")?keys:keys.filter(k=>k!=="regions"));
+    if ("regions" in w) {
+      check(Array.isArray(w.regions) && w.regions.length<=64);
+      for(const b of w.regions) {
+        exact(b,["kind","left","top","right","bottom"]);
+        check(b.kind==="eye" || b.kind==="face" || b.kind==="accessory");
+        check(coordinate(b.left)<coordinate(b.right) && coordinate(b.top)<coordinate(b.bottom));
+      }
+    }
     check(typeof w.id==="number" && Number.isInteger(w.id) && w.id>=1 && w.id<=count && !ids.has(w.id));
     ids.add(w.id);
     for(const key of ["title","alt","tags","hair","light"]) validateValue(key,w[key],c);

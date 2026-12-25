@@ -89,6 +89,8 @@ export class RunError extends Error {
 }
 
 export interface RunnerDeps {
+  /** Controlled local replay only. Never read seeds from the generation HTTP request. */
+  replaySeeds?: readonly number[];
   /** objectInfo / uploadImage are needed only for Depth (NS-027; without them Depth falls back to text-only) and for repair (NS-031). */
   client: Pick<ComfyClient, "systemStats" | "checkDependencies" | "submit" | "waitForImages" | "download"> & Partial<Pick<ComfyClient, "objectInfo" | "uploadImage">>;
   /** ONE call for the whole batch. */
@@ -190,6 +192,8 @@ export class AutopilotRunner {
     referenceLibrary = true,
     order?: { image?: Buffer },
   ): Promise<RunState> {
+    if (this.deps.replaySeeds && (count!==1 || variations!==1))
+      throw new RunError("INVALID_GENERATION_SETTINGS", "Seed replay requires one collection and one variant", 400);
     if (depth === "auto" && poseSelection !== "auto") throw new RunError("INVALID_GENERATION_SETTINGS", 'depth conditioning needs poseSelection "auto"', 400);
     if (this.busy) throw new RunError("ALREADY_RUNNING", "An Autopilot run is already in progress", 409);
     this.busy = true; // synchronous lock: a concurrent second call cannot pass this line
@@ -378,7 +382,7 @@ export class AutopilotRunner {
     const req = resolveComposition(composition, frames);
     const out: FrameDepth = new Map();
     for (const f of plan.frames) {
-      const probe = applyParams(baseGraph, { positive: f.positive, negative: f.negative, seed: 0, unet: MODELS[f.model] });
+      const probe = applyParams(baseGraph, { positive: f.positive, seed: 0, unet: MODELS[f.model] });
       const d = decideFrame({ poseId: f.poseId, model: f.model, positive: f.positive, requirements: req[f.frame - 1] ?? {}, graph: probe }, run.lib, run.env);
       if (!d.ok || !run.lib.ok) {
         out.set(f.frame, { conditioning: d.ok ? textRecord("library-unavailable") : textRecord(d.reason, d.detail) });
@@ -438,7 +442,7 @@ export class AutopilotRunner {
         categories: [] as string[], count: 0, seed: null as number | null },
       contextChars: 0, instructionChars: 0,
       cleanFace: true,
-      skills: enhanced ? { ...skillVersion, requireReference, requested: true, available: false, deliveredTopics: [] as string[] } : null,
+      skills: enhanced ? { ...skillVersion, requireReference, requested: true, available: false, suppliedTopics: [] as string[], deliveredTopics: [] as string[] } : null,
       personalization: { memoryEnabled: cfg.creativeMemory !== false, memoryApplied: false, tasteApplied: false },
       poseMode: poseSelection,
       collectionFormat,
@@ -549,7 +553,7 @@ export class AutopilotRunner {
       try {
         r = await this.deps.plan({
           ...(order ? { order: { ...order, shotHistory: history, taste: preferences }, signal: this.planning?.signal } : {}),
-          director, artDirection: cfg.artDirection,
+          director, artDirection: cfg.artDirection, resolutionProfile: cfg.resolutionProfile,
           ...(enhanced ? { enhanced, requireReference, referenceLibrary: cfg.referenceLibrary } : {}),
           onContext: async context => {
             const lib = context.library;
@@ -572,10 +576,11 @@ export class AutopilotRunner {
       if (batch.skills) {
         batch.skills.available = true;
         batch.skills.deliveredTopics = r.deliveredTopics ?? [];
+        batch.skills.suppliedTopics = r.suppliedTopics ?? [];
       }
       codexMeta.seconds = r.ms / 1000;
       codexMeta.tokens = r.tokens;
-      if (requireReference && !batch.skills?.deliveredTopics.length) {
+      if (requireReference && !batch.skills?.suppliedTopics.length && !batch.skills?.deliveredTopics.length) {
         throw new CodexError("Missing required Anima reference result", "CODEX_REFERENCE_MISSING");
       }
       await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: true }, null, 2));
@@ -599,7 +604,7 @@ export class AutopilotRunner {
         await runCollection({
           beforeSubmit: () => this.checkCancellation(),
           plan,
-          jobs: buildJobs(plan, baseGraph, slug, variations, poses?.catalogVersion, frameDepth),
+          jobs: buildJobs(plan, baseGraph, slug, variations, poses?.catalogVersion, frameDepth, this.deps.replaySeeds),
           dir: join(collectionsDir, id),
           client: this.deps.client,
           codex: { ...codexMeta, seconds: r.ms / 1000 },

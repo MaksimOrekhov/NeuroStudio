@@ -19,6 +19,7 @@ export interface Frame {
   status: string;
   seed: number;
   promptId?: string;
+  negativePrompt?: { samplers: number; encoders: number; textEnabled: boolean };
   image?: string;
   error?: string;
   /** Set on variants made by targeted regeneration (NS-017): the variant they were created from. */

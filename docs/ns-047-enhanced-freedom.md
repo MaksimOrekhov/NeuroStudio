@@ -38,6 +38,8 @@ Clean Face в общем запросе перекрывает в том чис�
 
 ## NS-047B · Required reference lookup
 
-Settings → Generation → Enhanced Creative Freedom offers “Обязательный запрос к справочнику Anima”. It defaults to off for both new and existing profiles. Since NS-048, applying recommendations turns mandatory lookup off and enables automatic library delivery. Other planning modes ignore it.
+Settings → Generation → Enhanced Creative Freedom offers “Обязательное использование Anima Skills”. It defaults to off for both new and existing profiles. Since NS-048, applying recommendations turns mandatory lookup off and enables automatic library delivery. Other planning modes ignore it.
 
-With `requireReference: true`, one non-empty successful Anima result is required per planning batch, even when it contains several collections. Codex chooses the topic and which suggestions fit. The batch records `skills.requireReference` and `skills.deliveredTopics`. Without confirmed delivery the run fails with `CODEX_REFERENCE_MISSING` before image submission, without automatic retries. Delivery does not prove a specific suggestion was adopted.
+With mandatory references enabled, Enhanced reads composition, pose, view, light, materials, expression and fashion directly from the local reference file. It passes their contents to the planner in the same request as the creative brief. The planner chooses which ideas to use. Missing or invalid materials stop the batch before generation.
+
+Check the saved planning context for the exact text. After a successful call, `skills.suppliedTopics` records the sections provided directly and `skills.deliveredTopics` records additional successful MCP lookups. Either list may be empty in historical runs. Delivery alone cannot establish artistic influence.
