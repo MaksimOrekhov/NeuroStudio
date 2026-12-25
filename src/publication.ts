@@ -1,3 +1,6 @@
+export const repository = "MaksimOrekhov/neuro-dreams-verse";
+export const pullRequestUrl = (pr: number) => "https://github.com/" + repository + "/pull/" + pr;
+
 export const stages = {
   preparing: "Подготовка выпуска",
   creating: "Создание Pull Request",

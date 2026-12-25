@@ -82,6 +82,8 @@ onBeforeUnmount(stopPolling);
 </template>
 
 <style scoped>
+.top > .pilot { grid-column: 1 / -1; grid-row: 2; justify-self: center; flex-wrap: wrap; }
+@media (max-width: 800px) { .top > .pilot { grid-row: 3; } }
 .shell { min-height: 100vh; }
 .top { position: sticky; top: 0; z-index: 20; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 20px; padding: 12px 32px; background: rgba(10, 11, 15, 0.88); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
 .brand b { font-size: 20px; letter-spacing: -0.7px; }

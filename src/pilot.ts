@@ -6,7 +6,7 @@ export const phases = {
   crop: "Кадрирование",
   preview: "Просмотр",
   confirm: "Подтверждение",
-  github: "GitHub",
+  github: "GitHub · внешний",
   setup: "Настройка",
   vision: "Ожидание Vision",
   files: "Подготовка",
@@ -15,7 +15,7 @@ export const phases = {
   pause: "Пауза",
 };
 export type Phase = keyof typeof phases;
-const active: Phase[] = ["selection", "suggestions", "metadata", "crop", "preview", "confirm", "github"];
+export const active: Phase[] = ["selection", "suggestions", "metadata", "crop", "preview", "confirm"];
 export function measure(now: number, automated = false) {
   return {
     automated,

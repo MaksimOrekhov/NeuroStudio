@@ -5,7 +5,8 @@ import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import type { FastifyInstance } from "fastify";
 
-export const repository = "MaksimOrekhov/neuro-dreams-verse";
+import { repository } from "../src/publication.ts";
+export { repository };
 const remote = "https://github.com/" + repository;
 const errors = {
   limit:"Лимит GitHub исчерпан. Повторите позже.",

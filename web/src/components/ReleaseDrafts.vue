@@ -119,7 +119,7 @@ async function run(action: string, fields: object = {}) {
       if(action==="local" || (action==="open" && view.value?.draft.approval)) preparing.value=true;
       if(view.value?.draft.status!=="draft") preparing.value=false;
     }
-    record(true,view.value?.review?.bytes);
+    record(true,view.value?.review?.bytes,view.value?.publicationId);
   } catch (e) {
     record(false);
     if((action==="approve"||action==="publish") && view.value)delete view.value.review;

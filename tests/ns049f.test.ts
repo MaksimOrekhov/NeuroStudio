@@ -21,7 +21,7 @@ test("pilot separates human review, setup, waits and pauses", () => {
   step("delivery", 36500);
   step("ci", 37500);
   step("pause", 39500);
-  assert.deepEqual(totals(m), { activeMs: 6000, waitMs: 7000, totalMs: 39000 });
+  assert.deepEqual(totals(m), { activeMs: 4000, waitMs: 7000, totalMs: 39000 });
   assert.equal(m.ms.pause, 20000);
   assert.equal(m.ms.setup, 6000);
 });
@@ -116,7 +116,7 @@ test("pilot binds only the submitted draft, separates background stages and neve
     mode: "manual",
     stage: "checking",
   };
-  requestTime("publish", { draftId: job.draftId })(true, 4321);
+  requestTime("publish", { draftId: job.draftId })(true, 4321, job.id);
   observeQueue([{ ...job, draftId: "another" }]);
   assert.equal(session.value.phase, "files");
   observeQueue([job]);

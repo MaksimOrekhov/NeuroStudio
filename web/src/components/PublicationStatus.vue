@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed } from "vue";
 import {observeQueue} from "../pilot"
-import { stages, type Progress } from "../../../src/publication";
+import { stages, pullRequestUrl, type Progress } from "../../../src/publication";
 const props = defineProps<{ draftId?: string }>();
 defineEmits<{ open: [string] }>();
 const rows = ref<Progress[]>([]),
@@ -87,7 +87,9 @@ async function copy(url: string) {
       <span v-if="j.message" class="warn">{{ j.message }}</span>
       <a
         v-if="j.pr"
-        :href="'https://github.com/MaksimOrekhov/neuro-dreams-verse/pull/' + j.pr"
+        :data-operation="j.id"
+        :data-draft="j.draftId"
+        :href="pullRequestUrl(j.pr)"
         target="_blank"
         rel="noreferrer"
         >Открыть PR ↗</a
