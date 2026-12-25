@@ -60,7 +60,7 @@ async function main() {
     const file = resolve(planFile ?? join(root, "docs/examples/prompt-plan.sample.json"));
     const raw = JSON.parse(await readFile(file, "utf8"));
     // A Plan v3 (Russian metadata present) is checked against its own model assignment; older plans the old way.
-    plan = validatePlan(raw, raw?.concept?.titleRu ? { models: raw.frames?.map((f: { model: string }) => f.model) } : { legacy: true });
+    plan = validatePlan(raw, raw?.concept?.titleRu ? { models: raw.frames?.map((f: { model: string }) => f.model), lightFreedom: raw.planningStyle === "light-freedom" } : { legacy: true });
     console.log(`Plan loaded from ${file}`);
   } else {
     console.log("Asking Codex for a plan (1 request)...");
@@ -78,8 +78,8 @@ async function main() {
     let history = "";
     const memoryEnabled = director === "freedom" && (!enhanced || argv.includes("--memory"));
     if (memoryEnabled) {
-      const recent = theme && !enhanced ? [] : await listCollections(collectionsDir, MEMORY_LIMIT);
-      const memory = await creativeMemory(collectionsDir, recent, theme, enhanced);
+      const recent = theme && !enhanced && collectionFormat !== "thematic" ? [] : await listCollections(collectionsDir, MEMORY_LIMIT);
+      const memory = await creativeMemory(collectionsDir, recent, theme, enhanced, collectionFormat === "thematic");
       await saveCreativeMemory(trace, memory);
       console.log("Creative memory:", trace);
       history = memory.text;

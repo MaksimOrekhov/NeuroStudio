@@ -3,12 +3,17 @@ import { ref, watch } from "vue";
 import { form } from "../store";
 import { formats } from "../formats";
 import { tasteRequest, type Taste } from "../api";
+import { tasteReasons } from "../../../src/tasteSignals";
+import TasteExperimentImport from "./TasteExperimentImport.vue";
 import { IMAGE_TAG_RU, COLLECTION_TAG_RU } from "../ru";
 
 const emit = defineEmits<{ enabled: [value: boolean] }>();
 const view = ref<Taste>();
 const busy = ref(false);
 const error = ref("");
+const personal = ref<Record<string, string>>({});
+const newPreference = ref("");
+const confidence: Record<string, string> = { confirmed: "Подтверждено", limited: "Мало наблюдений", mixed: "Смешанные отзывы" };
 const drafts = ref<Record<string, string>>({});
 const status: Record<string, string> = { ready: "Актуален", missing: "Не построен", pending: "Есть новые данные", partial: "Часть выводов устарела", stale: "Нужна полная пересборка", empty: "Нет данных с причинами", error: "Ошибка анализа" };
 const kind: Record<string, string> = { explicit: "Личный отзыв", pattern: "Закономерность", defect: "Дефект", fatigue: "Усталость", conflict: "Противоречие", hypothesis: "Гипотеза" };
@@ -21,6 +26,7 @@ async function load(action?: object) {
     const data = await tasteRequest(format, action);
     view.value = data;
     emit("enabled", data.enabled);
+    personal.value = Object.fromEntries(data.profile.explicit.map(v => [v.id, v.text]));
     drafts.value = Object.fromEntries(data.findings.map(f => [f.key, f.edit?.text ?? ""]));
   } catch (e) {
     error.value = (e as Error).message;
@@ -29,6 +35,10 @@ async function load(action?: object) {
     busy.value = false;
     if (format !== form.collectionFormat) void load();
   }
+}
+async function addPreference() {
+  await load({ action: "preference", text: newPreference.value });
+  if (!error.value) newPreference.value = "";
 }
 function rebuild() {
   if (confirm("Отправить теги и полные комментарии с оценками, датами и моделями в Codex CLI для анализа? Без изображений. Результат заменит сводку. Правки сохранятся по ключу вывода.")) void load({ action: "rebuild" });
@@ -48,7 +58,7 @@ watch(() => form.collectionFormat, () => load(), { immediate: true });
 <template>
   <section class="block taste">
     <div class="line">
-      <h3>Профиль вкуса</h3>
+      <h3>Профиль вкуса 2.0</h3>
       <span v-if="view" class="chip">{{ status[view.status] }}</span>
       <button class="link" :disabled="busy" @click="load()">Обновить</button>
     </div>
@@ -57,14 +67,36 @@ watch(() => form.collectionFormat, () => load(), { immediate: true });
     <template v-if="view">
       <label class="line">
         <input type="checkbox" :checked="view.enabled" :disabled="busy" @change="load({ action: 'toggle', enabled: !view.enabled })" />
-        Применять в Web и CLI вместо Prompt Evolution
+        Учитывать профиль при планировании
       </label>
       <p class="muted small" aria-live="polite">
         {{ formats[form.collectionFormat].name }} · {{ view.enabled ? 'В запросе ' + view.stats.applied : 'Профиль выключен' }}
         · новых или обновлённых отзывов {{ view.stats.pending }} · снято {{ view.stats.removed }} · изменений выбора лучших вариантов и Arena {{ view.stats.pendingChoices }}
       </p>
+      <details>
+        <summary>Текущий профиль и запрос</summary>
+        <p>Оценено {{ view.profile.counts.rated }} · для X {{ view.profile.counts.publish }} · дефекты {{ view.profile.counts.defects }}</p>
+        <pre v-if="view.preview">{{ view.preview }}</pre>
+        <p v-else>Недостаточно подтверждённых наблюдений.</p>
+        <div v-for="axis in view.profile.axes" :key="axis.id" class="line">
+          <span>{{ tasteReasons[axis.id][0] }} · {{ confidence[axis.confidence] }} · сцен {{ axis.scenes }} · источников {{ axis.sources }}{{ axis.axis === 'defect' ? ' · дефект результата' : '' }}</span>
+          <button v-if="axis.axis !== 'defect'" class="link" :disabled="busy" @click="load({action:'signal',id:axis.id,excluded:!axis.excluded})">{{ axis.excluded ? 'Вернуть' : 'Исключить' }}</button>
+        </div>
+        <div v-for="pref in view.profile.explicit" :key="pref.id" class="item">
+          <textarea v-model="personal[pref.id]" aria-label="Личное предпочтение" maxlength="140" />
+          <div class="line">
+            <button class="link" :disabled="busy || !personal[pref.id]?.trim()" @click="load({action:'preference',id:pref.id,text:personal[pref.id]})">Сохранить</button>
+            <button class="link" :disabled="busy" @click="load({action:'preference',id:pref.id,text:''})">Удалить</button>
+          </div>
+        </div>
+        <form v-if="view.profile.explicit.length < 5" @submit.prevent="addPreference">
+          <label>Личное предпочтение<textarea v-model="newPreference" maxlength="140" rows="2" placeholder="Например, люблю выразительные профили и мягкий контровой свет" /></label>
+          <button class="link" :disabled="busy || !newPreference.trim()">Добавить</button>
+        </form>
+      </details>
+      <TasteExperimentImport />
       <details @toggle="($event.target as HTMLDetailsElement).open && !busy && load()">
-        <summary>Профиль и основания · проверенных выводов {{ view.findings.length }}</summary>
+        <summary>Архив профиля 1.0 · выводов {{ view.findings.length }}</summary>
         <p class="muted small">Всего коллекций {{ view.stats.collections }} · с обратной связью {{ view.stats.withFeedback }} · с основаниями {{ view.stats.withReasons }}</p>
         <p v-if="view.invalid.length">Пропущено из-за изменения или удаления источников · {{ view.invalid.length }} ({{ view.invalid.join(", ") }})</p>
         <p class="muted small">{{ view.stats.likes }} Like · {{ view.stats.dislikes }} Dislike · {{ view.stats.stars }} со звёздами · {{ view.stats.notes }} заметок · {{ view.stats.best }} лучших вариантов · {{ view.stats.arena }} пар Arena</p>

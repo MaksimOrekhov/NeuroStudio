@@ -54,8 +54,11 @@ export interface Feedback {
   updatedAt: string;
 }
 
-export interface ImageFeedback {
-  verdict: "like" | "dislike";
+import type { TasteProfileView, TasteImportView } from "../../src/tasteViews";
+import type { ImageTasteSignals } from "../../src/tasteSignals";
+
+export interface ImageFeedback extends ImageTasteSignals {
+  verdict: "like" | "dislike" | null;
   tags: string[];
   note?: string;
   updatedAt: string;
@@ -215,12 +218,15 @@ export interface Taste {
   stats: Record<string, number>;
   invalid: string[];
   unmatched: string[];
+  profile: TasteProfileView;
   findings: Array<{ key: string; text: string; kind: string; confidence: string; latest?: string; groups: number;
     omission: string; selected: boolean; model: string; support: number[]; counter: number[]; edit?: { excluded: boolean; text: string } }>;
   sources: Array<{ collection: string; date: string; frame?: number; variant?: number; model?: string;
     tags: string[]; verdict: string | number | null; note: string }>;
 }
 export const tasteRequest = (format: CollectionFormat, action?: object) => json<Taste>(`/api/taste?format=${encodeURIComponent(format)}`, action ? { ...put(action), method: "POST" } : undefined);
+export type TasteImport = TasteImportView;
+export const tasteImportRequest = (action?: object) => json<TasteImport>("/api/taste/experiments", action ? { ...put(action), method: "POST" } : undefined);
 export const getStatus = () => json<ApiStatus>("/api/status");
 export const getCollections = (limit: number | "all" = COLLECTIONS_LIMIT) => json<Collection[]>(`/api/collections?limit=${limit}`);
 export const getCollection = (id: string) => json<Collection>(`/api/collections/${encodeURIComponent(id)}`);
@@ -341,7 +347,7 @@ export interface CodexModels {
 }
 export const getCodexModels = () => json<CodexModels>("/api/codex/models");
 
-export type ImageFeedbackInput = { verdict: "like" | "dislike" | null; tags: string[] } | { note: string };
+export type ImageFeedbackInput = { verdict: "like" | "dislike" | null; tags: string[] } | { note: string } | ({ independent: true; note?: string; rating?: number | null; publish?: boolean | null; reasons?: import("../../src/tasteSignals").TasteReason[] });
 export const saveImageFeedback = (id: string, frame: number, variant: number, fb: ImageFeedbackInput) =>
   json<{ feedback: ImageFeedback | null }>(`/api/collections/${encodeURIComponent(id)}/frames/${frame}/variants/${variant}/feedback`, put(fb));
 

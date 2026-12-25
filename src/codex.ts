@@ -79,7 +79,7 @@ export async function artisticInstructions(director: Director, enhanced = false)
   if (!enhanced) return freedom;
   const contract = freedom.indexOf("## Output contract");
   if (contract < 0) throw new Error("Missing Creative Freedom output contract");
-  return (await loadInstructions(resolve(import.meta.dirname, "../prompts/ENHANCED_FREEDOM.md"))) + "\n\n" + freedom.slice(contract);
+  return (await loadInstructions(resolve(import.meta.dirname, "../prompts/ENHANCED_FREEDOM.md"))) + "\n\n" + freedom.slice(contract).replace("Explicitly mark every heroine adult and omit negative prompts and technical settings. Avoid the words brushing and camera.", 'Include "adult woman" and exactly one "huge breast" in every positive. Omit negative prompts and technical settings. Exclude brushing, camera, framing, twisted, wide hips and parted lips.');
 }
 
 export function planPrompt(instructions: string, theme?: string, avoid: string[] = [], count = 1, composition?: Composition, models?: readonly string[], asBatch = count > 1, preferences = "", visualHistory = "", poseLibrary = "", director: Director = "classic", collectionFormat?: CollectionFormat, orderBrief?: string): string {
@@ -87,6 +87,7 @@ export function planPrompt(instructions: string, theme?: string, avoid: string[]
   const batch = asBatch; // response format: Batch Plan {collections: [...]} even when count = 1 (generateBatch)
   const several = count > 1;
   const freedom = director === "freedom";
+  const priorities = freedom ? "\\nPriority: explicit user wishes, format and order, confirmed taste, recent memory, then general defaults. Preferences and memory are advisory. Leave room for new ideas." : "";
   const themeLine = theme
     ? `Theme requested by the user (use it as the starting point${several && !freedom ? " for all collections, but give each its own distinct angle" : ""}): ${JSON.stringify(theme)}`
     : several
@@ -111,7 +112,7 @@ ${CLEAN_FACE}
 
 ---
 Task: ${orderBrief ?? themeLine}
-${ask}${direction}${avoidLine}${visualHistory ? `
+${ask}${direction}${priorities}${avoidLine}${visualHistory ? `
 
 ${visualHistory}` : ""}${distinct}${framesPrompt(models)}${compositionPrompt(composition, models?.length)}${poseLibrary ? `
 
@@ -381,6 +382,7 @@ export async function generatePlan(opts: CodexOptions = {}): Promise<CodexResult
   return {
     ...(enhanced ? { deliveredTopics: r.deliveredTopics } : {}),
     plan: validatePlan(r.json, {
+      lightFreedom: director === "freedom" && !enhanced,
       models, collectionFormat, requireFrameProfiles: director === "freedom", requireAge: director === "classic",
     }),
     raw: r.raw, ms: r.ms, tokens: r.tokens,
@@ -506,6 +508,7 @@ export async function generateBatch(opts: BatchOptions): Promise<BatchResult> {
     ...(enhanced ? { deliveredTopics: r.deliveredTopics } : {}),
     ...supplied,
     plans: validateBatch(r.json, opts.count, {
+      lightFreedom: director === "freedom" && !enhanced,
       models, collectionFormat, requireFrameProfiles: director === "freedom", requireAge: director === "classic",
       ...(poseIds ? { poseIds, framePoseIds: perFrame } : {}),
     }),

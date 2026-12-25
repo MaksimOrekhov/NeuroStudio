@@ -984,8 +984,12 @@ export const toggleVerdict = (c: Collection, frame: number, variant: number, ver
   queueImageFeedback(c, frame, variant, (cur) => ({ verdict: cur?.verdict === verdict ? null : verdict, tags: [] }));
 export const toggleImageTag = (c: Collection, frame: number, variant: number, tag: string): Promise<void> =>
   queueImageFeedback(c, frame, variant, (cur) => (cur ? { verdict: cur.verdict, tags: cur.tags.includes(tag) ? cur.tags.filter((t) => t !== tag) : [...cur.tags, tag] } : null));
-export const saveImageNote = (c: Collection, frame: number, variant: number, note: string): Promise<void> =>
-  queueImageFeedback(c, frame, variant, (cur) => cur && (cur.note ?? "") !== note.trim() ? { note } : null);
+export const patchTaste = (c: Collection, frame: number, variant: number,
+  decide: (current: ImageFeedback | undefined) => Omit<Extract<Parameters<typeof saveImageFeedback>[3], { independent: true }>, "independent">) =>
+  queueImageFeedback(c, frame, variant, current => ({ independent: true, ...decide(current) }));
+export const saveImageNote = (c: Collection, frame: number, variant: number, note: string, allowNew = false): Promise<void> =>
+  queueImageFeedback(c, frame, variant, cur => (cur || allowNew) && (cur?.note ?? "") !== note.trim()
+    ? allowNew ? { independent: true, note } : { note } : null);
 
 // Keep a failed or in-flight note across panel closure and navigation. Never apply it to another variant.
 export const imageNotes = reactive<Record<string, string>>({});
@@ -1003,7 +1007,7 @@ function syncImageNotes(incoming: Collection) {
   }
 }
 
-export function persistImageNote(c: Collection, frame: number, variant: number): Promise<void> {
+export function persistImageNote(c: Collection, frame: number, variant: number, allowNew = false): Promise<void> {
   const slot = frame + "-" + variant;
   const key = c.id + "/" + slot;
   const pending = pendingNotes.get(key);
@@ -1013,13 +1017,12 @@ export function persistImageNote(c: Collection, frame: number, variant: number):
   const save = async () => {
     while (imageNotes[key] !== undefined) {
       const sent = imageNotes[key];
-      await saveImageNote(c, frame, variant, sent);
+      await saveImageNote(c, frame, variant, sent, allowNew);
       if (imageNotes[key] !== sent) continue;
       const saved = live(c).imageFeedback[slot];
-      if (!saved) {
-        // A second tab may have removed the verdict. Never recreate it or discard the text.
+      if (!saved && sent.trim() && !allowNew) {
         imageFbError[c.id] ??= "Оценка изображения снята. Комментарий остался в черновике.";
-      } else if ((saved.note ?? "") === sent.trim()) {
+      } else if ((saved?.note ?? "") === sent.trim() && !imageFbError[c.id]) {
         delete imageNotes[key];
       }
       return;

@@ -76,7 +76,9 @@ export async function tasteEvidence(dir: string) {
       }
       if (!fb) continue;
       if (fb.verdict === "like") stats.likes++;
-      else stats.dislikes++;
+      else if (fb.verdict === "dislike") stats.dislikes++;
+      // Preserve v1 sources and hashes for previously saved profiles.
+      if (!fb.verdict) continue;
       add({ collection: c.id, frame: f.frame, variant: f.variant, model: f.model,
         date: fb.updatedAt || c.createdAt, verdict: fb.verdict, tags: fb.tags, note: fb.note ?? "" });
     }
@@ -90,7 +92,7 @@ export async function tasteEvidence(dir: string) {
   const withFeedback = new Set([...Object.keys(snapshot.reviews), ...Object.keys(snapshot.choices)].map(id => id.split("/")[0])).size;
   const withReasons = new Set(reasons.map(e => e.collection)).size;
   // Preserve v1 hash ordering solely for matching legacy profiles.
-  return { stats: { ...stats, withFeedback, withReasons }, reasons, snapshot, hash: digest([votes, choices]) };
+  return { collections, stats: { ...stats, withFeedback, withReasons }, reasons, snapshot, hash: digest([votes, choices]) };
 }
 
 export const kinds = ["explicit", "pattern", "hypothesis", "defect", "fatigue", "conflict"] as const;

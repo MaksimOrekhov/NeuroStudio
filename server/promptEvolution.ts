@@ -532,7 +532,7 @@ export async function buildMemory(dir: string, limit = COLLECTION_LIMIT): Promis
     for (const f of c.frames) {
       if (!f.image) continue; // only finished images carry signals
       const fb = c.imageFeedback[`${f.frame}-${f.variant}`];
-      if (fb) addReview(fb, { scope: "image", frame: f.frame, variant: f.variant, verdict: fb.verdict });
+      if (fb?.verdict) addReview(fb, { scope: "image", frame: f.frame, variant: f.variant, verdict: fb.verdict });
       byKey.set(`${f.frame}-${f.variant}`, {
         key: `${c.id}/${f.frame}-${f.variant}`,
         collection: c,
@@ -540,7 +540,7 @@ export async function buildMemory(dir: string, limit = COLLECTION_LIMIT): Promis
         variant: f.variant,
         model: f.model,
         png: f.image,
-        verdict: fb?.verdict,
+        verdict: fb?.verdict ?? undefined,
         tags: fb?.tags ?? [],
         best: selections[String(f.frame)] === f.variant,
         net: 0,

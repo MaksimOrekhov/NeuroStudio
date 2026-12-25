@@ -13,7 +13,7 @@ export interface PlannerSettings {
   referenceLibrary: boolean;
 }
 
-export function restorePlanner(raw: string | null, existing = false): PlannerSettings {
+export function restorePlanner(raw: string | null, _existing = false): PlannerSettings {
   try {
     const data = JSON.parse(raw ?? "null");
     if ((data?.mode === "freedom" || data?.mode === "enhanced") && typeof data.memory === "boolean") {
@@ -21,11 +21,11 @@ export function restorePlanner(raw: string | null, existing = false): PlannerSet
         artDirection: isArtDirection(data.artDirection) ? data.artDirection : "character", referenceLibrary: data.referenceLibrary !== false };
     }
   } catch { /* Leave stored data untouched until an explicit change. */ }
-  return { mode: existing ? "freedom" : "enhanced", memory: existing, requireReference: false, artDirection: "character", referenceLibrary: true };
+  return { mode: "freedom", memory: true, requireReference: false, artDirection: "character", referenceLibrary: true };
 }
 
 export function recommendedPlanner(form: FormState, planner: PlannerSettings) {
-  planner.mode = "enhanced";
+  planner.mode = "freedom";
   planner.artDirection = "character";
   planner.referenceLibrary = true;
   planner.requireReference = false;

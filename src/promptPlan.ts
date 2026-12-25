@@ -24,6 +24,8 @@ export interface PromptPlan {
   outfits?: { id: string; description: string; requestedFrames: number | null }[];
   allocation?: "free" | "partial" | "full";
   collectionFormat?: CollectionFormat;
+  /** Application-stamped so a saved plan can be replayed with its original validation rules. */
+  planningStyle?: "light-freedom";
   /** title/description are English (kept for compatibility); the *Ru fields are for the UI and exist in v3 plans only. */
   concept: { title: string; titleRu?: string; description: string; descriptionRu?: string; heroine?: string; shared?: string };
   frames: Frame[];
@@ -40,6 +42,7 @@ export class PlanError extends Error {}
 
 export interface ValidateOptions {
   custom?: boolean;
+  lightFreedom?: boolean;
   /**
    * Accept plans saved before Creative Director v2 (any 2+2 model order, no "huge breast" / adult-age wording rules).
    * New Codex output is always validated strictly.
@@ -113,7 +116,8 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
       ru(f.summaryRu, `frames[${i}].summaryRu`);
       if (f.negative !== undefined && typeof f.negative !== "string") errs.push(`frames[${i}].negative must be a string`);
       const text = `${f.positive} ${f.negative ?? ""}`.toLowerCase();
-      if (!opts.custom) for (const w of BANNED) if (text.includes(w)) errs.push(`frames[${i}] contains banned phrase "${w}"`);
+      if (opts.lightFreedom && /\b(?:brushing|camera)\b/i.test(f.positive)) errs.push(`frames[${i}] contains brushing or camera`);
+      if (!opts.custom && !opts.lightFreedom) for (const w of BANNED) if (text.includes(w)) errs.push(`frames[${i}] contains banned phrase "${w}"`);
       if (opts.poseIds) {
         const own = opts.framePoseIds?.[i];
         if (typeof f.poseId !== "string" || (f.poseId !== FREE_POSE && !opts.poseIds.includes(f.poseId))) errs.push(`frames[${i}].poseId must be one of the offered poses or "${FREE_POSE}", got ${JSON.stringify(f.poseId)}`);
@@ -122,12 +126,12 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
       if (POSE_ID_TEXT.test(`${f.positive} ${f.summary} ${f.summaryRu ?? ""}`)) errs.push(`frames[${i}] must not mention a pose id in its prompt or summary`);
       if (!opts.legacy && str(f.positive)) {
         const pos = f.positive;
-        if (!opts.custom && !/\badult woman\b/i.test(pos)) errs.push(`frames[${i}] must say "adult woman"`);
+        if (!opts.custom && !(opts.lightFreedom ? /\badult\b/i : /\badult woman\b/i).test(pos)) errs.push(opts.lightFreedom ? `frames[${i}] must explicitly mark the heroine adult` : `frames[${i}] must say "adult woman"`);
         const a = ages(pos);
         if (opts.requireAge && !a.length) errs.push(`frames[${i}] must state a concrete adult age (21+)`);
         if (a.some((n) => n < 21)) errs.push(`frames[${i}] any stated adult age must be 21+`);
         const hb = (pos.match(/\bhuge breast\b/gi) ?? []).length;
-        if (!opts.custom && (hb !== 1 || /huge breasts/i.test(pos))) errs.push(`frames[${i}] must contain the exact phrase "huge breast" exactly once (found ${hb})`);
+        if (!opts.custom && !opts.lightFreedom && (hb !== 1 || /huge breasts/i.test(pos))) errs.push(`frames[${i}] must contain the exact phrase "huge breast" exactly once (found ${hb})`);
       }
     });
     if (!v3) {
@@ -141,7 +145,8 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
     if (new Set(p.frames.map((f) => f.positive)).size !== n) errs.push("frame prompts must be distinct");
   }
   if (errs.length) throw new PlanError("Invalid prompt plan:\n  " + errs.join("\n  "));
-  return opts.collectionFormat ? { ...p, collectionFormat: opts.collectionFormat } : p;
+  return { ...p, ...(opts.collectionFormat ? { collectionFormat: opts.collectionFormat } : {}),
+    ...(opts.lightFreedom ? { planningStyle: "light-freedom" as const } : {}) };
 }
 
 export function summarize(p: PromptPlan): string {

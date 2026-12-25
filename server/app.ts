@@ -25,6 +25,7 @@ import { parseResolutionProfile, type ResolutionProfile } from "../src/resolutio
 import { resolveImageModels } from "../src/imageModels.ts";
 import type { ErrorCode } from "../src/errors.ts";
 import { ComparisonError, readComparisons, setComparison } from "./comparisons.ts";
+import { tasteImports } from "./tasteImport.ts";
 import { tasteView, updateTaste, type TasteAction } from "./taste.ts";
 import { buildPreferenceContext } from "./promptEvolution.ts";
 import { listRuns } from "./runs.ts";
@@ -175,6 +176,15 @@ export function buildApp(d: AppDeps) {
     } catch (e) {
       return fail(reply, 400, "PREFERENCE_MEMORY_FAILED", (e as Error).message);
     }
+  });
+
+  app.get("/api/taste/experiments", async (_req, reply) => {
+    try { return await tasteImports(d.collectionsDir); }
+    catch (e) { return fail(reply, 500, "PREFERENCE_MEMORY_FAILED", (e as Error).message); }
+  });
+  app.post("/api/taste/experiments", { bodyLimit: 512 * 1024 }, async (req, reply) => {
+    try { return await tasteImports(d.collectionsDir, req.body ?? null); }
+    catch (e) { return fail(reply, 400, "PREFERENCE_MEMORY_FAILED", (e as Error).message); }
   });
 
   /** NS-020: what Prompt Evolution would send to Codex right now. Read-only, local analysis; Codex is never called. Same algorithm as a run. */
