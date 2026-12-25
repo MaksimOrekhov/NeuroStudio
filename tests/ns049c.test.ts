@@ -235,3 +235,108 @@ test("large set uses overview, bounded groups and retains a validated partial re
   assert.ok(f.calls.every(([images])=>images.length<=chunkSize));
   assert.ok(partial.metadata!.works[1].fields.alt.vision);
 });
+
+test("landscape uses raw proposal once across series, scene, field, cache and manual edits",async t=>{
+  const f=await fixture(t);
+  let d=await f.edit(f.draft,"local");
+  const field={...vision,target:1,field:"landscape"};
+  f.provider.run=async()=>({json:{landscape:point},tokens:1});
+  d=await f.edit(d,"vision",field);
+  const w=()=>d.metadata!.works[1];
+  assert.deepEqual(w().fields.landscape.vision,[.4,.2]); // no subject yet
+  f.provider.run=async images=>({json:answer(images.length),tokens:1});
+  d=await f.edit(d,"vision",vision);
+  const expected=wideFocus(w(),[.4,.2]);
+  assert.notDeepEqual(expected,[.4,.2]);
+  const portrait=structuredClone(w().fields.portrait);
+  const check=()=>{
+    assert.deepEqual(w().fields.landscape.vision,expected);
+    assert.deepEqual(w().rawLandscape,[.4,.2]);
+    assert.deepEqual(w().fields.portrait,portrait);
+    assert.deepEqual(w().warnings,warnings(w(),catalog));
+  };
+  check();
+  d=await f.edit(d,"vision",{...vision,target:1});
+  check();
+  d=await f.edit(d,"vision",field);
+  assert.ok(d.metadata!.stats.cached);
+  check();
+  d=await f.edit(d,"metadata",{target:1,field:"landscape",operation:"set",value:[.9,.9]});
+  f.provider.run=async()=>({json:{landscape:point},tokens:1});
+  for(const refresh of [true,false,false]){
+    d=await f.edit(d,"vision",{...field,refresh});
+    check();
+    assert.deepEqual(effective(w().fields.landscape),[.9,.9]);
+  }
+});
+
+const changeCatalog=(root:string)=>writeFile(join(root,"settings.json"),
+  JSON.stringify({last:{sha:"b".repeat(40),data:{...data,hair:["Blue"]}}}));
+
+for(const source of ["vision","manual","local"]) test("contract change resets only automatic cover: "+source,async t=>{
+  const f=await fixture(t);
+  let d=await f.edit(f.draft,"local");
+  if(source!=="local") d=await f.edit(d,"vision",vision);
+  if(source==="manual") d=await f.edit(d,"cover",{frame:2});
+  d=await f.edit(d,"metadata",manual);
+  d=await f.edit(d,"metadata",{target:1,field:"hair",operation:"set",value:"Pink"});
+  d=await f.edit(d,"local");
+  assert.equal(d.coverSource,source);
+  const calls=f.calls.length;
+  await changeCatalog(f.root);
+  await f.restart();
+  d=await f.edit(d,"local");
+  assert.equal(d.cover,source==="manual"?2:1);
+  assert.equal(d.coverSource,source==="manual"?"manual":"local");
+  assert.equal(d.metadata!.recommended,undefined);
+  assert.equal(d.metadata!.fields.title.manual,manual.value);
+  assert.equal(d.metadata!.works[1].fields.hair.manual,"Pink");
+  assert.match(d.metadata!.works[1].warnings.join(),/каталогу/);
+  assert.equal(f.calls.length,calls);
+  await f.restart();
+  f.provider.run=async()=>({json:{...answer(2),works:[1,2].map(i=>({...work(i),hair:"Blue"}))},tokens:1});
+  d=await f.edit(d,"vision",vision);
+  assert.equal(f.calls.length,calls+1);
+  assert.equal(d.metadata!.recommended,2);
+  assert.equal(d.coverSource,source==="manual"?"manual":"vision");
+  d=await f.edit(d,"move",{frame:2,direction:-1});
+  assert.equal(d.metadata!.recommended,undefined);
+  assert.equal(d.cover,2);
+  d=await f.edit(d,"remove",{frame:2});
+  assert.equal(d.cover,1);
+  d=await f.edit(d,"remove",{frame:1});
+  assert.equal(d.cover,null);
+  assert.equal(d.coverSource,"local");
+});
+
+test("contract change during request rejects stale Vision before saving",async t=>{
+  const f=await fixture(t);
+  const d=await f.edit(f.draft,"local");
+  f.provider.run=async()=>{await changeCatalog(f.root);return {json:answer(2),tokens:1};};
+  assert.equal((await f.call("vision",{...token(d),...vision})).statusCode,409);
+  assert.equal((await f.call("vision",{...token(d),...vision})).statusCode,409);
+  assert.equal(f.calls.length,1);
+});
+
+test("corrupt cache preserves prior results until explicit refresh, concurrent request is blocked",async t=>{
+  const f=await fixture(t);
+  let d=await f.edit(f.draft,"local");
+  f.provider.run=async()=>{
+    assert.equal((await f.call("vision",{...token(d),...vision})).statusCode,409);
+    return {json:answer(2),tokens:1};
+  };
+  d=await f.edit(d,"vision",vision);
+  const {DatabaseSync}=await import("node:sqlite");
+  const db=new DatabaseSync(join(f.root,"release-drafts.sqlite"));
+  try {db.exec("UPDATE vision_results SET result='{'");} finally {db.close();}
+  d=await f.edit(d,"vision",vision);
+  assert.ok(d.metadata!.error);
+  assert.equal(d.metadata!.recommended,2);
+  assert.equal(f.calls.length,1);
+  d=await f.edit(d,"vision",{...vision,refresh:true});
+  assert.equal(d.metadata!.error,undefined);
+  assert.equal(f.calls.length,2);
+  await changeCatalog(f.root);
+  assert.equal((await f.call("vision",{...token(d),...vision})).statusCode,409);
+  assert.equal((await f.call("metadata",{...token(d),operation:"accept",target:1,field:"title",value:null})).statusCode,409);
+});

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import type { DatabaseSync } from "node:sqlite";
 import type { DraftPick, ReleaseDraft } from "../src/releaseDraft.ts";
+import type { Point, WorkMeta } from "../src/releaseMetadata.ts";
 import { chunkSize, previewEdge, effective, releaseFields, workFields, type Field, type Catalog, type Metadata } from "../src/releaseMetadata.ts";
 import { CodexError } from "../src/codex.ts";
 import { savedCapabilities } from "./publishing.ts";
@@ -34,7 +35,7 @@ export function invalidate(d:ReleaseDraft) {
   }
   for(const field of Object.values(m.fields)) delete field.vision;
   delete m.recommended;
-  if(d.coverSource==="vision") {
+  if(d.coverSource==="vision" || !d.picks.some(p=>p.frame===d.cover)) {
     d.cover=d.picks[0]?.frame??null;
     d.coverSource="local";
   }
@@ -67,16 +68,24 @@ function assess(m:Metadata,d:ReleaseDraft) {
   m.state=partial?"partial":review?"review":"complete";
 }
 
+async function currentContract(publishingDir:string|undefined, fallback:Metadata["contract"]) {
+  const saved=await savedCapabilities(publishingDir);
+  if(!saved) return fallback;
+  const {themes,lighting,hair,ratios,colors,tags}=saved.data as unknown as Catalog;
+  const catalog:Catalog={themes,lighting,hair,ratios,colors,...(tags?{tags}:{})};
+  return {version:1 as const,sha:saved.sha,catalog};
+}
+
+export async function verifyContract(m:Metadata,publishingDir?:string) {
+  const latest=await currentContract(publishingDir,m.contract);
+  if(JSON.stringify(latest)!==JSON.stringify(m.contract))
+    throw new DraftError("Каталог сайта изменился. Повторите подготовку выпуска.",409);
+}
+
 export async function localAnalysis(d:ReleaseDraft,ctx:AnalysisContext) {
   const start=Date.now();
-  const saved=await savedCapabilities(ctx.publishingDir);
   const old=d.metadata;
-  let contract=old?.contract ?? null;
-  if(saved) {
-    const {themes,lighting,hair,ratios,colors,tags}=saved.data as unknown as Catalog;
-    const catalog:Catalog={themes,lighting,hair,ratios,colors,...(tags?{tags}:{})};
-    contract={version:1,sha:saved.sha,catalog};
-  }
+  const contract=await currentContract(ctx.publishingDir,old?.contract ?? null);
   const works:Metadata["works"]={};
   const sameContract=JSON.stringify(old?.contract)===JSON.stringify(contract);
   for(const p of d.picks) {
@@ -92,13 +101,10 @@ export async function localAnalysis(d:ReleaseDraft,ctx:AnalysisContext) {
   }
   const m:Metadata={schema:1,contract,works,fields:old?.fields ?? {},recommended:old?.recommended,state:"local",
     stats:old?.stats ?? {at:new Date().toISOString(),ms:Date.now()-start,requests:0,tokens:null,cached:false}};
-  if(old && !sameContract) {
-    for(const field of Object.values(m.fields)) delete field.vision;
-    delete m.recommended;
-  }
+  d.metadata=m;
+  if(old && !sameContract) invalidate(d);
   assess(m,d);
   if(!old) m.state="local";
-  d.metadata=m;
 }
 
 function checkTarget(m:Metadata,cmd:AnalysisCommand) {
@@ -147,6 +153,11 @@ async function overview(picks:DraftPick[],ctx:AnalysisContext) {
     .composite(images).jpeg().toBuffer();
 }
 
+function applyLandscape(work:WorkMeta, raw:Point) {
+  work.rawLandscape=raw;
+  (work.fields.landscape??={}).vision=wideFocus(work,raw);
+}
+
 export async function analyzeVision(d:ReleaseDraft,cmd:AnalysisCommand,ctx:AnalysisContext) {
   const m=d.metadata, c=m?.contract?.catalog;
   if(!m || !c) throw new DraftError("Проверьте подключение к сайту или заполните поля вручную.");
@@ -171,6 +182,10 @@ export async function analyzeVision(d:ReleaseDraft,cmd:AnalysisCommand,ctx:Analy
     if(!ctx.current()) throw new DraftError("Черновик изменён. Обновите его перед анализом.",409);
   };
   const large=picks.length>chunkSize;
+  const checkContract=async()=>{
+    await verifyContract(m,ctx.publishingDir);
+    fresh();
+  };
   const step=large?chunkSize-1:chunkSize;
   for(let offset=0;offset<picks.length;offset+=step) {
     fresh();
@@ -181,15 +196,17 @@ export async function analyzeVision(d:ReleaseDraft,cmd:AnalysisCommand,ctx:Analy
     try {
       const cache=!cmd.refresh && db.prepare("SELECT result FROM vision_results WHERE key=?").get(key);
       let json:unknown;
-      if(cache) json=JSON.parse(String(cache.result));
-      else {
+      if(cache) {
+        try { json=JSON.parse(String(cache.result)); }
+        catch { throw new DraftError("Кэш анализа повреждён. Выберите «Повторить заново»."); }
+      } else {
         const images:Buffer[]=[];
         if(scope.overview) images.push(await overview(picks,ctx));
         for(const p of part) images.push(await preview(await ctx.read(p)));
-        fresh();
+        await checkContract();
         requests++;
         const result=await ctx.vision(images,c,signal,scope);
-        fresh();
+        await checkContract();
         json=result.json;
         total=total===null || result.tokens===null ? null : total+result.tokens;
       }
@@ -201,7 +218,8 @@ export async function analyzeVision(d:ReleaseDraft,cmd:AnalysisCommand,ctx:Analy
         const value=validateField(json,cmd.field,c);
         if(cmd.target && cmd.field==="title" && seen.has(String(value).toLowerCase()))
           throw new DraftError("Vision повторил название. Проверьте работы.");
-        (fields[cmd.field]??={}).vision=value;
+        if(cmd.field==="landscape") applyLandscape(m.works[cmd.target],value as Point);
+        else (fields[cmd.field]??={}).vision=value;
         store();
         completed=picks.length;
         break;
@@ -223,12 +241,11 @@ export async function analyzeVision(d:ReleaseDraft,cmd:AnalysisCommand,ctx:Analy
       }
       for(const item of answer.works) {
         const work=m.works[part[item.id-1].frame];
-        for(const field of ["title","alt","tags","hair","light","portrait","landscape"] as const)
+        for(const field of ["title","alt","tags","hair","light","portrait"] as const)
           (work.fields[field]??={}).vision=item[field];
         const {subject,center,uncertain,faces,cropRisk}=item;
         Object.assign(work,{subject,center,uncertain,faces,cropRisk});
-        work.rawLandscape=item.landscape;
-        work.fields.landscape.vision=wideFocus(work,item.landscape);
+        applyLandscape(work,item.landscape);
       }
       completed+=part.length;
     } catch(e) {

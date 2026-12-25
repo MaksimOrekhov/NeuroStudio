@@ -5,7 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { FastifyInstance } from "fastify";
 import type { ReleaseDraft, DraftSummary } from "../src/releaseDraft.ts";
 import { DraftError, draftSources, positive, validId } from "./draftSources.ts";
-import { analyzeVision, editMetadata, invalidate, localAnalysis, type AnalysisCommand } from "./releaseAnalysis.ts";
+import { analyzeVision, editMetadata, invalidate, localAnalysis, verifyContract, type AnalysisCommand } from "./releaseAnalysis.ts";
 import { codexVision, type Vision } from "./releaseVision.ts";
 
 const digest = (body: string) => createHash("sha256").update(body).digest("hex");
@@ -142,6 +142,10 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
   const problems = await source.verify(draft.picks);
   if (action === "vision" && Object.keys(problems).length)
     throw new DraftError("Исходники изменились во время анализа. Обновите черновик.",409);
+  if (draft.metadata && (action==="vision" || action==="local" ||
+      (action==="metadata" && cmd.operation==="accept") ||
+      (action==="cover" && frame===draft.metadata.recommended)))
+    await verifyContract(draft.metadata,publishingDir);
   signal.throwIfAborted();
   const status = draft.pendingBest.length || Object.keys(problems).length ? "blocked" : draft.picks.length ? "draft" : "empty";
   if (action !== "open" || draft.status !== status || (status !== "draft" && draft.approval !== null)) {
