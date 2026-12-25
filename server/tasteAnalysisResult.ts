@@ -2,6 +2,7 @@ import { evidenceRelations, findingTrack, tasteCategories, type Confidence, type
   type TasteCategory, type TasteCitation, type TasteFinding, type TasteProposal } from "../src/tasteAnalysis.ts";
 import { tasteReasons } from "../src/tasteSignals.ts";
 import { digest } from "./tasteEvidence.ts";
+import { classifyComment, containsCommentPhrase, hasAspectOpinion, hasQuotedOpinion } from "./tasteComment.ts";
 import { tasteRecency } from "./tasteProfile.ts";
 import { safeTasteText, type prepareTasteAnalysis } from "./tasteAnalysisInput.ts";
 
@@ -37,10 +38,6 @@ type Citation = NonNullable<ReturnType<Input["citations"]["get"]>>;
 const slug = /^[a-z][a-z0-9-]{0,62}$/;
 const ambiguous = /^(?:favor |prefer |avoid )?(?:appealing concepts?|expressive faces?|expressive poses?|appealing outfits?|attractive outfits?|bad poses?)[.!]?$/i;
 const bans = /\b(?:never|always|forbid|ban|must|do not|don't|under no circumstances)\b/i;
-const disapproval = /не\s+(?:нрав|люб|подош|подходит|удач)|неудач|неприят|неинтерес|скуч|безвкус|слишком|не\s+хочу|отталкива|\b(?:dislike|hate|boring|unappealing|unpleasant|not a fan|do not like|don't like|too much)\b/i;
-const praise = /нрав|люб|выразительн|удач|красив|предпочита|\b(?:like|love|prefer|enjoy|beautiful|appealing)\b/i;
-const defectText = /анатом|пальц|артефакт|пересеч|пронза|сквозь|чужая рука|лишн.{0,12}(?:рук|конечност)|сердечк.{0,16}под глаз|деформ|цвет кожи|неестествен|(?:под глаз|область глаз).{0,55}(?:метк|точк|сердеч|символ|узор)|(?:перчатк|предмет|кист|рук|конечност|ног).{0,42}(?:странн|проблем|плохо|не очень получилось|бед[ау])|(?:плохо|неправильно|неудачно) получа[ею]тс|\b(?:artifact|anatomy|intersect|extra fingers|bad hands|deform|unnatural)\b/i;
-const normalize = (text: string) => text.toLowerCase().replace(/ё/g, "е").replace(/\s+/g, " ").trim();
 
 function allKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
   const x = value as Record<string, unknown>;
@@ -61,48 +58,24 @@ export function preferenceCopy(input: { ru?: unknown; en?: unknown }) {
 // evidence, and global dislike alone cannot establish an artistic aversion.
 function supports(c: Citation, f: Pick<TasteFinding, "direction" | "category" | "track" | "en">) {
   const note = c.note ?? "";
-  const defects = c.outcome.defect || defectText.test(note);
-  if (findingTrack(f) === "technical") return defects;
+  if (findingTrack(f) === "technical") return c.outcome.defect || classifyComment(note).defect;
   const axes: Partial<Record<TasteCategory, string>> = { expression: "appearance", figure: "appearance", angle: "view",
     background: "composition", lighting: "composition", mood: "composition" };
   const relevant = c.reasons.some(r => {
     const [, axis, , sign] = tasteReasons[r];
     return axis === (axes[f.category] ?? f.category) && sign === (f.direction === "favor" ? 1 : -1);
   });
-  if (f.direction === "favor") return relevant || (c.outcome.artistic ?? 0) >= 0.5
-    || (c.publish === true && (c.outcome.artistic ?? 0) >= 0 && !disapproval.test(note));
-  if (relevant) return true;
-  // A negative free-text remark must at least address the same artistic
-  // dimension. A generic score or "not for X" supplies no such evidence.
-  const cues: Partial<Record<TasteCategory, RegExp>> = {
-    concept: /концеп|иде[яюи]|сюжет|\b(?:idea|concept|story)\b/i,
-    appearance: /внешн|героин|типаж|appearance|character design/i,
-    expression: /выражен|взгляд|улыб|expression|gaze|smile/i,
-    figure: /фигур|пропорц|силуэт|figure|proportions|silhouette/i,
-    hair: /волос|прич[её]с|hair/i,
-    outfit: /одежд|наряд|плать|ткан|outfit|fabric|dress/i,
-    pose: /поз[ауы]|жест|pose|gesture/i,
-    angle: /ракурс|точк.{0,6}с[ъь][её]м|angle|viewpoint/i,
-    scale: /крупн.{0,16}план|пояс|фигур.{0,12}целиком|framing|close.up|full.body/i,
-    composition: /композиц|кадрир|composition|layout/i,
-    background: /фон|окружен|background|setting/i,
-    lighting: /освещ|свет|lighting|light/i,
-    palette: /палитр|цвет|palette|color/i,
-    mood: /настроен|атмосфер|mood|atmosphere/i,
-    objects: /предмет|реквизит|объект|object|prop/i,
-    details: /детал|аксессуар|узор|detail|pattern/i,
-  };
-  return !defects && disapproval.test(note) && !!cues[f.category]?.test(note);
+  const negative = hasAspectOpinion(note, f.category, "negative");
+  if (f.direction === "favor") return relevant || hasAspectOpinion(note, f.category, "positive")
+    || (!negative && ((c.outcome.artistic ?? 0) >= 0.5 || (c.publish === true && (c.outcome.artistic ?? 0) >= 0)));
+  return relevant || negative;
 }
 
 function corroboratedOpposition(c: Citation, data: Record<string, unknown>, f: TasteFinding, quote?: string) {
   const term = safeTasteText(data.term, 80, true);
-  const text = quote && normalize(quote);
-  if (!term || term.length < 3 || !text || !c.note || !normalize(c.note).includes(text)) return false;
-  const subject = normalize(term);
-  if (!text.includes(subject) || !normalize(f.ru + " " + f.en).includes(subject)) return false;
-  if (findingTrack(f) === "artistic" && defectText.test(quote!)) return false;
-  return f.direction === "favor" ? disapproval.test(text) : praise.test(text) && !disapproval.test(text);
+  if (!term || term.length < 3 || !quote || !c.note || !containsCommentPhrase(f.ru + " " + f.en, term)) return false;
+  return hasQuotedOpinion(c.note, quote, term, f.category, f.direction === "favor" ? "negative" : "positive",
+    findingTrack(f) === "artistic");
 }
 
 export function validateTasteResult(raw: unknown, input: Input, updatedAt: string) {
@@ -159,7 +132,7 @@ export function validateTasteResult(raw: unknown, input: Input, updatedAt: strin
       const quote = safeTasteText(data.quote, 180, true);
       let relation = data.relation as EvidenceRelation;
       if (relation === "opposition" && !corroboratedOpposition(c, data, finding, quote)) relation = "unclear";
-      const verifiedQuote = quote && c.note && normalize(c.note).includes(normalize(quote)) ? quote : undefined;
+      const verifiedQuote = quote && c.note && containsCommentPhrase(c.note, quote) ? quote : undefined;
       const item = { ...c, assessment: { relation, explanation: note, quote: verifiedQuote } };
       if (relation === "opposition") {
         if (support.some(s => s.id === c.id)) throw new Error("Одна работа указана за и против одного вывода");
