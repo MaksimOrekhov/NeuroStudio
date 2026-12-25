@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, nextTick } from "vue";
+import { computed, ref, nextTick, watch, onBeforeUnmount } from "vue";
 import type { DraftSummary, DraftView } from "../../../src/releaseDraft";
 import { app } from "../store";
 import { titleOf } from "../lib";
@@ -14,10 +14,26 @@ const view = ref<DraftView>();
 const draft = computed(() => view.value?.draft);
 const busy = ref(false);
 const editing=ref(false);
-const previousReview=ref<DraftView["review"]>();
+const previousReview=ref<string>();
+const stage = ref("");
+const checking=computed(()=>stage.value==="review" || stage.value==="resume");
+const canEdit=computed(()=>!busy.value && !conflict.value);
+const expiryMessage="Срок предпросмотра истёк. Повторите подготовку.";
+function expire(){
+  if(!view.value?.review)return;
+  dismiss();
+  error.value=expiryMessage;
+}
+watch(()=>view.value?.review, (review,_,cleanup)=>{
+  if(!review)return;
+  const left=Date.parse(review.preview.expiresAt)-Date.now();
+  const timer=setTimeout(()=>{if(view.value?.review===review)expire();},Math.max(0,left));
+  cleanup(()=>clearTimeout(timer));
+});
+onBeforeUnmount(()=>{controller?.abort();dismiss();});
 function back(){
   if(view.value?.review){
-    previousReview.value=view.value.review;
+    previousReview.value=view.value.review.reviewId;
     delete view.value.review;
   }else preparing.value=false;
 }
@@ -32,10 +48,10 @@ function dismiss(){
 }
 const preparing = ref(false);
 function replaceFrame(frame:number){
+  if(!canEdit.value || editing.value)return;
   preparing.value=false;
   nextTick(()=>dialog.value?.querySelector<HTMLElement>('[data-scene="'+frame+'"] .shot')?.focus());
 }
-const stage = ref("");
 let controller:AbortController | undefined;
 const error = ref("");
 const conflict = ref(false);
@@ -59,8 +75,9 @@ async function request(action: string, fields: object = {}) {
   const res = await fetch("/api/drafts", { method:"POST", headers:{ "Content-Type":"application/json" },
     signal:controller?.signal, body:JSON.stringify({ action,...fields }) });
   const result = await res.json();
+  controller?.signal.throwIfAborted();
   if (!res.ok) {
-    conflict.value = res.status === 409;
+    conflict.value = res.status === 409 && !["resume","approve"].includes(action);
     throw new Error(result.message || "Не удалось выполнить действие.");
   }
   return result;
@@ -69,12 +86,11 @@ async function request(action: string, fields: object = {}) {
 async function run(action: string, fields: object = {}) {
   if (busy.value) return;
   if(action==="dismiss"){back();return;}
-  if(action==="review" && previousReview.value && view.value && Date.parse(previousReview.value.preview.expiresAt)>Date.now()){
-    view.value.review=previousReview.value;
+  if(action==="review" && previousReview.value){
+    fields={...fields,reviewId:previousReview.value};
     previousReview.value=undefined;
-    return;
-  }
-  if(previousReview.value) dismiss();
+    action="resume";
+  }else if(previousReview.value) dismiss();
   if (["list","open","create","delete","duplicate"].includes(action)) preparing.value=false;
   stage.value=action;
   controller=new AbortController();
@@ -92,18 +108,22 @@ async function run(action: string, fields: object = {}) {
       view.value = undefined;
       rows.value = await request("list");
     } else {
-      view.value = await request(action,fields);
+      const next = await request(action,fields);
+      if(next.review && !(Date.parse(next.review.preview.expiresAt)>Date.now()))throw new Error(expiryMessage);
+      view.value = next;
       if(action==="local" || (action==="open" && view.value?.draft.approval)) preparing.value=true;
       if(view.value?.draft.status!=="draft") preparing.value=false;
     }
   } catch (e) {
+    if(action==="approve" && view.value)delete view.value.review;
     error.value = controller.signal.aborted ? "Операция отменена. Обновите черновик перед повтором." :
       e instanceof TypeError || e instanceof SyntaxError ? "Сервер недоступен. Повторите действие." : (e as Error).message;
   } finally { busy.value = false; stage.value=""; }
 }
 
 function edit(action: string, fields: object = {}) {
-  if (!draft.value) return;
+  if (!draft.value || !canEdit.value || (editing.value && action!=="metadata")) return;
+  if(action==="approve" && !(Date.parse(view.value?.review?.preview.expiresAt??"")>Date.now())){expire();return;}
   const { draftId,revision } = draft.value;
   return run(action,{ draftId,revision,...fields });
 }
@@ -128,8 +148,8 @@ function toggle(frame: number, variant: number) {
           <button v-else-if="draft" class="link" :disabled="busy" @click="run('list')">← Черновики выпусков</button>
           <h2 id="release-heading">{{ draft ? title(draft.collectionId) : "Черновики выпусков" }}</h2>
         </div>
-        <span class="muted small" role="status">{{ stage==="review" ? "Проверка сайта и сборка превью…" : stage==="vision" ? "Vision анализирует изображения…" : stage==="local" ? "Локальный анализ…" : busy ? "Сохраняем и проверяем…" : error ? "" : draft ? "Сохранено локально" : "Только на этом компьютере" }}</span>
-        <button v-if="stage==='vision'||stage==='review'" class="btn sm" @click="controller?.abort()">Отменить операцию</button>
+        <span class="muted small" role="status">{{ stage==="resume" ? "Проверка актуальности предпросмотра…" : stage==="review" ? "Проверка сайта и сборка превью…" : stage==="vision" ? "Vision анализирует изображения…" : stage==="local" ? "Локальный анализ…" : busy ? "Сохраняем и проверяем…" : error ? "" : draft ? "Сохранено локально" : "Только на этом компьютере" }}</span>
+        <button v-if="stage==='vision'||checking" class="btn sm" @click="controller?.abort()">Отменить операцию</button>
         <button class="btn sm" :disabled="busy || editing" @click="dialog?.close()">Закрыть</button>
       </header>
       <div v-if="error" class="note warn" role="alert">
@@ -149,8 +169,12 @@ function toggle(frame: number, variant: number) {
           <button class="btn sm" :disabled="busy" @click="removeDraft(row)">Удалить</button>
         </div>
       </div>
-      <ReleaseCheck v-else-if="preparing && view?.review" :view="view" :inert="busy || conflict" @edit="edit" />
-      <ReleaseMetadata @replace="replaceFrame" @editing="editing=$event" v-else-if="preparing && view && draft.metadata" :view="view" :checking="stage==='review'" :inert="(busy && stage!=='review') || conflict" @edit="edit" />
+      <template v-else-if="preparing && view && draft.metadata">
+        <ReleaseCheck v-if="view.review" :view="view" :inert="busy || conflict" @edit="edit" />
+        <ReleaseMetadata v-show="!view.review" :view="view" :editable="canEdit && !view.review"
+          :inert="!!view.review || (busy && !checking) || conflict"
+          @replace="replaceFrame" @editing="editing=$event" @edit="edit" />
+      </template>
       <div v-else-if="view" class="editor" :inert="busy || conflict">
         <section>
           <h3>Варианты</h3>

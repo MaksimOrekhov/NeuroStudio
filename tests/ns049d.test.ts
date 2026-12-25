@@ -81,3 +81,34 @@ test("release canvas renders the active crop, all contract ratios and keyboard f
   for (const label of ["Clean", "Lock", "Home", "9:21", "1004 × 2176", "Сравнить", 'tabindex="0"', "Фокус Vision"])
     assert.ok(html.includes(label), label);
 });
+
+test("preview locks content controls and dragging but keeps navigation available", async t=>{
+  const {createServer}=await import("vite");
+  const {h}=await import("vue");
+  const {renderToString}=await import("vue/server-renderer");
+  const vite=await createServer({root:"web",server:{middlewareMode:true,hmr:false,watch:null},
+    optimizeDeps:{noDiscovery:true,include:[]},appType:"custom"});
+  t.after(()=>vite.close());
+  const component=(await vite.ssrLoadModule("/src/components/ReleaseMetadata.vue")).default;
+  const work={width:1440,height:2176,center:[.5,.4],warnings:[],dominant:[],accents:[],
+    fields:{portrait:{local:[.4,.4]},landscape:{local:[.5,.5]}}};
+  const picks=[{frame:1,variant:1},{frame:2,variant:1}];
+  const view={draft:{picks,collectionId:"test",cover:2,metadata:{
+    state:"partial",works:{1:work,2:work},fields:{},stats:{at:"2026-01-01",ms:0}
+  }},options:picks.map(p=>({...p,image:"scene-0"+p.frame+".png"}))};
+  for(const editable of [true,false]){
+    const html=await renderToString(h(component,{view,editable}));
+    const button=(label:string)=>html.match(new RegExp("<button([^>]*)>"+label+"</button>"))?.[1];
+    for(const label of ["Заменить кадр","☆ На обложку"]){
+      assert.ok(button(label));
+      assert.equal(button(label)!.includes("disabled"),!editable);
+    }
+    for(const label of ["Лента","Поля","Clean","Home","Lock"]){
+      assert.ok(button(label));
+      assert.ok(!button(label)!.includes("disabled"));
+    }
+    const tile=html.match(/<button[^>]+aria-label="Кадр 1"[^>]*>/)?.[0];
+    assert.ok(tile && !tile.includes("disabled"));
+    assert.ok(tile.includes('draggable="'+editable+'"'));
+  }
+});

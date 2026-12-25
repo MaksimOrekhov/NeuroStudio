@@ -6,6 +6,7 @@ import {tmpdir} from "node:os";
 import sharp from "sharp";
 import Fastify from "fastify";
 import {draftRoutes} from "../server/drafts.ts";
+import {DraftError} from "../server/draftSources.ts";
 import {Reviews,fingerprint,projection,verifyReview} from "../server/releaseReview.ts";
 import type {Review} from "../src/releaseReview.ts";
 import {savedCapabilities} from "../server/publishing.ts";
@@ -344,6 +345,10 @@ test("corrupt cache preserves prior results until explicit refresh, concurrent r
 });
 
 class LocalReviews extends Reviews {
+  available=true;
+  expire(id:string){this.sessions.get(id)!.review.preview.expiresAt=new Date(0).toISOString();}
+  active(){return this.sessions.size;}
+  override async reachable(){return this.available;}
   base="a".repeat(40);
   override async current(_:ReleaseDraft,base:string){return base===this.base;}
   override async prepare(d:ReleaseDraft){
@@ -443,4 +448,104 @@ test("NS-049D production report must agree on projection, order, output geometry
     change(altered);
     assert.throws(()=>verifyReview(d,altered,base));
   }
+});
+
+test("NS-049D reopening a preview checks main without rebuilding and discards a stale session",async t=>{
+  const reviews=new LocalReviews();
+  const f=await fixture(t,"public",2,false,reviews);
+  const d=await f.edit(await f.edit(f.draft,"local"),"vision",vision);
+  await f.edit(d,"review");
+  const resume=()=>f.call("resume",{...token(d),reviewId:confirmations.reviewId});
+  const valid=await resume();
+  assert.equal(valid.statusCode,200,valid.body);
+  assert.equal(valid.json().review.reviewId,confirmations.reviewId);
+  reviews.base="b".repeat(40);
+  assert.notEqual((await resume()).statusCode,200);
+  reviews.base="a".repeat(40);
+  assert.notEqual((await f.call("approve",{...token(d),...confirmations})).statusCode,200);
+});
+
+for(const scenario of ["missing","replaced","damaged","contract","expired","stopped","restart","other tab","offline"]){
+  test("NS-049D resume fails closed: "+scenario,async t=>{
+    const reviews=new LocalReviews();
+    const f=await fixture(t,"public",1,false,reviews);
+    const d=await f.edit(await f.edit(f.draft,"local"),"vision",vision);
+    await f.edit(d,"review");
+    const file=join(f.folder,"scene-01.png");
+    switch(scenario){
+      case "missing":await rm(file);break;
+      case "replaced":await writeFile(file,await png("green"));break;
+      case "damaged":await writeFile(file,"invalid");break;
+      case "contract":await changeCatalog(f.root);break;
+      case "expired":reviews.expire(d.draftId);break;
+      case "stopped":reviews.available=false;break;
+      case "restart":await f.restart();break;
+      case "other tab":await f.edit(d,"metadata",manual);break;
+      case "offline":reviews.current=async()=>{throw new DraftError("GitHub недоступен.");};break;
+    }
+    const result=await f.call("resume",{...token(d),reviewId:confirmations.reviewId});
+    assert.ok([400,409,410,422].includes(result.statusCode),result.body);
+    assert.ok(!result.json().review);
+    assert.equal(reviews.active(),0);
+    if(scenario==="offline"){
+      reviews.current=async()=>true;
+      await f.edit(d,"review");
+      await f.edit(d,"approve",confirmations);
+    }
+  });
+}
+
+test("NS-049D successful resume cannot authorize a later changed source or main",async t=>{
+  const reviews=new LocalReviews();
+  const f=await fixture(t,"public",1,false,reviews);
+  const d=await f.edit(await f.edit(f.draft,"local"),"vision",vision);
+  const params={...token(d),reviewId:confirmations.reviewId};
+  await f.edit(d,"review");
+  assert.notEqual((await f.call("resume",{...params,reviewId:"wrong"})).statusCode,200);
+  assert.equal((await f.call("resume",params)).statusCode,200);
+  reviews.base="b".repeat(40);
+  assert.equal((await f.call("approve",{...token(d),...confirmations})).statusCode,409);
+  await f.edit(d,"review");
+  assert.equal((await f.call("resume",params)).statusCode,200);
+  await writeFile(join(f.folder,"scene-01.png"),await png("red"));
+  assert.equal((await f.call("approve",{...token(d),...confirmations})).statusCode,409);
+  assert.equal(reviews.active(),0);
+});
+
+test("NS-049D one resume per draft, independent confirmation and concurrent edit",async t=>{
+  const reviews=new LocalReviews();
+  const f=await fixture(t,"public",1,false,reviews);
+  const d=await f.edit(await f.edit(f.draft,"local"),"vision",vision);
+  await f.edit(d,"review");
+  const resume=()=>f.call("resume",{...token(d),reviewId:confirmations.reviewId});
+  let calls=0;
+  reviews.current=async()=>{
+    calls++;
+    assert.equal((await resume()).statusCode,409);
+    await f.edit(d,"metadata",manual);
+    return true;
+  };
+  assert.notEqual((await resume()).statusCode,200);
+  assert.equal(calls,1);
+  assert.equal(reviews.active(),0);
+  assert.equal((await f.call("open",{draftId:d.draftId})).json().draft.metadata.fields.title.manual,manual.value);
+});
+
+test("NS-049D real loopback preview must respond, missing capabilities fail closed",async t=>{
+  const {createServer}=await import("node:http");
+  const server=createServer((_,res)=>res.end("preview"));
+  await new Promise<void>(ok=>server.listen(0,"127.0.0.1",ok));
+  t.after(()=>{if(server.listening)server.close();});
+  const address=server.address();
+  assert.ok(address && typeof address==="object");
+  class Probe extends Reviews {
+    check(url:string){return this.reachable({preview:{url}} as Review,new AbortController().signal);}
+  }
+  const f=await fixture(t,"public",1,true);
+  const reviews=new Probe(f.root);
+  const url="http://127.0.0.1:"+address.port+"/";
+  assert.equal(await reviews.check(url),true);
+  await new Promise<void>(ok=>server.close(()=>ok()));
+  assert.equal(await reviews.check(url),false);
+  await assert.rejects(reviews.current(f.draft,"a".repeat(40),new AbortController().signal),DraftError);
 });

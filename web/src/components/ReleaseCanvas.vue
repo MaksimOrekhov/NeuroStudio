@@ -3,7 +3,7 @@ import { computed, ref, watch } from "vue";
 import { crop, effective, type Point, type WorkMeta } from "../../../src/releaseMetadata";
 import { pan, unit, downloadSize } from "../../../src/releaseReview";
 const props = defineProps<{ work: WorkMeta; src: string; ratios: number[]; title: string; disabled: boolean }>();
-const emit = defineEmits<{ save: [field: string, value: Point | null] }>();
+const emit = defineEmits<{ adjusting:[boolean]; save: [field: string, value: Point | null] }>();
 const modes = ["Оригинал", "Смартфон", "Обложка", "Карточка"] as const;
 const mode = ref<(typeof modes)[number]>("Смартфон");
 const skin = ref("Lock"),
@@ -20,6 +20,8 @@ const size = computed(() => downloadSize(props.work.width, props.work.height, pr
 const field = computed(() => props.work.fields[axis.value]);
 const source = computed(() => effective(field.value) as Point);
 const pending = ref<Point>();
+watch(pending, value=>emit("adjusting",!!value),{flush:"sync"});
+watch(()=>props.disabled,disabled=>{if(disabled)end(true);},{flush:"sync"});
 const focus = computed(() => pending.value ?? source.value);
 const history = ref<(Point | null)[]>([]);
 let drag: { x: number; y: number; start: Point; id: number } | undefined;
@@ -63,7 +65,7 @@ const views = computed(() => {
   });
 });
 function move(e: PointerEvent, aspect: number) {
-  if (!drag || drag.id !== e.pointerId) return;
+  if (props.disabled || !drag || drag.id !== e.pointerId) return;
   const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
   const s = size.value;
   pending.value = raw.value
@@ -138,7 +140,7 @@ function arrows(e: KeyboardEvent) {
           class="surface"
           :class="{ phone, card }"
           :style="{ aspectRatio: String(v.aspect), width: 'min(100cqw,' + 100 * v.aspect + 'cqh)' }"
-          :tabindex="card ? -1 : 0"
+          :aria-disabled="disabled" :tabindex="card || disabled ? -1 : 0"
           aria-label="Фокус. Перетащите изображение или используйте стрелки"
           @pointerdown="down($event, v.aspect)"
           @pointermove="move($event, v.aspect)"
@@ -183,7 +185,7 @@ function arrows(e: KeyboardEvent) {
     </p>
     <p v-if="!raw && !card && views.some((v) => v.edge)">Главный объект у края кадра</p>
     <div v-if="!card" class="tools">
-      <button :disabled="!history.length || disabled" @click="save(history.pop()!, false)">↶ Отменить</button>
+      <button :disabled="!history.length || disabled" @click="!disabled && save(history.pop()!, false)">↶ Отменить</button>
       <button
         :disabled="!(field.vision ?? field.suggestion) || disabled"
         @click="save((field.vision ?? field.suggestion) as Point)"
@@ -267,6 +269,7 @@ button:disabled {
   box-shadow: 0 12px 40px #0006;
   container-type: inline-size;
 }
+.surface[aria-disabled=true] { cursor:default; }
 .surface:active {
   cursor: grabbing;
 }

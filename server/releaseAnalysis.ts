@@ -43,7 +43,7 @@ export function invalidate(d:ReleaseDraft) {
     d.coverSource="local";
   }
   delete m.error;
-  m.state="partial";
+  assess(m,d);
 }
 
 function assess(m:Metadata,d:ReleaseDraft) {

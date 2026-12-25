@@ -8,7 +8,7 @@ import {issues} from "../../../src/releaseReview";
 import Thumb from "./Thumb.vue";
 import { confirmedSelection,manualValue,type VisionSelection } from "../releasePreparation";
 
-const props=defineProps<{view:DraftView;checking:boolean}>();
+const props=defineProps<{view:DraftView;editable:boolean}>();
 const emit=defineEmits<{edit:[action:string,fields:object];editing:[boolean];replace:[frame:number]}>();
 const d=computed(()=>props.view.draft);
 const m=computed(()=>d.value.metadata!);
@@ -19,6 +19,29 @@ const file=(n:number)=>props.view.options.find(o=>o.frame===n && d.value.picks.s
 const panel=ref(true);
 const rail=ref(true);
 const drag=ref(0);
+const editing=ref<{target:number;field:string}>();
+const adjusting=ref(false);
+const locked=computed(()=>!props.editable || !!editing.value || adjusting.value);
+function command(action:string,fields:object){
+  if(!locked.value)emit("edit",action,fields);
+}
+function startDrag(e:DragEvent,id:number){
+  if(locked.value){e.preventDefault();return;}
+  drag.value=id;
+  e.dataTransfer?.setData("text/plain",String(id));
+}
+function drop(e:DragEvent,id:number,index:number){
+  const from=drag.value;
+  drag.value=0;
+  if(locked.value || !from || from===id)return;
+  e.preventDefault();
+  command("reorder",{frame:from,index});
+}
+function sort(e:KeyboardEvent,frame:number,i:number,direction:number){
+  if(locked.value)return;
+  e.preventDefault();
+  if(d.value.picks[i+direction])command("move",{frame,direction});
+}
 const problems=computed(()=>issues(d.value));
 const fieldsPanel=ref<HTMLElement>();
 function jump(target:number,key:string){
@@ -34,24 +57,28 @@ const sensitive=computed(()=>d.value.privacy!=="public");
 const agreed=ref(false);
 const selected=computed(()=>d.value.picks.filter(p=>!consent.value?.target || p.frame===consent.value.target));
 const send=()=>{
+  if(locked.value)return;
   const command=confirmedSelection(consent.value,d.value.privacy,agreed.value);
   if (!command) return;
   emit("edit","vision",command);
   consent.value=undefined;
 };
 function ask(target=0,field="",refresh=true) {
+  if(locked.value)return;
   agreed.value=false;
   consent.value={target,field,refresh};
 }
 if(catalog.value && m.value.state==="local") ask(0,"",false);
-const editing=ref<{target:number;field:string}>();
+watch(locked,v=>{if(v)drag.value=0;},{flush:"sync"});
 const input=ref("");
 const format=(v?:Value)=>Array.isArray(v)?v.join(", "):v??"";
 function start(target:number,field:string,v?:Value) {
+  if(locked.value)return;
   editing.value={target,field};
   input.value=format(v);
 }
 function change(target:number,field:string,operation:string,value:Value|null=null) {
+  if(!props.editable || (editing.value && (editing.value.target!==target || editing.value.field!==field)))return;
   emit("edit","metadata",{target,field,operation,value});
 }
 function save(target:number,field:string) {
@@ -71,7 +98,7 @@ const sections=computed(()=>[
 ]);
 </script>
 <template>
-  <div class="metadata" :class="{collapsed:!panel,narrow:!rail,checking}">
+  <div class="metadata" :class="{collapsed:!panel,narrow:!rail,checking:!editable}">
     <div v-if="consent" class="consent">
       <h3>Передать изображения в OpenAI через Codex Vision?</h3>
       <p>Выбрано {{ selected.length }} · JPEG до {{ previewEdge }} пикселей по длинной стороне. Только уменьшенные копии без встроенных данных, заказов, промптов и оценок.</p>
@@ -95,50 +122,51 @@ const sections=computed(()=>[
         <button class="btn sm" :aria-pressed="rail" @click="rail=!rail">Лента</button>
         <button class="btn sm" :aria-pressed="panel" :disabled="!!editing" @click="panel=!panel">Поля</button>
         <span>{{d.picks.findIndex(p=>p.frame===frame)+1}} / {{d.picks.length}}</span>
-        <button class="link" :disabled="!!editing" @click="emit('replace',frame)">Заменить кадр</button>
-        <button class="link" :disabled="!!editing || d.cover===frame" @click="emit('edit','cover',{frame})">{{d.cover===frame?'★ Обложка':'☆ На обложку'}}</button>
+        <small v-if="!editable">Только просмотр</small>
+        <button class="link" :disabled="locked" @click="!locked && emit('replace',frame)">Заменить кадр</button>
+        <button class="link" :disabled="locked || d.cover===frame" @click="command('cover',{frame})">{{d.cover===frame?'★ Обложка':'☆ На обложку'}}</button>
         <b v-if="d.approval">✓ Выпуск подтверждён локально</b>
-        <button v-else class="btn primary sm" :disabled="!!editing" @click="problems.length?jump(problems[0].target,problems[0].field):emit('edit','review',{})">{{problems.length?'Проверить поля · '+problems.length:'Предпросмотр выпуска'}}</button>
+        <button v-else class="btn primary sm" :disabled="locked" @click="problems.length?jump(problems[0].target,problems[0].field):command('review',{})">{{problems.length?'Проверить поля · '+problems.length:'Предпросмотр выпуска'}}</button>
       </div>
       <aside v-if="rail">
         <button v-for="(p,i) in d.picks" :key="p.frame" class="tile" :aria-label="'Кадр '+(i+1)" :aria-pressed="frame===p.frame"
-          :disabled="!!editing" @click="frame=p.frame" draggable="true" @dragstart="drag=p.frame" @dragend="drag=0" @dragover.prevent
-          @drop.prevent="drag && drag!==p.frame && emit('edit','reorder',{frame:drag,index:i})"
-          title="Перетащите или используйте Alt + ↑ / ↓"
-          @keydown.alt.up.prevent="i && emit('edit','move',{frame:p.frame,direction:-1})"
-          @keydown.alt.down.prevent="i+1<d.picks.length && emit('edit','move',{frame:p.frame,direction:1})">
+          :disabled="!!editing || adjusting" @click="frame=p.frame" :draggable="!locked"
+          @dragstart="startDrag($event,p.frame)" @dragend="drag=0"
+          @dragover="!locked && drag && $event.preventDefault()" @drop="drop($event,p.frame,i)"
+          :title="locked?'Только просмотр':'Перетащите или используйте Alt + ↑ / ↓'"
+          @keydown.alt.up="sort($event,p.frame,i,-1)" @keydown.alt.down="sort($event,p.frame,i,1)">
           <Thumb :id="d.collectionId" :file="file(p.frame).image" :stamp="file(p.frame).stamp"/>
           <span>{{i+1}} {{d.cover===p.frame?'★':''}}</span>
           <b v-if="problems.some(e=>e.target===p.frame)">!</b><em v-else-if="m.works[p.frame]?.warnings.length">●</em>
         </button>
       </aside>
       <ReleaseCanvas :work="work" :src="imageUrl(d.collectionId,file(frame).image)+'?v='+file(frame).stamp" :ratios="catalog?.ratios??[19.5,20,16,18]"
-        :title="String(effective(work.fields.title)??'Сцена '+frame)" :disabled="!!editing || checking"
+        :title="String(effective(work.fields.title)??'Сцена '+frame)" :disabled="!!editing || !editable" @adjusting="adjusting=$event"
         @save="(key,value)=>change(frame,key,'set',value)"/>
-      <div v-show="panel" ref="fieldsPanel" class="fields" :inert="checking">
+      <div v-show="panel" ref="fieldsPanel" class="fields" :inert="!editable">
         <p v-if="work.warnings.length" class="note warn">{{work.warnings.join(" · ")}}</p>
         <div class="row"><i v-for="color in [...work.dominant,...work.accents]" :key="color" class="swatch" :title="color" :style="{background:color}"/><small>{{work.width}} × {{work.height}}</small></div>
         <details v-if="problems.length"><summary>Обязательные поля · {{problems.length}}</summary>
-          <button v-for="e in problems" :key="e.target+e.field" class="issue link" :disabled="!!editing" @click="jump(e.target,e.field)">
+          <button v-for="e in problems" :key="e.target+e.field" class="issue link" :disabled="locked" @click="jump(e.target,e.field)">
             {{e.target?'Кадр '+e.target:'Выпуск'}} · {{labels[e.field]}} · {{e.message}}
           </button>
         </details>
-        <label class="row">Дата выпуска <input type="date" data-key="0date" :disabled="!!editing" :value="d.publishedAt" @change="emit('edit','date',{publishedAt:($event.target as HTMLInputElement).value})"></label>
+        <label class="row">Дата выпуска <input type="date" data-key="0date" :disabled="locked" :value="d.publishedAt" @change="command('date',{publishedAt:($event.target as HTMLInputElement).value})"></label>
         <div class="row" v-if="catalog">
-          <button class="link" :disabled="!!editing" @click="ask(frame)">Повторить анализ сцены {{frame}}</button>
-          <button v-if="Object.values(work.fields).some(f=>f.vision && f.manual===undefined)" class="link" :disabled="!!editing" @click="emit('edit','accept',{target:frame})">Принять для кадра</button>
-          <button v-if="[m.fields,...Object.values(m.works).map(w=>w.fields)].some(group=>Object.values(group).some(f=>f.vision && f.manual===undefined))" class="link" :disabled="!!editing" @click="emit('edit','accept',{target:0})">Принять всё без замены правок</button>
+          <button class="link" :disabled="locked" @click="ask(frame)">Повторить анализ сцены {{frame}}</button>
+          <button v-if="Object.values(work.fields).some(f=>f.vision && f.manual===undefined)" class="link" :disabled="locked" @click="command('accept',{target:frame})">Принять для кадра</button>
+          <button v-if="[m.fields,...Object.values(m.works).map(w=>w.fields)].some(group=>Object.values(group).some(f=>f.vision && f.manual===undefined))" class="link" :disabled="locked" @click="command('accept',{target:0})">Принять всё без замены правок</button>
         </div>
         <div class="row">
           <h3>{{ states[m.state] }}</h3>
-          <button v-if="catalog" class="btn sm" :disabled="!!editing" @click="ask(0,'',false)">Анализ Vision</button>
-          <button v-if="catalog && m.state!=='local'" class="link" :disabled="!!editing" @click="ask()">Повторить заново</button>
+          <button v-if="catalog" class="btn sm" :disabled="locked" @click="ask(0,'',false)">Анализ Vision</button>
+          <button v-if="catalog && m.state!=='local'" class="link" :disabled="locked" @click="ask()">Повторить заново</button>
         </div>
         <p v-if="!catalog" class="note warn">Нет проверенного каталога. Заполните поля вручную и проверьте подключение к сайту перед публикацией.</p>
         <p v-if="m.error" role="alert" class="note warn">{{ m.error }}</p>
         <div v-if="m.recommended" class="row">
           <small>Обложка Vision · сцена {{ m.recommended }}</small>
-          <button v-if="m.recommended!==d.cover" class="link" :disabled="!!editing" @click="emit('edit','cover',{frame:m.recommended})">Применить обложку</button>
+          <button v-if="m.recommended!==d.cover" class="link" :disabled="locked" @click="command('cover',{frame:m.recommended})">Применить обложку</button>
         </div>
         <div v-for="s in sections" :key="s.target">
           <h4>{{ s.name }}</h4>
@@ -158,17 +186,17 @@ const sections=computed(()=>[
               </div>
             </form>
             <div v-else>
-              <button class="value" :data-key="s.target+key" :disabled="!!editing" :aria-label="'Изменить · '+s.name+' · '+labels[key]" @click="start(s.target,key,effective(s.fields[key]))">{{ format(effective(s.fields[key])) || "Заполнить" }}</button>
+              <button class="value" :data-key="s.target+key" :disabled="locked" :aria-label="'Изменить · '+s.name+' · '+labels[key]" @click="start(s.target,key,effective(s.fields[key]))">{{ format(effective(s.fields[key])) || "Заполнить" }}</button>
               <div v-if="s.fields[key]?.vision !== undefined" class="row suggestion">
                 <small v-if="s.fields[key]?.manual!==undefined">Vision · {{ format(s.fields[key].vision) }}</small>
-                <button class="link" :disabled="!!editing" @click="change(s.target,key,'accept')">{{ s.fields[key]?.manual!==undefined ? "Заменить ручное значение" : "Принять" }}</button>
-                <button class="link" :disabled="!!editing" @click="change(s.target,key,'reject')">Отклонить</button>
+                <button class="link" :disabled="locked" @click="change(s.target,key,'accept')">{{ s.fields[key]?.manual!==undefined ? "Заменить ручное значение" : "Принять" }}</button>
+                <button class="link" :disabled="locked" @click="change(s.target,key,'reject')">Отклонить</button>
               </div>
             </div>
             <div>
               <small v-if="effective(s.fields[key])">{{ sources[origin(s.fields[key])] }}</small>
-              <button v-if="s.fields[key]?.suggestion && !s.fields[key]?.vision" class="link" :disabled="!!editing" @click="change(s.target,key,'set',s.fields[key].suggestion!)">Вернуть Vision</button>
-              <button v-if="catalog && key!=='palette'" class="link" :disabled="!!editing" @click="ask(s.target,key)">Обновить</button>
+              <button v-if="s.fields[key]?.suggestion && !s.fields[key]?.vision" class="link" :disabled="locked" @click="change(s.target,key,'set',s.fields[key].suggestion!)">Вернуть Vision</button>
+              <button v-if="catalog && key!=='palette'" class="link" :disabled="locked" @click="ask(s.target,key)">Обновить</button>
             </div>
           </div>
         </div>
@@ -186,7 +214,9 @@ const sections=computed(()=>[
 :deep(.canvas){grid-column:2;grid-row:2}
 .top{grid-column:1/-1;display:flex;align-items:center;gap:16px;padding:10px 24px;border-bottom:1px solid var(--line);font-size:14px}
 .top>:last-child{margin-left:auto}.top b{color:#8eebcf}
-.checking .top{opacity:.55;pointer-events:none}
+.checking .tile{cursor:pointer}
+.checking .top button:disabled,.checking .fields{opacity:.6}
+.tile :deep(img){-webkit-user-drag:none}
 aside{overflow:auto;padding:14px;grid-column:1;grid-row:2}
 .tile{display:block;position:relative;padding:0;width:100%;aspect-ratio:.72;border-radius:10px;border:2px solid transparent;overflow:hidden;background:var(--bg);margin-bottom:12px;color:white;cursor:grab}
 .tile[aria-pressed=true]{border-color:#baa0ff;box-shadow:0 0 0 2px #866eef77}

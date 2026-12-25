@@ -41,6 +41,7 @@ function decode(row: Row): ReleaseDraft {
 }
 
 const actions = {
+  resume:["draftId","revision","reviewId"],
   review:["draftId","revision"], dismiss:["draftId","revision"],
   approve:["draftId","revision","reviewId","rights","publicOnly"],
   date:["draftId","revision","publishedAt"], accept:["draftId","revision","target"],
@@ -109,6 +110,18 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
     reviews.stop(draftId);
     return {ok:true};
   }
+  if(action==="resume"){
+    if(!draft.metadata || draft.status!=="draft" || draft.approval) throw conflict();
+    await verifyContract(draft.metadata,publishingDir);
+    const review=await reviews.recheck(draft,cmd.reviewId,signal);
+    const problems=await source.verify(draft.picks);
+    if(Object.keys(problems).length) throw new DraftError("Исходники изменены или недоступны. Обновите черновик.",409);
+    await verifyContract(draft.metadata,publishingDir);
+    signal.throwIfAborted();
+    if(!db.prepare("SELECT id FROM drafts WHERE id=? AND revision=?").get(draftId,revision)) throw conflict();
+    reviews.assertLive(draft,review);
+    return {draft,options:source.options,problems,review};
+  }
   if(action!=="open" && action!=="approve" && action!=="duplicate") reviews.stop(draftId);
   let approved:ReleaseDraft["approval"]=null;
   let stale=false;
@@ -141,6 +154,7 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
         if(Object.keys(await source.verify(draft.picks)).length ||
            !db.prepare("SELECT id FROM drafts WHERE id=? AND revision=?").get(draftId,revision)) throw conflict();
         signal.throwIfAborted();
+        reviews.assertLive(draft,result.review);
         db.prepare("INSERT OR REPLACE INTO identities VALUES(?,?)").run(draftId,result.identity);
         return {draft,options:source.options,problems:{},review:result.review};
       }catch(e){reviews.stop(draftId);throw e;}
@@ -199,6 +213,7 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
       (action==="cover" && frame===draft.metadata.recommended)))
     await verifyContract(draft.metadata,publishingDir);
   signal.throwIfAborted();
+  if(approved) reviews.assertPending(draft,approved.reviewId);
   const status = draft.pendingBest.length || Object.keys(problems).length ? "blocked" : draft.picks.length ? "draft" : "empty";
   if (action !== "open" || stale || draft.status !== status || (status !== "draft" && draft.approval !== null)) {
     draft.status = status;
@@ -224,6 +239,7 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
 export function draftRoutes(app: FastifyInstance, dir: string, batches: string, publishingDir?:string, vision:Vision=codexVision, reviews=new Reviews(publishingDir)) {
   let db: DatabaseSync | undefined;
   const analyzing=new Set<string>();
+  const checking=new Set<string>();
   app.addHook("onClose",async () => { db?.close(); await reviews.close(); });
   app.post("/api/drafts",async (req,reply) => {
     if (req.headers.origin !== "http://" + req.headers.host) return reply.code(403).send();
@@ -243,8 +259,22 @@ export function draftRoutes(app: FastifyInstance, dir: string, batches: string, 
         if(analyzing.has(cmd.draftId)) throw new DraftError("Vision уже анализирует этот выпуск. Дождитесь окончания.",409);
         analyzing.add(cmd.draftId);
       }
+      const exclusive=["review","resume","approve"].includes(cmd.action);
+      if(exclusive){
+        if(checking.has(cmd.draftId))throw new DraftError("Проверка уже выполняется. Дождитесь окончания.",409);
+        checking.add(cmd.draftId);
+      }
+      const cleanup=cmd.action==="resume" || cmd.action==="approve"
+        ? reviews.cleanup(cmd.draftId,cmd.revision,cmd.reviewId) : undefined;
       try { return await execute(db,dir,batches,cmd,controller.signal,vision,reviews,publishingDir); }
-      finally { if(cmd.action==="vision") analyzing.delete(cmd.draftId); }
+      catch(e){
+        if(cmd.action==="resume" || (cmd.rights===true && cmd.publicOnly===true)) cleanup?.();
+        throw e;
+      }
+      finally {
+        if(cmd.action==="vision") analyzing.delete(cmd.draftId);
+        if(exclusive) checking.delete(cmd.draftId);
+      }
     } catch (e) {
       if (e instanceof DraftError) return reply.code(e.status).send({ message:e.message });
       return reply.code(500).send({ message:"Не удалось открыть или сохранить черновик. Проверьте права и свободное место." });

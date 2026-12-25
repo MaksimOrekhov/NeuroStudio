@@ -181,7 +181,7 @@ async function launch(app: string, workspace: string, draft: ReturnType<typeof p
         "Сайт отклонил выпуск. " + (Number.isInteger(e?.scene) ? "Сцена " + e.scene + ". " : "") + reason,
       );
     }
-    return { review: reply.data as Review, stop };
+    return { review: reply.data as Review, stop, child };
   } catch (e) {
     stop();
     throw e;
@@ -191,14 +191,23 @@ async function launch(app: string, workspace: string, draft: ReturnType<typeof p
   }
 }
 
-type Session = { review: Review; revision: number; content: string; stop: () => void };
+type Session = {
+  review: Review;
+  revision: number;
+  content: string;
+  stop: () => void;
+  timer?: NodeJS.Timeout;
+  child?: ReturnType<typeof spawn>;
+};
 export class Reviews {
   protected sessions = new Map<string, Session>();
   private tree?: { root: string; base: string; data: unknown };
   private busy = false;
   constructor(private publishingDir?: string) {}
   stop(id: string) {
-    this.sessions.get(id)?.stop();
+    const session = this.sessions.get(id);
+    clearTimeout(session?.timer);
+    session?.stop();
     this.sessions.delete(id);
   }
   async close() {
@@ -209,25 +218,64 @@ export class Reviews {
   }
   async current(d: ReleaseDraft, base: string, signal: AbortSignal) {
     const saved = await savedCapabilities(this.publishingDir);
-    return saved?.sha === d.metadata?.contract?.sha && !!saved && (await main(signal)) === base;
+    if (!saved || saved.sha !== d.metadata?.contract?.sha ||
+        (this.tree?.base === base && !isDeepStrictEqual(saved.data,this.tree.data)))
+      throw new DraftError("Контракт сайта недоступен или изменился. Обновите подключение.", 422);
+    return (await main(signal)) === base;
+  }
+  // Bind cleanup to the session that existed at request start, never to its replacement.
+  cleanup(id: string, revision: number, reviewId: string) {
+    const s = this.sessions.get(id);
+    return () => {
+      if (s && s.revision === revision && s.review.reviewId === reviewId && this.sessions.get(id) === s)
+        this.stop(id);
+    };
+  }
+  protected async reachable(review: Review, signal: AbortSignal) {
+    // Only the validated, server-owned CLI address may be contacted. Never follow redirects.
+    try {
+      const response = await fetch(review.preview.url, {
+        redirect: "error", cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(2500)])
+      });
+      await response.body?.cancel();
+      return response.ok;
+    } catch {
+      signal.throwIfAborted();
+      return false;
+    }
+  }
+  assertLive(d: ReleaseDraft, review: Review) {
+    const s = this.sessions.get(d.draftId);
+    if (!s || s.review !== review || s.revision !== d.revision || s.content !== fingerprint(d) ||
+        (s.child && (s.child.killed || s.child.exitCode !== null || s.child.signalCode !== null)))
+      throw new DraftError("Сеанс предпросмотра завершён. Повторите подготовку.", 410);
+    if (!(Date.parse(review.preview.expiresAt) > Date.now()))
+      throw new DraftError("Срок предпросмотра истёк. Повторите подготовку.", 410);
+  }
+  assertPending(d:ReleaseDraft,id:string) {
+    const review=this.sessions.get(d.draftId)?.review;
+    if(!review || review.reviewId!==id)
+      throw new DraftError("Проверка устарела. Проверьте выпуск заново.",409);
+    this.assertLive(d,review);
+    return review;
+  }
+  async recheck(d: ReleaseDraft, id: string, signal: AbortSignal) {
+    const review=this.assertPending(d,id);
+    if (!(await this.current(d, review.base, signal)))
+      throw new DraftError("Основная ветка сайта изменилась. Повторите подготовку.", 409);
+    if (!(await this.reachable(review, signal)))
+      throw new DraftError("Локальная страница недоступна. Повторите подготовку.", 410);
+    signal.throwIfAborted();
+    this.assertLive(d, review);
+    return review;
   }
   async confirm(d: ReleaseDraft, id: string, signal: AbortSignal): Promise<NonNullable<ReleaseDraft["approval"]>> {
-    const s = this.sessions.get(d.draftId);
-    if (
-      !s ||
-      s.revision !== d.revision ||
-      s.content !== fingerprint(d) ||
-      s.review.reviewId !== id ||
-      Date.parse(s.review.preview.expiresAt) <= Date.now() ||
-      !(await this.current(d, s.review.base, signal)) ||
-      this.sessions.get(d.draftId) !== s
-    )
-      throw new DraftError("Проверка устарела. Проверьте выпуск заново.", 409);
+    const review = await this.recheck(d, id, signal);
     return {
       repository,
-      base: s.review.base,
+      base: review.base,
       reviewId: id,
-      content: s.content,
+      content: fingerprint(d),
       revision: d.revision,
       at: new Date().toISOString(),
       rights: true,
@@ -284,11 +332,14 @@ export class Reviews {
         throw new DraftError("Основная ветка сайта изменилась. Повторите проверку.");
       signal.throwIfAborted();
       this.stop(d.draftId);
-      const session = { ...result, content: fingerprint(d), revision: d.revision };
+      const session: Session = { ...result, content: fingerprint(d), revision: d.revision };
       this.sessions.set(d.draftId, session);
-      setTimeout(() => {
+      const dispose = () => {
         if (this.sessions.get(d.draftId) === session) this.stop(d.draftId);
-      }, 600000).unref();
+      };
+      session.timer = setTimeout(dispose, Math.max(0, Date.parse(session.review.preview.expiresAt)-Date.now())).unref();
+      result.child.once("close", dispose);
+      this.assertLive(d, session.review);
       return { review: result.review, identity };
     } catch (e) {
       stop?.();
