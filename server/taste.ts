@@ -1,5 +1,7 @@
+import { acceptedTaste, acceptedTasteText } from "./tasteRefresh.ts";
+import type { TasteVersion } from "../src/tasteAnalysis.ts";
 import { randomUUID } from "node:crypto";
-import { libraryTaste, summarizeTaste, type ExplicitTaste } from "./tasteProfile.ts";
+import { libraryRatings, summarizeTaste, type ExplicitTaste } from "./tasteProfile.ts";
 import { isTasteReason, type TasteReason } from "../src/tasteSignals.ts";
 import { localFindings } from "./tasteLocal.ts";
 import { mkdir, readFile } from "node:fs/promises";
@@ -92,7 +94,7 @@ async function upgrade(dir: string, state: State, h: History) {
   }
 }
 
-function describe(state: State, h: History, format: CollectionFormat) {
+function describe(state: State, h: History, format: CollectionFormat, approved?: TasteVersion) {
   const p = state.profile;
   const old = p?.baseline;
   const { reviews, choices } = h.snapshot;
@@ -153,9 +155,10 @@ function describe(state: State, h: History, format: CollectionFormat) {
       observation: clean(edit?.text || f.text), selected: false, latest: sources.map(e => e.date).sort().at(-1) };
   });
   const legacy = selectTaste(findings, analyzed, format);
-  const profile = summarizeTaste(libraryTaste(h.collections), state.explicit ?? [], state.excludedSignals ?? []);
-  const preview = profile.text || legacy.preview;
-  const selected = profile.text ? profile.selected : legacy.selected;
+  const profile = summarizeTaste(libraryRatings(h.collections), state.explicit ?? [], state.excludedSignals ?? []);
+  const preview = approved || profile.explicit.length ? acceptedTasteText(approved ?? { id: 0, at: "", findings: [] }, profile.explicit) : legacy.preview;
+  const selected = approved ? approved.findings.filter(f => !f.excluded && preview.includes(f.en)).map(f => f.id)
+    : profile.explicit.length ? profile.explicit.map(v => v.id) : legacy.selected;
   const unmatched = Object.keys(state.edits).filter(key => !findings.some(f => f.key === key));
   const stats = { ...h.stats, pending: changed.size, removed, pendingChoices, invalid: invalid.length,
     applied: state.enabled ? selected.length : 0 };
@@ -164,7 +167,7 @@ function describe(state: State, h: History, format: CollectionFormat) {
     : findings.length ? "ready" : "empty";
   const reason = !state.enabled ? "disabled" : preview ? "included" : !p && state.error ? "error"
     : status === "ready" ? "no-eligible" : status;
-  const context = { enabled: state.enabled, built: !!p, status, reason, error: state.error, format,
+  const context = { enabled: state.enabled, built: !!approved || !!p, status, reason, error: state.error, format,
     mode: p?.mode, createdAt: p?.createdAt, hash: p?.hash, stats, invalid,
     omitted: findings.filter(f => f.omission).map(f => ({ key: f.key, reason: f.omission })),
     selected: state.enabled ? selected : [], text: state.enabled ? preview : "" };
@@ -175,7 +178,7 @@ export async function tasteView(dir: string, format: CollectionFormat = "free") 
   const state = await load(dir);
   const history = await tasteEvidence(dir);
   await upgrade(dir, state, history);
-  return describe(state, history, format);
+  return describe(state, history, format, await acceptedTaste(dir));
 }
 
 export async function tasteContext(dir: string, format: CollectionFormat = "free") {
@@ -184,7 +187,7 @@ export async function tasteContext(dir: string, format: CollectionFormat = "free
     if (!state.enabled) return { enabled: false, built: !!state.profile, reason: "disabled", format, selected: [], text: "", error: state.error };
     const h = await tasteEvidence(dir);
     await upgrade(dir, state, h);
-    return describe(state, h, format).context;
+    return describe(state, h, format, await acceptedTaste(dir)).context;
   } catch (e) {
     return { enabled: null, built: false, reason: "error", format, error: (e as Error).message, selected: [], text: "" };
   }

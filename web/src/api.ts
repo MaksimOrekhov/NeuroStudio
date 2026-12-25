@@ -227,6 +227,7 @@ export interface Taste {
 export const tasteRequest = (format: CollectionFormat, action?: object) => json<Taste>(`/api/taste?format=${encodeURIComponent(format)}`, action ? { ...put(action), method: "POST" } : undefined);
 export type TasteImport = TasteImportView;
 export const tasteImportRequest = (action?: object) => json<TasteImport>("/api/taste/experiments", action ? { ...put(action), method: "POST" } : undefined);
+export const tasteAnalysisRequest = (action?: object) => json<import("../../src/tasteAnalysis").TasteAnalysisView>("/api/taste/analysis", action ? { ...put(action), method: "POST" } : undefined);
 export const getStatus = () => json<ApiStatus>("/api/status");
 export const getCollections = (limit: number | "all" = COLLECTIONS_LIMIT) => json<Collection[]>(`/api/collections?limit=${limit}`);
 export const getCollection = (id: string) => json<Collection>(`/api/collections/${encodeURIComponent(id)}`);

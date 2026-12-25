@@ -1,4 +1,8 @@
-import type { CollectionView } from "./collections.ts";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { FIELDS } from "../src/comfy.ts";
+import type { PromptPlan } from "../src/promptPlan.ts";
+import { safeImagePath, type CollectionView } from "./collections.ts";
 import { tasteReasons, type TasteReason } from "../src/tasteSignals.ts";
 
 export interface TasteObservation {
@@ -10,6 +14,11 @@ export interface TasteObservation {
   best?: boolean;
   publish?: boolean;
   reasons: readonly TasteReason[];
+  note?: string;
+  conceptId?: string;
+  local?: { collection: string; image?: string; frame?: number; variant?: number };
+  art?: { positive?: string; positiveSource?: "graph" | "plan"; brief?: string; concept?: string; shot?: string;
+    model?: string; format?: string; composition?: unknown; resolution?: string; observed?: string[] };
 }
 
 export interface ExplicitTaste {
@@ -25,13 +34,14 @@ const legacyReasons: Partial<Record<string, TasteReason>> = {
   anatomy: "anatomy", bad_hands: "anatomy", bad_legs: "anatomy", body_proportions: "anatomy",
 };
 
-export function libraryTaste(collections: CollectionView[]): TasteObservation[] {
+export function libraryRatings(collections: CollectionView[]): TasteObservation[] {
   return collections.flatMap(c => {
     if (c.imageFeedbackError) throw new Error(c.imageFeedbackError);
     const rows: TasteObservation[] = [];
-    if (c.feedback?.rating != null) {
+    if (c.generation?.customCollection) return rows;
+    if (c.feedback && (c.feedback.rating !== null || c.feedback.note || c.feedback.tags.length)) {
       rows.push({ source: c.id, scene: "collection", date: c.feedback.updatedAt,
-        rating: c.feedback.rating, reasons: [] });
+        rating: c.feedback.rating ?? undefined, note: c.feedback.note, local: { collection: c.id }, reasons: [] });
     }
     for (const f of c.frames) {
       if (!f.image) continue;
@@ -44,10 +54,60 @@ export function libraryTaste(collections: CollectionView[]): TasteObservation[] 
         if (reason) reasons.add(reason);
       }
       rows.push({ source: c.id, scene: String(f.frame), date: fb?.updatedAt || c.createdAt,
-        rating: fb?.rating, verdict: fb?.verdict ?? undefined, best, publish: fb?.publish, reasons: [...reasons] });
+        rating: fb?.rating, verdict: fb?.verdict ?? undefined, best, publish: fb?.publish, reasons: [...reasons], note: fb?.note,
+        local: { collection: c.id, image: f.image, frame: f.frame, variant: f.variant } });
     }
     return rows;
   });
+}
+
+export function graphPositive(graph: unknown): string | undefined {
+  const node = (graph as Record<string, { class_type?: string; inputs?: Record<string, unknown> }> | null)?.[FIELDS.positive.node];
+  const text = node?.inputs?.[FIELDS.positive.input];
+  return node?.class_type === FIELDS.positive.cls && typeof text === "string" && text.trim() ? text : undefined;
+}
+
+export async function libraryTaste(collections: CollectionView[], dir: string,
+  observations: ReadonlyMap<string, string[]> = new Map()): Promise<TasteObservation[]> {
+  const rows = libraryRatings(collections);
+  const byId = new Map(collections.map(c => [c.id, c]));
+  const plans = new Map<string, PromptPlan | undefined>();
+  for (const row of rows) {
+    const c = byId.get(row.source)!;
+    const local = row.local!;
+    const f = c.frames.find(v => v.frame === local.frame && v.variant === local.variant);
+    if (!plans.has(c.id)) {
+      plans.set(c.id, await readFile(join(dir, c.id, "prompt-plan.json"), "utf8")
+        .then(s => JSON.parse(s) as PromptPlan).catch(() => undefined));
+    }
+    const plan = plans.get(c.id);
+    const planned = plan?.frames?.find(v => v.frame === local.frame);
+    const imagePath = local.image && safeImagePath(dir, c.id, local.image);
+    const sidecar = imagePath
+      ? await readFile(imagePath.slice(0, -4) + ".json", "utf8")
+        .then(s => JSON.parse(s)).catch(() => undefined) : undefined;
+    const actual = graphPositive(sidecar?.history?.prompt?.[2]) ?? graphPositive(sidecar?.graph);
+    const fallback = !f?.promptEdited && !f?.repair ? planned?.positive : undefined;
+    if (planned?.positive) row.conceptId = planned.positive.trim().toLowerCase().replace(/\s+/g, " ");
+    row.art = { positive: actual ?? fallback, positiveSource: actual ? "graph" : fallback ? "plan" : undefined,
+      brief: c.generation?.theme ?? undefined, concept: [c.title, c.description, plan?.concept?.shared].filter(Boolean).join(" · "),
+      shot: planned?.summary ?? f?.summary, model: f?.model, format: c.collectionFormat,
+      composition: c.generation?.composition?.[local.frame ? local.frame - 1 : 0], resolution: c.generation?.resolutionProfile,
+      observed: observations.get(c.id + "/" + local.frame + "-" + local.variant) };
+  }
+  return rows;
+}
+
+export function outcomes(row: TasteObservation) {
+  // One artistic score and one separate practical decision. Correlated positive
+  // controls support the same observation instead of adding independent votes.
+  const rating = row.rating === undefined ? undefined : (row.rating - 3) / 2;
+  const reaction = row.verdict === "like" ? 0.65 : row.verdict === "dislike" ? -0.65 : row.best ? 0.55 : undefined;
+  const conflicting = rating !== undefined && reaction !== undefined && rating * reaction < 0;
+  const artistic = conflicting ? rating * 0.5 : rating ?? reaction;
+  const defect = row.reasons.some(v => tasteReasons[v][1] === "defect");
+  const practical = row.publish === undefined ? undefined : row.publish ? 1 : -1;
+  return { artistic, practical, conflicting, defect };
 }
 
 // Opposing signals within a scene cancel. A collection or experiment contributes
@@ -73,10 +133,19 @@ export function summarizeTaste(rows: readonly TasteObservation[], explicit: read
       const positive = row.reasons.includes(id);
       const negative = other && row.reasons.includes(other);
       if (!positive && !negative) continue;
-      const identity = JSON.stringify([row.source, row.scene]);
+      const identity = row.conceptId ?? JSON.stringify([row.source, row.scene]);
       const scene = byScene.get(identity) ?? { source: row.source, support: 0, counter: 0 };
       const weight = recency(row.date, now);
-      if (positive) scene.support = Math.max(scene.support, weight);
+      if (positive) {
+        const score = outcomes(row);
+        const qualified = axis !== "defect" && direction > 0 && !score.defect;
+        // A low overall score qualifies an aspect signal. It never flips it
+        // to an aversion. Defective executions keep aspect feedback intact.
+        const factor = qualified && score.artistic !== undefined && score.artistic < 0
+          ? score.practical === 1 ? 0.7 : score.practical === -1 ? 0.3 : 0.45
+          : qualified && score.practical === -1 ? 0.7 : 1;
+        scene.support = Math.max(scene.support, weight * factor);
+      }
       if (negative) scene.counter = Math.max(scene.counter, weight);
       byScene.set(identity, scene);
     }
@@ -92,8 +161,9 @@ export function summarizeTaste(rows: readonly TasteObservation[], explicit: read
     const counter = total(contradicting, "counter");
     const contested = counter.weight > support.weight / 4;
     const confirmed = !contested && support.sources >= 2 && supporting.length >= 3 && support.weight >= 1.2;
+    const probable = !contested && support.sources >= 2 && supporting.length >= 2 && support.weight >= 0.9;
     return [{ id, axis, label, direction, scenes: supporting.length, sources: support.sources, weight: support.weight,
-      confidence: contested ? "mixed" : confirmed ? "confirmed" : "limited", excluded: excluded.includes(id) }] as const;
+      confidence: contested ? "mixed" : confirmed ? "confirmed" : probable ? "probable" : "limited", excluded: excluded.includes(id) }] as const;
   });
   const selected = axes.filter(a => a.confidence === "confirmed" && !a.excluded && a.axis !== "defect")
     .sort((a, b) => b.weight - a.weight).slice(0, 6);

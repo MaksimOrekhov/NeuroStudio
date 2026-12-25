@@ -4,6 +4,7 @@ import { form } from "../store";
 import { formats } from "../formats";
 import { tasteRequest, type Taste } from "../api";
 import { tasteReasons } from "../../../src/tasteSignals";
+import TasteAnalysisPanel from "./TasteAnalysisPanel.vue";
 import TasteExperimentImport from "./TasteExperimentImport.vue";
 import { IMAGE_TAG_RU, COLLECTION_TAG_RU } from "../ru";
 
@@ -13,9 +14,8 @@ const busy = ref(false);
 const error = ref("");
 const personal = ref<Record<string, string>>({});
 const newPreference = ref("");
-const confidence: Record<string, string> = { confirmed: "Подтверждено", limited: "Мало наблюдений", mixed: "Смешанные отзывы" };
+const confidence: Record<string, string> = { confirmed: "Подтверждено", limited: "Мало наблюдений", probable: "Вероятно", mixed: "Смешанные отзывы" };
 const drafts = ref<Record<string, string>>({});
-const status: Record<string, string> = { ready: "Актуален", missing: "Не построен", pending: "Есть новые данные", partial: "Часть выводов устарела", stale: "Нужна полная пересборка", empty: "Нет данных с причинами", error: "Ошибка анализа" };
 const kind: Record<string, string> = { explicit: "Личный отзыв", pattern: "Закономерность", defect: "Дефект", fatigue: "Усталость", conflict: "Противоречие", hypothesis: "Гипотеза" };
 async function load(action?: object) {
   if (busy.value) return;
@@ -40,9 +40,6 @@ async function addPreference() {
   await load({ action: "preference", text: newPreference.value });
   if (!error.value) newPreference.value = "";
 }
-function rebuild() {
-  if (confirm("Отправить теги и полные комментарии с оценками, датами и моделями в Codex CLI для анализа? Без изображений. Результат заменит сводку. Правки сохранятся по ключу вывода.")) void load({ action: "rebuild" });
-}
 function edit(key: string, excluded: boolean) {
   void load({ action: "edit", hash: view.value?.hash, key, text: drafts.value[key], excluded });
 }
@@ -59,7 +56,7 @@ watch(() => form.collectionFormat, () => load(), { immediate: true });
   <section class="block taste">
     <div class="line">
       <h3>Профиль вкуса 2.0</h3>
-      <span v-if="view" class="chip">{{ view.profile.text ? 'Есть рекомендации' : status[view.status] }}</span>
+      <span v-if="view" class="chip">{{ view.preview ? 'Есть рекомендации' : 'Недостаточно данных' }}</span>
       <button class="link" :disabled="busy" @click="load()">Обновить</button>
     </div>
     <p v-if="busy" role="status">Обновляем профиль…</p>
@@ -97,6 +94,7 @@ watch(() => form.collectionFormat, () => load(), { immediate: true });
           <button class="link" :disabled="busy || !newPreference.trim()">Добавить</button>
         </form>
       </details>
+      <TasteAnalysisPanel @changed="load()" />
       <TasteExperimentImport />
       <details @toggle="($event.target as HTMLDetailsElement).open && !busy && load()">
         <summary>Архив профиля 1.0 · выводов {{ view.findings.length }}</summary>
@@ -107,7 +105,7 @@ watch(() => form.collectionFormat, () => load(), { immediate: true });
         <p v-if="view.createdAt">{{ view.mode === 'local' ? 'Локальные теги' : 'Анализ Codex' }} · {{ new Date(view.createdAt).toLocaleString('ru') }}</p>
         <div class="line">
           <button class="link" :disabled="busy" @click="load({ action: 'local' })">Собрать по тегам локально</button>
-          <button class="link" :disabled="busy" @click="rebuild">Пересобрать с анализом комментариев в Codex</button>
+
         </div>
         <p class="muted small">Локальная сборка оставляет заметки для ручной проверки. Каждая сборка заменяет предыдущую. Исправления привязаны к ключам выводов.</p>
         <p v-if="view.unmatched.length" role="alert">Сохранённые правки без совпадений в этой версии. Проверьте новые формулировки перед применением · {{ view.unmatched.join(", ") }}</p>

@@ -36,6 +36,11 @@ onBeforeUnmount(saveNote);
         <button v-if="fb?.rating" class="t" @click="patchTaste(c, frame, variant, () => ({ rating: null }))">Снять оценку</button>
       </div>
     </fieldset>
+    <div class="tg" aria-label="Решение о публикации">
+      <button class="t dislike" :class="{ on: fb?.publish === false }" :aria-pressed="fb?.publish === false"
+        @click="patchTaste(c, frame, variant, cur => ({ publish: cur?.publish === false ? null : false }))">Не готов публиковать</button>
+      <button v-if="fb?.publish !== undefined" class="t" @click="patchTaste(c, frame, variant, () => ({ publish: null }))">Снять решение</button>
+    </div>
     <fieldset v-for="group in reasonGroups" :key="group.direction">
       <legend>{{ group.direction === 1 ? 'Что понравилось' : 'Что помешало' }}</legend>
       <div class="tg">

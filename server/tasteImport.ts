@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { writeAtomic } from "../src/persistence.ts";
-import { summarizeTaste, type TasteObservation } from "./tasteProfile.ts";
+import { graphPositive, summarizeTaste, type TasteObservation } from "./tasteProfile.ts";
 import type { TasteReason } from "../src/tasteSignals.ts";
 
 const configs = {
@@ -60,7 +61,7 @@ export function parseExperiment(experiment: Experiment, input: unknown, rawKey: 
 
 type Dataset = ReturnType<typeof parseExperiment>;
 const file = (dir: string) => join(dir, ".taste-experiment-staging.json");
-async function staged(dir: string): Promise<Dataset[]> {
+export async function staged(dir: string): Promise<Dataset[]> {
   try {
     const { version, datasets } = JSON.parse(await readFile(file(dir), "utf8"));
     if (version !== 1 || !Array.isArray(datasets)) throw new Error("Повреждено хранилище импорта");
@@ -71,13 +72,17 @@ async function staged(dir: string): Promise<Dataset[]> {
   }
 }
 
-function preview(datasets: Dataset[]) {
-  const evidence: TasteObservation[] = datasets.flatMap(d => d.rows.map(r => ({
+function votesAsObservations(datasets: Dataset[]): TasteObservation[] {
+  return datasets.flatMap(d => d.rows.map(r => ({
     source: d.experiment, scene: String(r.scene), rating: r.rating ?? undefined,
     best: r.best, verdict: r.like ? "like" : undefined,
     publish: r.publish ? true : d.scenes[r.scene - 1].none ? false : undefined,
-    reasons: r.reasons,
+    note: r.comment, reasons: r.reasons,
   })));
+}
+
+function preview(datasets: Dataset[]) {
+  const evidence = votesAsObservations(datasets);
   return { datasets: datasets.map(d => ({ ...d, rows: d.rows.map(({ reveal: _reveal, ...r }) => r) })), profile: summarizeTaste(evidence) };
 }
 
@@ -112,4 +117,46 @@ export async function tasteImports(dir: string, input?: unknown, experimentRoot 
     await writeAtomic(file(dir), JSON.stringify({ version: 1, datasets: next }, null, 2));
     return preview(next);
   } finally { pending.delete(dir); }
+}
+
+const themes: Record<Experiment, string[]> = {
+  ns050: ["One Last Song", "Your Turn", "Rainy Ride", "Going Up"],
+  ns050b: ["Cherry Kiss", "Ride With Me", "Just One More Swim", "Dancing Into Sunset"],
+  ns050c: ["Velvet Temptation", "Crimson Riviera", "Golden Freedom", "Lazy Sunday"],
+};
+
+/** For isolated review only. The production planning path never reads staged experiments. */
+export async function experimentTaste(dir: string, experimentRoot = resolve("local")) {
+  const datasets = await staged(dir);
+  const records = votesAsObservations(datasets);
+  let i = 0;
+  for (const dataset of datasets) {
+    const location = join(experimentRoot, dataset.experiment + "-experiment", "reveal");
+    const key = object(JSON.parse(await readFile(join(location, "key.json"), "utf8")), "ключ");
+    const prior = await readFile(join(location, "snapshot.json"), "utf8").then(s => JSON.parse(s)).catch(() => undefined);
+    for (const row of dataset.rows) {
+      const expected = dataset.experiment === "ns050" ? /^[A-D][1-4]$/ : /^[A-C][1-4]-[01]$/;
+      if (!expected.test(row.reveal) || key[row.number] !== row.reveal || Number(row.reveal[1]) !== row.scene) {
+        throw new Error("Сохранённое соответствие работ не совпадает с локальным ключом");
+      }
+      const job = JSON.parse(await readFile(join(location, row.reveal + ".json"), "utf8"));
+      const actual = graphPositive(job.graph);
+      const file = await readFile(join(location, row.reveal + ".png"));
+      const hash = (v: string | Buffer) => createHash("sha256").update(v).digest("hex");
+      if (job.name !== row.reveal || job.scene !== row.scene || !actual || actual !== job.positive
+        || hash(actual) !== job.sha256 || hash(file) !== job.sha256PNG) {
+        throw new Error("Граф, текст или оригинал не совпадают с записью эксперимента");
+      }
+      const group = row.reveal[0];
+      const plan = await readFile(join(location, group + ".json"), "utf8").then(s => JSON.parse(s)?.plans?.[0]).catch(() => undefined);
+      const obs = records[i++];
+      const concept = themes[dataset.experiment][row.scene - 1];
+      obs.conceptId = dataset.experiment + "/" + row.scene;
+      obs.local = { collection: dataset.experiment, image: row.number + ".png" };
+      obs.date = Number.isFinite(job.finished) ? new Date(job.finished).toISOString() : undefined;
+      obs.art = { positive: actual, positiveSource: "graph", brief: prior?.theme,
+        concept, shot: plan?.frames?.[row.scene - 1]?.summary, model: job.model ?? job.unet, format: "thematic", resolution: "standard" };
+    }
+  }
+  return records;
 }
