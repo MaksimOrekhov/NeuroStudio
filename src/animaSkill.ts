@@ -46,3 +46,20 @@ export function deliveredTopics(jsonl: string): string[] {
   }
   return [...found];
 }
+
+export const requiredTopics = ["composition","pose","view","light","materials","expression","fashion"] as const;
+
+/** Required mode sends the local material even when the CLI chooses no MCP calls. */
+export async function requiredMaterial(source = root) {
+  try {
+    const data = JSON.parse(await readFile(join(source,"reference.json"),"utf8"));
+    return requiredTopics.map(topic=>{
+      const lines = data[topic];
+      if (!Array.isArray(lines) || !lines.length || !lines.every(v=>typeof v==="string" && v.trim()))
+        throw new Error();
+      return "Anima/"+topic+": "+lines.join(" · ");
+    }).join("\n");
+  } catch {
+    throw new Error(skillError);
+  }
+}

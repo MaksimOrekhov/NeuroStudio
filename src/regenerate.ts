@@ -1,6 +1,7 @@
 // NS-017: targeted regeneration of ONE image of an existing collection (no Codex, no new plan).
 // The source of every setting is the ComfyUI graph that was saved next to the source variant (<scene-name>.json):
 // only positive prompt (when edited), seed and filename prefix change. Existing images, sidecars and prompts are never touched.
+import { executablePrompt } from "./negativePrompt.ts";
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
@@ -207,7 +208,7 @@ export async function reserve(dir: string, id: string, src: RegenSource, positiv
   const prevPrefix = src.graph[FIELDS.filenamePrefix.node]?.inputs?.[FIELDS.filenamePrefix.input];
   const folder = typeof prevPrefix === "string" && prevPrefix.includes("/") ? prevPrefix.slice(0, prevPrefix.lastIndexOf("/")) : `NeuroStudio/${id}`;
   const text = positive ?? src.positive;
-  // Only these three change; negative prompt, model, sampler settings and size stay exactly as in the saved graph.
+  // Preserve model, sampler and size. Historical negative text is never an opt-in.
   // NS-027: the Depth nodes of the saved graph stay as they are unless the user dropped them (prepareRegenDepth).
   const graph = applyParams(depth?.graph ?? src.graph, { positive: text, seed, filenamePrefix: `${folder}/${name}` });
   const conditioning = depth ? depth.conditioning : src.conditioning;
@@ -361,6 +362,7 @@ export async function runRegeneration(opts: { r: Reservation; client: Client; fr
     throw e;
   }
   try {
+    rec.negativePrompt = executablePrompt(r.graph).state;
     rec.promptId = await client.submit(r.graph, randomUUID());
   } catch (e) {
     await fail("failed", e as Error); // rejected: nothing was accepted

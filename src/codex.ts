@@ -1,7 +1,7 @@
 import { cleanHints } from "./creativeMemory.ts";
 import { guidance, type ArtDirection } from "./artDirection.ts";
 import { libraryVersion, sampleLibrary } from "./referenceLibrary.ts";
-import { deliveredTopics, prepareSkill, skillError } from "./animaSkill.ts";
+import { deliveredTopics, prepareSkill, requiredMaterial, requiredTopics, skillError } from "./animaSkill.ts";
 import { FORMAT_DIRECTION, resolveCollectionFormat, type CollectionFormat } from "./collectionFormat.ts";
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -172,6 +172,7 @@ export interface CodexResult {
 }
 
 export interface BatchResult {
+  suppliedTopics?: string[];
   deliveredTopics?: string[];
   plans: PromptPlan[];
   raw: string;
@@ -198,6 +199,8 @@ async function prepareArt(opts: CodexOptions, director: Director, enhanced: bool
     if (!enhanced && direction !== "character") base = base.replace(/^Favor a simple, unobtrusive background.*$/m, "");
     base += "\n\n" + guidance[direction] + " Explicit user wishes take priority.";
   }
+  if (opts.resolutionProfile === "wallpaper") base += `
+Wallpaper composition for a phone lock screen. Date and centered clock occupy the upper center (clock height band 11% to 21.45%, date above). Reserve the upper quarter for atmospheric light, sky, architecture, magic or flowing hair. Compose the face clearly BELOW the clock, with space above the eyes. Keep defining details visible through a narrow central crop. At 1x the full height is fixed. Translate this into visible spatial relationships in each positive, e.g. a luminous canopy above the head and eyes near the middle third. Keep the heroine visually dominant. Vary headroom, scale, viewpoint, diagonal framing, profile and gestures freely, including close portraits. Describe the artwork itself, without interface elements or text.`;
   let library = null;
   if (enhanced && opts.referenceLibrary !== false) {
     try { library = await sampleLibrary(); }
@@ -208,6 +211,7 @@ async function prepareArt(opts: CodexOptions, director: Director, enhanced: bool
 }
 
 export interface CodexOptions {
+  resolutionProfile?: "standard" | "wallpaper";
   artDirection?: ArtDirection;
   referenceLibrary?: boolean;
   onContext?: (context: PlanningContext) => Promise<void>;
@@ -474,10 +478,16 @@ export async function generateBatch(opts: BatchOptions): Promise<BatchResult> {
   const director = opts.order ? "freedom" : opts.director ?? directorMode();
   const enhanced = director === "freedom" && opts.enhanced === true;
   const { instructions, library } = await prepareArt(opts, director, enhanced, !!opts.order);
-  const lookup = enhanced && opts.requireReference
-    ? "\nUse $neurostudio-anima before planning this batch. Call anima_reference and obtain at least one non-empty result. If no matches, broaden the search. Choose the topic freely and use your judgment about which suggestions fit."
-    : "";
-  if (opts.order) return customPlan(opts, models, instructions + lookup, library);
+  let lookup = "";
+  if (enhanced && opts.requireReference) {
+    try {
+      lookup = "\nUse $neurostudio-anima. Consult these local references before planning. Adapt relevant ideas freely without copying examples or enforcing a template. Call anima_reference for additional detail as useful.\n" + await requiredMaterial();
+    } catch {
+      throw new CodexError(skillError, "CODEX_SKILL_UNAVAILABLE");
+    }
+  }
+  const supplied = lookup ? { suppliedTopics: [...requiredTopics] } : {};
+  if (opts.order) return { ...await customPlan(opts, models, instructions + lookup, library), ...supplied };
   const lib = opts.poses?.sample.length ? opts.poses : undefined;
   const poseIds = lib ? listedIds(lib.sample, lib.catalogVersion, enhanced) : undefined;
   // Each frame may only use ids that fit ITS explicit composition requirements (null = no requirements).
@@ -494,6 +504,7 @@ export async function generateBatch(opts: BatchOptions): Promise<BatchResult> {
   );
   return {
     ...(enhanced ? { deliveredTopics: r.deliveredTopics } : {}),
+    ...supplied,
     plans: validateBatch(r.json, opts.count, {
       models, collectionFormat, requireFrameProfiles: director === "freedom", requireAge: director === "classic",
       ...(poseIds ? { poseIds, framePoseIds: perFrame } : {}),

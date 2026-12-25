@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { clockWarning } from "../../../src/clockZone";
 import { computed, ref, watch } from "vue";
 import { crop, effective, type Point, type WorkMeta } from "../../../src/releaseMetadata";
 import { pan, unit, downloadSize } from "../../../src/releaseReview";
@@ -48,12 +49,13 @@ const views = computed(() => {
     const subject = props.work.subject ?? props.work.center;
     const v = (subject[1] * height - rect.y) / rect.height;
     const u = (subject[0] * width - rect.x) / rect.width;
-    const risk = phone.value && (v < 0.32 || (focus.value[1] * height - rect.y) / rect.height < 0.32);
+    const warning = phone.value ? clockWarning(props.work.regions,width,height,rect,1.56) : "";
+    const risk = !!props.work.regions?.length && !!warning;
     return {
       t,
       aspect,
       rect,
-      risk,
+      risk, warning,
       edge: Math.min(u, 1 - u, v, 1 - v) < 0.1,
       style: {
         width: (100 * width) / rect.width + "%",
@@ -178,8 +180,8 @@ function arrows(e: KeyboardEvent) {
     <p v-else-if="raw">Укажите фокус на оригинале или передвиньте маркер стрелками</p>
     <p v-else-if="phone">
       {{
-        views.some((v) => v.risk) && skin === "Lock"
-          ? "Возможно перекрытие часами"
+        views.some((v) => v.warning) && skin === "Lock"
+          ? views.filter(v=>v.warning).map(v=>"9:"+v.t+" · "+v.warning).join(" / ")
           : "Перетащите изображение для настройки фокуса"
       }}{{ views.some((v) => v.rect.width < 1080) ? " · ширина менее 1080 px" : "" }}
     </p>
@@ -331,7 +333,7 @@ button:disabled {
   border-block: 1px dashed #ffffffbb;
 }
 .guide.risk {
-  background: linear-gradient(#ffb56329 32%, transparent 32%);
+  background: linear-gradient(transparent 6.17%, #ffb56329 6.17% 19.07%, transparent 19.07%);
 }
 .apps,
 .dock {

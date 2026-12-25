@@ -20,6 +20,7 @@ export interface FrameView {
   status: string;
   seed: number;
   promptId?: string;
+  negativePrompt?: import("../src/negativePrompt").NegativeState;
   image?: string; // file name, served by /api/collections/:id/images/:file
   error?: string;
   /** NS-017: variant this one was regenerated from (absent for the original variants). */
@@ -271,6 +272,7 @@ export async function readCollection(dir: string, id: string, activeId?: string)
         status: f.status,
         seed: f.seed,
         promptId: f.promptId,
+        negativePrompt: f.negativePrompt,
         image: f.status === "done" ? f.png : undefined,
         error: f.error,
         sourceVariant: f.sourceVariant,

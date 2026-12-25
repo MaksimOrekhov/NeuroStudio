@@ -3,6 +3,7 @@
 // Every pixel outside the feathered repair zone is checked to be byte-identical to the source before the result is saved as a NEW
 // variant of the frame. The source PNG, its sidecar, ratings, comparisons and Best are never touched. No Codex. One submission, never
 // resubmitted.
+import { executablePrompt } from "./negativePrompt.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rmdir, stat } from "node:fs/promises";
@@ -449,7 +450,7 @@ export function buildRepairGraph(o: { base: RepairBase; text: string; seed: numb
     [RN.clip]: { class_type: "CLIPLoader", inputs: { ...o.base.clip } },
     [RN.vae]: { class_type: "VAELoader", inputs: { vae_name: o.base.vae } },
     [RN.pos]: { class_type: "CLIPTextEncode", inputs: { text: repairPositive(o.base, o.text), clip: [RN.clip, 0] } },
-    [RN.neg]: { class_type: "CLIPTextEncode", inputs: { text: o.base.negative, clip: [RN.clip, 0] } },
+    [RN.neg]: { class_type: "CLIPTextEncode", inputs: { text: "", clip: [RN.clip, 0] } },
     [RN.crop]: { class_type: "LoadImage", inputs: { image: o.names.crop } },
     [RN.grow]: { class_type: "LoadImageMask", inputs: { image: o.names.grow, channel: "red" } },
     [RN.blend]: { class_type: "LoadImageMask", inputs: { image: o.names.blend, channel: "red" } },
@@ -689,6 +690,7 @@ export async function runRepair(opts: { r: RepairReservation; client: RepairClie
     throw e;
   }
   try {
+    rec.negativePrompt = executablePrompt(graph).state;
     rec.promptId = await client.submit(graph, randomUUID());
   } catch (e) {
     await fail("failed", e as Error); // rejected: nothing was accepted

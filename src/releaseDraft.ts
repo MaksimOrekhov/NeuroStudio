@@ -35,6 +35,7 @@ export interface ReleaseDraft {
 }
 
 export interface DraftView {
+  publicationId?: string;
   review?: import("./releaseReview").Review;
   draft: ReleaseDraft;
   options: { frame: number; variant: number; image: string; best: boolean; stamp: number }[];

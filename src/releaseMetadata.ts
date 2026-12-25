@@ -27,6 +27,7 @@ export interface WorkMeta {
   accents:string[];
   center:Point;
   subject?:Point;
+  regions?: import("./clockZone").Region[];
   rawLandscape?:Point;
   faces?:number;
   uncertain?:boolean;

@@ -12,7 +12,7 @@ export interface Frame {
   /** Russian shot brief for the UI. Required in new (v3) plans, absent in older ones. */
   summaryRu?: string;
   positive: string;
-  /** Present only in plans made before Creative Director v2; absent means "use the workflow's own negative". */
+  /** Present only in plans made before Creative Director v2; kept for reading historical plans. */
   negative?: string;
   /**
    * NS-026: catalog pose the frame is built on (auto pose mode), or FREE_POSE when no listed pose fitted. Absent in free mode and in

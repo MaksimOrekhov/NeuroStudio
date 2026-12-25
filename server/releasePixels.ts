@@ -1,3 +1,4 @@
+import { clockWarning } from "../src/clockZone.ts";
 import sharp from "sharp";
 import { crop,effective,previewEdge,type Catalog,type WorkMeta,type Point } from "../src/releaseMetadata.ts";
 
@@ -102,7 +103,10 @@ export function warnings(w:WorkMeta,c?:Catalog) {
     const rect=crop(w.width,w.height,ratio,focus,portrait);
     const u=(x*w.width-rect.x)/rect.width, v=(y*w.height-rect.y)/rect.height;
     if(Math.min(u,1-u,v,1-v)<.09) list.add(portrait?"Объект у края портретного кадра":"Объект у края альбомного кадра");
-    if(portrait && (v<.32 || (focus[1]*w.height-rect.y)/rect.height<.32)) list.add("Возможно перекрытие часами");
+    if(portrait) {
+      const warning=clockWarning(w.regions,w.width,w.height,rect);
+      if(warning)list.add(w.regions?.length ? "9:"+(Math.round(900/ratio)/100)+" · "+warning : warning);
+    }
   }
   return [...list];
 }

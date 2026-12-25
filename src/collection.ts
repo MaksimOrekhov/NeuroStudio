@@ -1,3 +1,4 @@
+import { executablePrompt, type NegativeState } from "./negativePrompt.ts";
 import { randomInt, randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -38,18 +39,21 @@ const pad = (n: number) => String(n).padStart(2, "0");
  * the same prompts and settings; only the seed differs, and all seeds are unique. Execution order groups
  * frames by model (fewer checkpoint reloads); frame numbers stay those of the plan.
  */
-export function buildJobs(plan: PromptPlan, base: Graph, slug: string, variations = 1, poseCatalogVersion?: number, depth?: FrameDepth): Job[] {
+export function buildJobs(plan: PromptPlan, base: Graph, slug: string, variations = 1, poseCatalogVersion?: number, depth?: FrameDepth, replaySeeds?: readonly number[]): Job[] {
+  if (replaySeeds && (replaySeeds.length!==plan.frames.length || variations!==1 ||
+    replaySeeds.some(n=>!Number.isSafeInteger(n)||n<0) || new Set(replaySeeds).size!==replaySeeds.length))
+    throw new Error("Expected one unique replay seed per frame");
   const used = new Set<number>();
   const jobs: Job[] = [];
   for (const f of plan.frames) {
     for (let variant = 1; variant <= variations; variant++) {
-      let seed = randomInt(0, SEED_MAX);
+      let seed = replaySeeds?.[f.frame-1] ?? randomInt(0, SEED_MAX);
       while (used.has(seed)) seed = randomInt(0, SEED_MAX);
       used.add(seed);
       const file = variations === 1 ? `scene-${pad(f.frame)}` : `scene-${pad(f.frame)}-v${pad(variant)}`;
       const params = applyParams(base, {
         positive: f.positive,
-        negative: f.negative,
+        // Legacy plan text is historical data, not an explicit user override.
         seed,
         unet: MODELS[f.model],
         filenamePrefix: `NeuroStudio/${slug}/${file}`,
@@ -77,6 +81,7 @@ export interface FrameRecord {
   seed: number;
   status: "pending" | "submitted" | "done" | "failed" | "timeout";
   promptId?: string;
+  negativePrompt?: NegativeState;
   png?: string;
   seconds?: number;
   error?: string;
@@ -211,7 +216,9 @@ export async function runCollection(opts: {
       const name = job.file;
       const tj = Date.now();
       log(`[${i + 1}/${jobs.length}] ${name} ${job.model}: submitting`);
-      rec.promptId = await client.submit(job.graph, randomUUID()); // failure here: nothing was accepted
+      const checkedPrompt = executablePrompt(job.graph);
+      rec.negativePrompt = checkedPrompt.state;
+      rec.promptId = await client.submit(checkedPrompt.graph, randomUUID()); // failure here: nothing was accepted
       rec.status = "submitted";
       await save();
       let images: ImageRef[];
@@ -228,7 +235,7 @@ export async function runCollection(opts: {
       await writeAtomic(join(dir, `${name}.png`), png);
       await writeAtomic(
         join(dir, `${name}.json`),
-        JSON.stringify({ frame: job.frame, model: job.model, summary: job.summary, variant: job.variant, seed: job.seed, ...(job.pose ? { pose: job.pose } : {}), ...(job.conditioning ? { conditioning: job.conditioning } : {}), promptId: rec.promptId, seconds, image: images[0], graph: job.graph, history }, null, 2),
+        JSON.stringify({ frame: job.frame, model: job.model, summary: job.summary, variant: job.variant, seed: job.seed, ...(job.pose ? { pose: job.pose } : {}), ...(job.conditioning ? { conditioning: job.conditioning } : {}), promptId: rec.promptId, seconds, image: images[0], graph: checkedPrompt.graph, negativePrompt: rec.negativePrompt, history }, null, 2),
       );
       rec.png = `${name}.png`;
       rec.seconds = seconds;

@@ -55,10 +55,10 @@ function restore() {
                 <label>Anima Reference Library
                   <input type="checkbox" v-model="planner.referenceLibrary" />
                 </label>
-                <label>Обязательный запрос к справочнику Anima
+                <label>Обязательное использование Anima Skills
                   <input type="checkbox" v-model="planner.requireReference" />
                 </label>
-                <small>Обычно Codex решает сам. Если включить, для запуска нужен хотя бы один непустой ответ справочника. Иначе генерация остановится.</small>
+                <small>Обычно Codex выбирает материалы сам. При включении семь разделов передаются планировщику до запуска. Иначе генерация остановится.</small>
               </template>
               <label>Creative Memory
                 <input type="checkbox" v-model="planner.memory" />

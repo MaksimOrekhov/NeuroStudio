@@ -22,7 +22,7 @@
     "class_type": "CLIPTextEncode",
     "inputs": {
       "clip": ["2", 0],
-      "text": "worst quality, low quality, score_1, score_2, score_3, blurry, jpeg artifacts, bad anatomy, bad hands, bad feet, missing fingers, fused fingers, extra fingers"
+      "text": ""
     }
   },
   "6": {

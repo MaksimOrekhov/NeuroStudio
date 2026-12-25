@@ -70,6 +70,7 @@ export function enqueue(db: DatabaseSync, d: ReleaseDraft, assignment: string, t
     body,
     hash(body),
   );
+  return id;
 }
 export function jobs(db: DatabaseSync): Job[] {
   return db

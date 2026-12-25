@@ -101,6 +101,7 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
     return { deleted:true };
   }
   let draft: ReleaseDraft;
+  let publicationId: string | undefined;
   const now = new Date().toISOString();
   if (action === "create") {
     draft = { schema:1, draftId:randomUUID(), revision:1, collectionId:cmd.collectionId, createdAt:now,
@@ -110,7 +111,11 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
     if (!row) throw new DraftError("Черновик удалён. Вернитесь к списку.",404);
     draft = decode(row);
     if(sending && draft.approval?.mode===cmd.mode && draft.approval?.revision===revision && draft.approval.reviewId===cmd.reviewId)
-      return {draft,options:(await draftSources(dir,batches,draft.collectionId)).options,problems:{}}
+    {
+      const job = db.prepare("SELECT id FROM publications WHERE draft=? AND revision=?").get(draftId, revision);
+      const { options } = await draftSources(dir,batches,draft.collectionId);
+      return { publicationId: job?.id as string | undefined, draft, options, problems: {} };
+    }
     if (action !== "open" && revision !== draft.revision) throw conflict();
   }
 
@@ -254,11 +259,11 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
       db.prepare("INSERT INTO drafts(id,revision,body,checksum) VALUES(?,?,?,?)").run(draft.draftId,1,body,hash);
     } else if (!db.prepare("UPDATE drafts SET revision=?,body=?,checksum=? WHERE id=? AND revision=?")
       .run(draft.revision,body,hash,draftId,draft.revision-1).changes) throw conflict();
-    if(sending){enqueue(db,draft,assignment,title);db.exec("COMMIT")}
+    if(sending){publicationId=enqueue(db,draft,assignment,title);db.exec("COMMIT")}
     }catch(e){if(sending)db.exec("ROLLBACK");throw e}
   }
   if(approved || stale || status!=="draft") reviews.stop(draftId);
-  return { draft,options:source.options,problems };
+  return { draft,options:source.options,problems,publicationId };
 }
 
 export function draftRoutes(app: FastifyInstance, dir: string, batches: string, publishingDir?:string, vision:Vision=codexVision, reviews=new Reviews(publishingDir),remote?:GitHub) {

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from "vue";
+import PilotTimer from "./components/PilotTimer.vue";
+import { listen, unlisten } from "./pilot";
 import ActivityView from "./components/ActivityView.vue";
 import SettingsView from "./components/SettingsView.vue";
 import CreateView from "./components/CreateView.vue";
@@ -25,6 +27,8 @@ const runLabel = computed(() => {
   if (state.value === "failed") return "Генерация остановлена";
   return "";
 });
+onMounted(listen);
+onBeforeUnmount(unlisten);
 onMounted(startPolling);
 onBeforeUnmount(stopPolling);
 </script>
@@ -34,6 +38,7 @@ onBeforeUnmount(stopPolling);
     <header class="top">
       <div class="brand"><b>Neuro<span>Studio</span></b></div>
 
+      <PilotTimer/>
       <nav class="tabs" aria-label="Разделы">
         <button v-for="t in tabs" :key="t.id" :class="{ on: ui.view === t.id }" :aria-current="ui.view === t.id ? 'page' : undefined" @click="go(t.id)">
           {{ t.label }}
@@ -77,6 +82,8 @@ onBeforeUnmount(stopPolling);
 </template>
 
 <style scoped>
+.top > .pilot { grid-column: 1 / -1; grid-row: 2; justify-self: center; flex-wrap: wrap; }
+@media (max-width: 800px) { .top > .pilot { grid-row: 3; } }
 .shell { min-height: 100vh; }
 .top { position: sticky; top: 0; z-index: 20; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 20px; padding: 12px 32px; background: rgba(10, 11, 15, 0.88); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
 .brand b { font-size: 20px; letter-spacing: -0.7px; }
