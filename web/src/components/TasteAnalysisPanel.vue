@@ -59,15 +59,15 @@ watch(() => Boolean(consent.value || edit.value || confirmation.value), async op
   else if (!open && modal.value?.open) modal.value.close();
 });
 onMounted(() => request());
-async function preview() {
-  if (await request({ action: "preview" })) consent.value = view.value?.consent;
+async function preview(retry = false) {
+  if (await request({ action: retry ? "preview-retry" : "preview" })) consent.value = view.value?.consent;
 }
 async function analyze() {
   const approved = consent.value;
   if (!approved) return;
   consent.value = undefined;
   running.value = true;
-  try { await request({ action: "analyze", consent: true, ticket: approved.ticket }); }
+  try { await request({ action: approved.retry ? "retry" : "analyze", consent: true, ticket: approved.ticket }); }
   finally { running.value = false; cancelling.value = false; }
 }
 async function cancel() {
@@ -100,7 +100,8 @@ function citeUrl(c: { location?: { collection: string; image?: string } }) {
     <div class="bar">
       <h4>Анализ вкуса</h4>
       <span class="chip" role="status">{{ running ? labels.running : view ? labels[view.status] : 'Загружается' }}</span>
-      <button class="link" :disabled="busy || !view?.canAnalyze" @click="preview">Обновить профиль вкуса</button>
+      <button class="link" :disabled="busy || !view?.canAnalyze" @click="preview()">Обновить профиль вкуса</button>
+      <button v-if="view?.canRetry && !running" class="link" :disabled="busy" @click="preview(true)">Повторить анализ</button>
       <button v-if="running || view?.status === 'running'" class="link" :disabled="cancelling" @click="cancel">Отменить анализ</button>
       <button v-else class="link muted" :disabled="busy" @click="request()">Проверить статус</button>
     </div>
@@ -170,12 +171,13 @@ function citeUrl(c: { location?: { collection: string; image?: string } }) {
         <section>
           <template v-if="consent">
             <h3>Передача текста в Codex</h3>
+            <p v-if="consent.retry">Повтор анализа отправит новый запрос. Проверьте данные перед подтверждением.</p>
             <p>Один запрос OpenAI через Codex CLI. В запросе {{ consent.records }} записей и {{ consent.chars }} символов.</p>
             <p v-if="consent.omitted">Остались вне запроса {{ consent.omitted }} записей из-за ограничения объёма.</p>
             <ul><li v-for="field in consent.fields" :key="field">{{ field }}</li></ul>
             <p>Фото и файлы изображений остаются на компьютере.</p>
             <details><summary>Посмотреть полный текст запроса</summary><pre>{{ consent.text }}</pre></details>
-            <div class="bar"><button class="btn primary" @click="analyze">Подтвердить текстовый анализ</button><button class="link" @click="consent=undefined">Отмена</button></div>
+            <div class="bar"><button class="btn primary" @click="analyze">{{ consent.retry ? 'Подтвердить повтор анализа' : 'Подтвердить текстовый анализ' }}</button><button class="link" @click="consent=undefined">Отмена</button></div>
           </template>
           <form v-else-if="edit" @submit.prevent="saveEdit">
             <h3>Редактировать предпочтение</h3>

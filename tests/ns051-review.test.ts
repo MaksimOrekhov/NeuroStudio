@@ -227,3 +227,69 @@ test("three vote formats preserve all 64 work slots and leave the omitted NS-050
   assert.equal(datasets[2].rows[11].rating, null);
   assert.equal(datasets[0].rows[0].comment, "Сохранённый комментарий");
 });
+
+import { CodexError } from "../src/codex.ts";
+
+for (const [action, initial, changed] of [
+  ["accept", false, true], ["accept-all", false, true], ["accept-all", true, false],
+] as const) {
+  test(`${action} keeps the current excluded=${changed} when a pending suggestion captured ${initial}`, async t => {
+    const e = await reliabilityEnv(t);
+    const f = analyzerFixture();
+    const run = (input?: object) => tasteRefresh(e.collectionsDir, input, f.deps);
+    const first = await run(await consent(e.collectionsDir, f.deps));
+    let current = await run({ action: "accept", id: "profile-light", revision: first.revision });
+    if (initial) current = await run({ action: "exclude", id: "profile-light", value: true, revision: current.revision });
+    f.rows = observations({ rating: 4, publish: true });
+    f.findings = [{ ...opinion(), en: "Explore reflected sidelight and gentle shadows where they fit." }];
+    const proposal = await run(await consent(e.collectionsDir, f.deps));
+    assert.equal(proposal.proposals[0].finding?.excluded, initial);
+    const changedFlag = await run({ action: "exclude", id: "profile-light", value: changed, revision: proposal.revision });
+    const updated = await run({ action, id: "profile-light", revision: changedFlag.revision });
+    assert.equal(updated.accepted?.findings[0].excluded, changed);
+    assert.equal(acceptedTasteText(updated.accepted!, []).includes("reflected sidelight"), !changed);
+  });
+}
+
+for (const failure of ["cancel", "timeout", "invalid-json", "invalid-schema", "invalid-reference"] as const) {
+  test(`explicit retry of ${failure} requires fresh consent and never starts twice`, async t => {
+    const e = await reliabilityEnv(t);
+    const f = analyzerFixture();
+    const run = (input?: object) => tasteRefresh(e.collectionsDir, input, f.deps);
+    if (failure === "cancel") f.pause();
+    else if (failure === "timeout") f.failure = new CodexError("timed out", "CODEX_TIMEOUT");
+    else if (failure === "invalid-json") f.failure = new CodexError("malformed", "CODEX_INVALID_JSON");
+    else if (failure === "invalid-schema") f.failure = new CodexError("response schema failed", "CODEX_SCHEMA_ERROR");
+    else f.findings = [{ ...opinion(), support: ["W900"] }];
+    const request = await consent(e.collectionsDir, f.deps);
+    const active = run(request);
+    if (failure === "cancel") {
+      await until(() => f.calls === 1);
+      await run({ action: "cancel" });
+    }
+    const failed = await active;
+    assert.equal(f.calls, 1);
+    assert.ok(failed.error);
+    assert.equal(failed.canAnalyze, false);
+    await assert.rejects(run({ ...request, revision: failed.revision }), /подтвердите/);
+    const reopened = await run();
+    const retry = await run({ action: "preview-retry" });
+    assert.equal(retry.revision, reopened.revision);
+    assert.ok(retry.consent?.ticket);
+    assert.equal(f.calls, 1);
+    f.failure = undefined;
+    f.findings = [opinion()];
+    const gate = f.pause();
+    const confirmed = { action: "retry", revision: retry.revision, ticket: retry.consent!.ticket, consent: true };
+    await assert.rejects(run({ ...confirmed, consent: false }), /подтвердите/);
+    await assert.rejects(run({ ...confirmed, action: "analyze" }), /подтвердите/);
+    const second = run(confirmed);
+    await until(() => f.calls === 2);
+    await assert.rejects(run(confirmed), /операция/);
+    gate.resolve();
+    assert.equal((await second).status, "review");
+    await assert.rejects(run(confirmed), /Профиль изменён/);
+    await assert.rejects(run({ action: "preview-retry" }), /нет попытки/i);
+    assert.equal(f.calls, 2);
+  });
+}

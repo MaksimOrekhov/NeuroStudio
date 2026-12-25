@@ -22,6 +22,7 @@ interface State {
   revision: number;
   lastAttempt?: string;
   attemptedHash?: string;
+  retryableFailure?: boolean;
   latest?: { at: string; hash: string; hashes: Record<string, string>; stats: NonNullable<TasteAnalysisView["stats"]> };
   pending?: { hash: string; proposals: TasteProposal[]; fingerprints: Record<string, string> };
   error?: string;
@@ -94,6 +95,13 @@ const analyze = (prompt: string, schema: object, signal: AbortSignal) =>
   runCodex(prompt, schema, 300_000, undefined, {}, { isolated: true, signal });
 
 const phases = new Map<string, { abort: AbortController; running: boolean }>();
+function canRetry(state: State, prepared: ReturnType<typeof prepareTasteAnalysis>) {
+  if (!prepared.records || state.attemptedHash !== prepared.hash || state.latest?.hash === prepared.hash) return false;
+  // Older saved failures recorded only a message. Recognize the known outcomes
+  // as a one-time migration path until the next attempt records its own kind.
+  return state.retryableFailure ?? /отменён пользователем|timed out|not valid JSON|wrote no final message|output[-_]schema|response_format|JSON schema|Некорректный ответ анализа|рекомендация Codex|ссылается на работу вне набора/i.test(state.error ?? "");
+}
+
 function view(state: State, rows: TasteObservation[], running: boolean): TasteAnalysisView {
   const prepared = prepareTasteAnalysis(rows, state.accepted?.findings ?? []);
   const previous = state.latest?.hashes ?? {};
@@ -109,7 +117,8 @@ function view(state: State, rows: TasteObservation[], running: boolean): TasteAn
   return { revision: state.revision, status, lastAttempt: state.lastAttempt, lastAnalysis: state.latest?.at,
     accepted: state.accepted, history: state.history, proposals, stats: state.latest?.stats, error,
     workCount: rows.filter(r => r.local?.image).length, newCount, removedCount,
-    canAnalyze: !running && prepared.records > 0 && prepared.hash !== state.attemptedHash };
+    canAnalyze: !running && prepared.records > 0 && prepared.hash !== state.attemptedHash,
+    canRetry: !running && canRetry(state, prepared) };
 }
 
 function acceptVersion(state: State, findings: TasteFinding[]) {
@@ -118,7 +127,7 @@ function acceptVersion(state: State, findings: TasteFinding[]) {
   state.accepted = { id: state.revision + 1, at: now(), findings };
 }
 
-function decide(state: State, ids: string[], reject: boolean, edits?: { ru?: unknown; en?: unknown; pinned?: boolean; excluded?: boolean }) {
+function decide(state: State, ids: string[], reject: boolean, edits?: { ru?: unknown; en?: unknown; pinned?: boolean }) {
   const pending = state.pending!;
   const selected = ids.map(id => pending.proposals.find(p => p.id === id));
   if (!ids.length || selected.some(p => !p || p.kind === "unchanged")) throw new Error("Предложение уже рассмотрено");
@@ -138,8 +147,8 @@ function decide(state: State, ids: string[], reject: boolean, edits?: { ru?: unk
     } else if (p.kind === "removed") next.delete(p.id);
     else if (p.finding) {
       const copy = edits ? preferenceCopy({ ru: edits.ru ?? p.finding.ru, en: edits.en ?? p.finding.en }) : p.finding;
-      next.set(p.id, { ...p.finding, ...copy, ...(edits ? { manual: true, pinned: edits.pinned === true,
-        excluded: edits.excluded ?? p.finding.excluded } : {}), status: "accepted", updatedAt: now() });
+      next.set(p.id, { ...p.finding, ...copy, ...(edits ? { manual: true, pinned: edits.pinned === true } : {}),
+        excluded: previous?.excluded ?? p.finding.excluded, status: "accepted", updatedAt: now() });
     }
   }
   if (!reject) acceptVersion(state, [...next.values()]);
@@ -165,32 +174,41 @@ export async function tasteRefresh(directory: string, input?: unknown, deps: Tas
     const state = await load(dir);
     const rows = await evidence();
     const prepared = prepareTasteAnalysis(rows, state.accepted?.findings ?? []);
-    const ticket = checksum(prepared.prompt + "/" + state.revision);
-    if (action.action === "preview") {
+    const retry = action.action === "retry" || action.action === "preview-retry";
+    const ticket = checksum(prepared.prompt + "/" + state.revision + (retry ? "/retry" : "/analyze"));
+    if (action.action === "preview" || action.action === "preview-retry") {
       const v = view(state, rows, false);
-      if (!v.canAnalyze) throw new Error("Нет новых данных для анализа");
-      return { ...v, consent: { ticket, chars: prepared.size, records: prepared.records, omitted: prepared.omitted,
+      if (retry && !v.canRetry) throw new Error("Нет попытки, доступной для повтора");
+      if (!retry && !v.canAnalyze) throw new Error("Нет новых данных для анализа");
+      return { ...v, consent: { ticket, retry, chars: prepared.size, records: prepared.records, omitted: prepared.omitted,
         fields: sharedAnalysisFields, text: prepared.prompt } };
     }
     if (action.revision !== state.revision) throw new Error("Профиль изменён. Обновите открытую версию.");
-    if (action.action === "analyze") {
+    if (action.action === "analyze" || action.action === "retry") {
       if (action.consent !== true || action.ticket !== ticket) throw new Error("Обновите состав данных и подтвердите передачу текста");
-      if (!prepared.records || state.attemptedHash === prepared.hash) throw new Error("Данные уже анализировались");
+      if (retry && !canRetry(state, prepared)) throw new Error("Нет попытки, доступной для повтора");
+      if (!retry && (!prepared.records || state.attemptedHash === prepared.hash)) throw new Error("Данные уже анализировались");
       if (state.pending?.proposals.some(p => p.kind !== "unchanged") && state.pending.hash === prepared.hash) throw new Error("Сначала рассмотрите предложения");
       phase.running = true;
       state.lastAttempt = now();
       state.attemptedHash = prepared.hash;
       delete state.error;
+      state.retryableFailure = false;
       await save(dir, state);
       state.revision++;
+      let invalidResult = false;
       try {
         const result = await (deps.analyze ?? analyze)(prepared.prompt, tasteAnalysisSchema, phase.abort.signal);
         phase.abort.signal.throwIfAborted();
         const at = now();
+        invalidResult = true;
         const parsed = validateTasteResult(result.json, prepared, at);
+        invalidResult = false;
         const compared = compareTaste(state.accepted?.findings ?? [], parsed, state.rejected);
         compared.proposals = compared.proposals.filter(p => p.kind !== "removed" || state.rejected["remove/" + p.id] !== prepared.hash);
         const after = await evidence();
+        phase.abort.signal.throwIfAborted();
+        phase.running = false;
         state.latest = { at, hash: prepared.hash, hashes: prepared.hashes,
           stats: { ms: result.ms, tokens: result.tokens && typeof result.tokens.input === "number"
             && typeof result.tokens.output === "number" && typeof result.tokens.total === "number"
@@ -200,7 +218,9 @@ export async function tasteRefresh(directory: string, input?: unknown, deps: Tas
         state.revision++;
         return view(state, after, false);
       } catch (e) {
-        // Only well-defined pre-inference failures may be submitted again.
+        state.retryableFailure = phase.abort.signal.aborted || invalidResult
+          || (e instanceof CodexError && ["CODEX_TIMEOUT", "CODEX_INVALID_JSON", "CODEX_SCHEMA_ERROR"].includes(e.code));
+        // Known pre-inference failures can use the regular confirmation flow.
         if (e instanceof CodexError && ["CODEX_LAUNCH_FAILED", "CODEX_AUTH_FAILED", "CODEX_MODEL_UNAVAILABLE"].includes(e.code)) {
           delete state.attemptedHash;
         }

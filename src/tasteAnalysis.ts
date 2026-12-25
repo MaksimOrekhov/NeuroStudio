@@ -67,5 +67,6 @@ export interface TasteAnalysisView {
   newCount: number;
   removedCount: number;
   canAnalyze: boolean;
-  consent?: { ticket: string; chars: number; records: number; omitted: number; fields: string[]; text: string };
+  canRetry: boolean;
+  consent?: { ticket: string; retry: boolean; chars: number; records: number; omitted: number; fields: string[]; text: string };
 }
