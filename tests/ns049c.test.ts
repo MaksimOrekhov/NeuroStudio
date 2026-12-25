@@ -1,0 +1,237 @@
+import test,{type TestContext} from "node:test";
+import assert from "node:assert/strict";
+import { mkdir,mkdtemp,rm,writeFile } from "node:fs/promises";
+import {join} from "node:path";
+import {tmpdir} from "node:os";
+import sharp from "sharp";
+import Fastify from "fastify";
+import {draftRoutes} from "../server/drafts.ts";
+import {savedCapabilities} from "../server/publishing.ts";
+import {instructions,validateField,validateVision,type Vision} from "../server/releaseVision.ts";
+import {pixels,preview,warnings,wideFocus} from "../server/releasePixels.ts";
+import {CodexError} from "../src/codex.ts";
+import {crop,effective,origin,previewEdge,chunkSize} from "../src/releaseMetadata.ts";
+import type {ReleaseDraft} from "../src/releaseDraft.ts";
+import {confirmedSelection,manualValue} from "../web/src/releasePreparation.ts";
+
+const catalog={themes:["Wild"],hair:["Pink"],lighting:["Moonlit"],colors:{Ocean:"#4889fa",Ruby:"#dd1030"},ratios:[20,16]};
+const data={...catalog,operations:["capabilities","status","prepare","review","validate","activate"],
+  roles:["thumb","preview","download"],limits:{edge:900,master:100,output:90,download:50},
+  focus:"xy",slug:"slug",asset:"url",text:"English",format:"NS-007",maxSceneBytes:1000,withdraw:false};
+const point={x:.4,y:.2};
+const work=(id:number)=>({id,title:"Night "+id,alt:"A woman stands by a river.",tags:["river","moon"],hair:"Pink",
+  light:"Moonlit",portrait:point,landscape:point,center:point,subject:point,faces:1,uncertain:false,cropRisk:false});
+const answer=(count:number)=>({title:"Wild River",description:"A silver river winds through the valley.",
+  theme:"Wild",cover:count,works:Array.from({length:count},(_,i)=>work(i+1))});
+const token=(d:ReleaseDraft)=>({draftId:d.draftId,revision:d.revision});
+const vision={field:"",target:0,consent:"selected",refresh:false};
+const manual={field:"title",operation:"set",target:0,value:"Moon Rise"};
+const png=(background:string)=>sharp({create:{width:840,height:1100,channels:3,background}})
+  .withMetadata({exif:{IFD0:{Artist:"SECRET TEST OWNER"}}}).png().toBuffer();
+
+async function fixture(t:TestContext,privacy="public",count=2,offline=false) {
+  const root=await mkdtemp(join(tmpdir(),"NS 049C "));
+  const dir=join(root,"collections"),folder=join(dir,"original"),batches=join(root,"batches");
+  await mkdir(folder,{recursive:true});
+  if(!offline) await writeFile(join(root,"settings.json"),JSON.stringify({last:{sha:"a".repeat(40),data}}));
+  const frames=[];
+  const image=await png("#102f60");
+  for(let i=1;i<=count;i++) {
+    const file="scene-"+String(i).padStart(2,"0")+".png";
+    frames.push({frame:i,status:"done",png:file,seed:123456});
+    await writeFile(join(folder,file),i===1?image:await png("rgb("+i*10+",0,0)"));
+  }
+  await writeFile(join(folder,"collection.json"),JSON.stringify({title:"SECRET TITLE",frames,
+    status:"done",frameCount:count,releasePrivacy:privacy}));
+  await writeFile(join(folder,"feedback.json"),JSON.stringify({note:"SECRET FEEDBACK"}));
+  const calls:Parameters<Vision>[]=[];
+  const provider:{run:Vision}={run:async images=>({json:answer(images.length),tokens:123})};
+  function start() {
+    const app=Fastify();
+    draftRoutes(app,dir,batches,root,async(...args)=>{calls.push(args);return provider.run(...args);});
+    return app;
+  }
+  let app=start();
+  t.after(async()=>{await app.close();await rm(root,{recursive:true,force:true});});
+  const call=(action:string,fields:object)=>app.inject({method:"POST",url:"/api/drafts",
+    headers:{host:"localhost",origin:"http://localhost"},payload:{action,...fields}});
+  const edit=async(d:ReleaseDraft,action:string,fields:object={})=>{
+    const r=await call(action,{...token(d),...fields});
+    assert.equal(r.statusCode,200,r.body);
+    return r.json().draft as ReleaseDraft;
+  };
+  let draft:ReleaseDraft=(await call("create",{collectionId:"original"})).json().draft;
+  if(privacy!=="public") draft=await edit(draft,"select",{frame:1,variant:1});
+  return {draft,edit,call,calls,provider,folder,root,restart:async()=>{await app.close();app=start();}};
+}
+
+test("client consent cannot survive dismissal or bypass sensitive confirmation",()=>{
+  const selection={target:12,field:"portrait",refresh:true};
+  assert.equal(confirmedSelection(undefined,"public",true),null);
+  for(const mode of ["unknown","private"] as const) {
+    assert.equal(confirmedSelection(selection,mode,false),null);
+    assert.deepEqual(confirmedSelection(selection,mode,true),{...selection,consent:"sensitive"});
+  }
+  assert.deepEqual(confirmedSelection(selection,"public",false),{...selection,consent:"selected"});
+  assert.deepEqual(manualValue("portrait","0.23, 0.18"),[.23,.18]);
+  assert.deepEqual(manualValue("tags","moon, stars"),["moon","stars"]);
+  assert.equal(manualValue("description","  " ),null);
+  assert.equal(manualValue("alt","Moon, over water"),"Moon, over water");
+});
+
+test("pixel analysis, blue shadows, JPEG cleanup and focal geometry",async()=>{
+  const bytes=await png("#102f60");
+  assert.ok((await sharp(bytes).metadata()).exif);
+  const out=await preview(bytes), meta=await sharp(out).metadata();
+  assert.equal(meta.format,"jpeg");
+  assert.equal(meta.height,previewEdge);
+  assert.ok(!meta.exif && !meta.xmp && !meta.icc && !out.includes("SECRET"));
+  const w=await pixels(bytes,"hash",catalog);
+  assert.equal(w.width,840);
+  assert.equal(w.height,1100);
+  assert.deepEqual(w.fields.palette.local,["Ocean"]);
+  assert.notDeepEqual(w.center,[.5,.5]);
+  assert.deepEqual(crop(1000,2000,.5,[.25,.25],true),{x:0,y:0,width:1000,height:2000});
+  assert.equal(crop(1000,2000,2,[.5,.25],false).y,375);
+  w.subject=[.5,.13];
+  assert.ok(wideFocus(w,[.5,.3])[1]<.1);
+  w.faces=2;
+  assert.match(warnings(w,catalog).join(),/Несколько лиц/);
+  w.faces=0;
+  assert.match(warnings(w,catalog).join(),/Лицо не видно/);
+});
+
+test("strict response shape, English text, coordinates, dynamic lists and future tag catalog",()=>{
+  const good=answer(2);
+  assert.equal(validateVision(good,2,catalog).cover,2);
+  for(const patch of [{id:2},{id:0},{id:"1"},{title:"Night 2"},{hair:"Other"},{light:"Unknown"},
+    {tags:[]},{tags:["x","X"]},{tags:["https://secret"]},{title:"Кадр"},{alt:"a".repeat(301)},
+    {alt:"Prompt 5"},{portrait:{x:.5,y:1.1}},{landscape:[0,1]},{subject:{x:NaN,y:0}},
+    {faces:-1},{cropRisk:"false"},{palette:["Ruby"]}])
+    assert.throws(()=>validateVision({...good,works:[{...work(1),...patch},work(2)]},2,catalog));
+  for(const json of [null,{},[],{...good,theme:"fake"},{...good,cover:3},{...good,works:[work(1)]}])
+    assert.throws(()=>validateVision(json,2,catalog));
+  assert.throws(()=>validateVision(good,2,{...catalog,tags:["river"]}));
+  assert.throws(()=>validateField({title:"Sun",alt:"Moon"},"title",catalog));
+  assert.deepEqual(instructions(1,catalog,{single:true,field:"alt"}).schema.required,["alt"]);
+});
+
+test("old draft, offline local and manual values never contact provider",async t=>{
+  const f=await fixture(t,"public",2,true);
+  assert.equal(f.draft.metadata,undefined);
+  const local=await f.edit(f.draft,"local");
+  assert.equal(local.metadata!.contract,null);
+  assert.equal(local.metadata!.works[1].dominant.length,1);
+  const saved=await f.edit(local,"metadata",manual);
+  assert.equal((await f.call("vision",{...token(saved),...vision})).statusCode,400);
+  await f.restart();
+  const reread=(await f.call("open",{draftId:saved.draftId})).json().draft;
+  assert.equal(effective(reread.metadata.fields.title),"Moon Rise");
+  assert.equal(f.calls.length,0);
+  await writeFile(join(f.root,"settings.json"),JSON.stringify({last:{code:"github"},compatible:{sha:"a".repeat(40),data}}));
+  assert.deepEqual((await savedCapabilities(f.root))!.data.themes,["Wild"]);
+});
+
+for(const privacy of ["public","unknown","private"]) test("explicit consent and selected clean bytes only: "+privacy,async t=>{
+  const f=await fixture(t,privacy);
+  let d=f.draft;
+  if(d.picks.length===2)d=await f.edit(d,"remove",{frame:2});
+  d=await f.edit(d,"local");
+  for(const consent of ["",false,privacy==="public"?"sensitive":"selected"])
+    assert.equal((await f.call("vision",{...token(d),...vision,consent})).statusCode,403);
+  assert.equal(f.calls.length,0);
+  const done=await f.edit(d,"vision",{...vision,consent:privacy==="public"?"selected":"sensitive"});
+  assert.equal(f.calls.length,1);
+  const [images,c,,scope]=f.calls[0];
+  assert.equal(images.length,1);
+  assert.deepEqual(images[0],await preview(await png("#102f60")));
+  assert.doesNotMatch(JSON.stringify(instructions(1,c,scope)),/SECRET|123456|original|\.png/);
+  assert.deepEqual(done.metadata!.works[1].fields.palette.local,["Ocean"]);
+  assert.equal(done.metadata!.stats.tokens,123);
+});
+
+test("manual title and cover survive, cache across restart, single work and field, accept/reject, removal",async t=>{
+  const f=await fixture(t);
+  let d=await f.edit(f.draft,"cover",{frame:1});
+  d=await f.edit(d,"local");
+  d=await f.edit(d,"metadata",manual);
+  d=await f.edit(d,"vision",vision);
+  assert.equal(d.cover,1);
+  assert.equal(d.metadata!.recommended,2);
+  assert.equal(effective(d.metadata!.fields.title),"Moon Rise");
+  assert.equal(origin(d.metadata!.fields.title),"manual");
+  await f.restart();
+  d=await f.edit(d,"vision",vision);
+  assert.equal(d.metadata!.stats.cached,true);
+  assert.equal(f.calls.length,1);
+  d=await f.edit(d,"metadata",{...manual,operation:"accept",value:null});
+  assert.equal(effective(d.metadata!.fields.title),"Wild River");
+  const second=d.metadata!.works[2];
+  f.provider.run=async()=>({json:{alt:"A small red bird."},tokens:null});
+  d=await f.edit(d,"vision",{...vision,target:1,field:"alt",refresh:true});
+  assert.equal(f.calls[1][0].length,1);
+  assert.equal(d.metadata!.works[1].fields.alt.vision,"A small red bird.");
+  assert.deepEqual(d.metadata!.works[2],second);
+  d=await f.edit(d,"metadata",{...manual,target:1,field:"alt",operation:"reject",value:null});
+  assert.equal(d.metadata!.works[1].fields.alt.vision,undefined);
+  d=await f.edit(d,"move",{frame:2,direction:-1});
+  assert.equal(d.metadata!.recommended,undefined);
+  f.provider.run=async()=>({json:answer(2),tokens:null});
+  d=await f.edit(d,"vision",vision);
+  assert.equal(f.calls.length,3);
+  assert.equal(d.metadata!.recommended,1);
+  d=await f.edit(d,"remove",{frame:1});
+  assert.equal(d.metadata!.works[1],undefined);
+  assert.deepEqual(d.metadata!.works[2].sha256,second.sha256);
+});
+
+test("late result after concurrent change or source replacement cannot commit",async t=>{
+  const f=await fixture(t);
+  let d=await f.edit(f.draft,"local");
+  f.provider.run=async()=>{
+    d=await f.edit(d,"metadata",manual);
+    return {json:answer(2),tokens:1};
+  };
+  assert.equal((await f.call("vision",{...token(d),...vision})).statusCode,409);
+  f.provider.run=async()=>{
+    await writeFile(join(f.folder,"scene-01.png"),await png("green"));
+    return {json:answer(2),tokens:1};
+  };
+  assert.equal((await f.call("vision",{...token(d),...vision})).statusCode,409);
+  const opened=(await f.call("open",{draftId:d.draftId})).json().draft;
+  assert.equal(opened.status,"blocked");
+  assert.equal(opened.metadata.fields.title.manual,manual.value);
+  const rebound=await f.edit(opened,"select",{frame:1,variant:1});
+  assert.equal(rebound.metadata!.works[1],undefined);
+  assert.ok(rebound.metadata!.works[2]);
+});
+
+test("timeout, missing auth, launch, invalid JSON: one attempt and no raw errors",async t=>{
+  const f=await fixture(t);
+  let d=await f.edit(f.draft,"local");
+  d=await f.edit(d,"metadata",manual);
+  for(const code of ["CODEX_TIMEOUT","CODEX_AUTH_FAILED","CODEX_LAUNCH_FAILED","CODEX_INVALID_JSON"] as const) {
+    f.provider.run=async()=>{throw new CodexError("SECRET",code);};
+    d=await f.edit(d,"vision",vision);
+    assert.ok(d.metadata!.error);
+    assert.ok(!d.metadata!.error!.includes("SECRET"));
+    assert.equal(d.metadata!.stats.requests,1);
+    assert.equal(d.metadata!.fields.title.manual,manual.value);
+  }
+  assert.equal(f.calls.length,4);
+});
+
+test("large set uses overview, bounded groups and retains a validated partial result",async t=>{
+  const f=await fixture(t,"public",chunkSize+1);
+  const d=await f.edit(f.draft,"local");
+  f.provider.run=async(images,c,signal,scope)=>{
+    if(!scope.overview) throw new CodexError("timeout","CODEX_TIMEOUT");
+    return {json:{...answer(images.length-1),cover:scope.overview},tokens:5};
+  };
+  const partial=await f.edit(d,"vision",vision);
+  assert.equal(partial.metadata!.state,"partial");
+  assert.equal(partial.metadata!.recommended,chunkSize+1);
+  assert.equal(f.calls.length,2);
+  assert.ok(f.calls.every(([images])=>images.length<=chunkSize));
+  assert.ok(partial.metadata!.works[1].fields.alt.vision);
+});

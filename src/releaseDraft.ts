@@ -12,6 +12,8 @@ export interface PendingBest {
 }
 
 export interface ReleaseDraft {
+  metadata?: import("./releaseMetadata").Metadata;
+  coverSource?: "manual" | "vision" | "local";
   schema: 1;
   draftId: string;
   revision: number;

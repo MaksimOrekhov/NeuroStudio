@@ -142,5 +142,14 @@ export async function draftSources(dir: string, batches: string, id: string) {
     return problems;
   }
 
-  return { options, initial, pick, verify };
+  async function selectedBytes(p: DraftPick) {
+    const option = options.find(o => o.frame === p.frame && o.variant === p.variant);
+    const path = option && safeImagePath(dir,id,option.image);
+    if (path && (await lstat(path).catch(() => null))?.isFile()) {
+      const bytes = await readFile(path);
+      if (createHash("sha256").update(bytes).digest("hex") === p.sha256) return bytes;
+    }
+    throw new DraftError("Исходник изменился. Откройте черновик заново.",409);
+  }
+  return { options, initial, pick, verify, selectedBytes };
 }

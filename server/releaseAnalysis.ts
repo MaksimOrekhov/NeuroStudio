@@ -1,0 +1,245 @@
+import { createHash } from "node:crypto";
+import sharp from "sharp";
+import type { DatabaseSync } from "node:sqlite";
+import type { DraftPick, ReleaseDraft } from "../src/releaseDraft.ts";
+import { chunkSize, previewEdge, effective, releaseFields, workFields, type Field, type Catalog, type Metadata } from "../src/releaseMetadata.ts";
+import { CodexError } from "../src/codex.ts";
+import { savedCapabilities } from "./publishing.ts";
+import { DraftError } from "./draftSources.ts";
+import { pixels,preview,warnings,wideFocus } from "./releasePixels.ts";
+import { validateValue,validateVision,validateField,instructions,type Vision } from "./releaseVision.ts";
+
+export interface AnalysisCommand {
+  target:number;
+  field:string;
+  operation:"set"|"accept"|"reject";
+  value:unknown;
+  consent:string;
+  refresh:boolean;
+}
+export interface AnalysisContext {
+  db:DatabaseSync;
+  read:(p:DraftPick)=>Promise<Buffer>;
+  publishingDir?:string;
+  vision:Vision;
+  signal:AbortSignal;
+  current:()=>boolean;
+}
+
+export function invalidate(d:ReleaseDraft) {
+  const m=d.metadata;
+  if(!m) return;
+  for(const id of Object.keys(m.works).map(Number)) {
+    if(!d.picks.some(p=>p.frame===id && p.sha256===m.works[id].sha256)) delete m.works[id];
+  }
+  for(const field of Object.values(m.fields)) delete field.vision;
+  delete m.recommended;
+  if(d.coverSource==="vision") {
+    d.cover=d.picks[0]?.frame??null;
+    d.coverSource="local";
+  }
+  delete m.error;
+  m.state="partial";
+}
+
+function assess(m:Metadata,d:ReleaseDraft) {
+  const c=m.contract?.catalog;
+  const missing=(fields:Record<string,Field>,keys:string[])=>keys.some(k=>!effective(fields[k])?.length);
+  const incompatible=(fields:Record<string,Field>)=>Object.entries(fields).some(([k,f])=>{
+    const v=effective(f);
+    if(!v?.length) return false;
+    try { validateValue(k,v,c); return false; } catch { return true; }
+  });
+  let partial=missing(m.fields,releaseFields);
+  let review=!c || incompatible(m.fields);
+  const titles=new Set<string>();
+  for(const p of d.picks) {
+    const w=m.works[p.frame];
+    if(!w) {partial=true;continue;}
+    w.warnings=warnings(w,c);
+    if (incompatible(w.fields)) w.warnings.push("Проверьте значения по каталогу сайта");
+    const title=String(effective(w.fields.title) ?? "").toLowerCase();
+    if(title && titles.has(title)) w.warnings.push("Название повторяется");
+    titles.add(title);
+    if(w.warnings.length) review=true;
+    if(missing(w.fields,workFields)) partial=true;
+  }
+  m.state=partial?"partial":review?"review":"complete";
+}
+
+export async function localAnalysis(d:ReleaseDraft,ctx:AnalysisContext) {
+  const start=Date.now();
+  const saved=await savedCapabilities(ctx.publishingDir);
+  const old=d.metadata;
+  let contract=old?.contract ?? null;
+  if(saved) {
+    const {themes,lighting,hair,ratios,colors,tags}=saved.data as unknown as Catalog;
+    const catalog:Catalog={themes,lighting,hair,ratios,colors,...(tags?{tags}:{})};
+    contract={version:1,sha:saved.sha,catalog};
+  }
+  const works:Metadata["works"]={};
+  const sameContract=JSON.stringify(old?.contract)===JSON.stringify(contract);
+  for(const p of d.picks) {
+    const prior=old?.works[p.frame];
+    if(prior?.sha256===p.sha256 && sameContract) works[p.frame]=prior;
+    else {
+      const w=await pixels(await ctx.read(p),p.sha256,contract?.catalog);
+      if(prior?.sha256===p.sha256) for(const [key,f] of Object.entries(prior.fields)) {
+        if(f.manual!==undefined) (w.fields[key]??={}).manual=f.manual;
+      }
+      works[p.frame]=w;
+    }
+  }
+  const m:Metadata={schema:1,contract,works,fields:old?.fields ?? {},recommended:old?.recommended,state:"local",
+    stats:old?.stats ?? {at:new Date().toISOString(),ms:Date.now()-start,requests:0,tokens:null,cached:false}};
+  if(old && !sameContract) {
+    for(const field of Object.values(m.fields)) delete field.vision;
+    delete m.recommended;
+  }
+  assess(m,d);
+  if(!old) m.state="local";
+  d.metadata=m;
+}
+
+function checkTarget(m:Metadata,cmd:AnalysisCommand) {
+  const {target,field}=cmd;
+  if(!Number.isSafeInteger(target) || target<0 || (target && !m.works[target]) ||
+    typeof field!=="string" || (field && !(target?workFields:releaseFields).includes(field)))
+    throw new DraftError("Выберите доступное поле выпуска.");
+}
+export function editMetadata(d:ReleaseDraft,cmd:AnalysisCommand) {
+  const m=d.metadata;
+  if(!m || !cmd.field) throw new DraftError("Сначала подготовьте выпуск.");
+  checkTarget(m,cmd);
+  const fields=cmd.target ? m.works[cmd.target].fields : m.fields;
+  const f=fields[cmd.field]??={};
+  if(cmd.operation==="reject") delete f.vision;
+  else if(cmd.operation==="accept" && f.vision!==undefined) {
+    f.manual=f.vision;
+    delete f.vision;
+  } else if(cmd.operation==="set") {
+    if(cmd.value===null) delete f.manual;
+    else f.manual=validateValue(cmd.field,cmd.value,m.contract?.catalog);
+  } else throw new DraftError("Предложение недоступно.");
+  assess(m,d);
+}
+
+function message(error:unknown) {
+  if(error instanceof DraftError) return error.message;
+  if(error instanceof CodexError) {
+    if(error.code==="CODEX_AUTH_FAILED") return "Нет авторизации. Войдите в Codex и повторите анализ.";
+    if(error.code==="CODEX_TIMEOUT") return "Время анализа истекло. Повторите позже или выберите один кадр.";
+    if(error.code==="CODEX_INVALID_JSON") return "Vision вернул некорректный JSON. Проверьте поля вручную.";
+  }
+  return "Vision недоступен. Проверьте запуск Codex и соединение или заполните поля вручную.";
+}
+
+async function overview(picks:DraftPick[],ctx:AnalysisContext) {
+  const cols=Math.ceil(Math.sqrt(picks.length));
+  const side=Math.floor(previewEdge/cols);
+  const images:{input:Buffer;top:number;left:number}[]=[];
+  for(const [i,p] of picks.entries()) {
+    ctx.signal.throwIfAborted();
+    const input=await sharp(await ctx.read(p)).resize(side,side,{fit:"contain"}).jpeg().toBuffer();
+    images.push({input,top:Math.floor(i/cols)*side,left:(i%cols)*side});
+  }
+  return sharp({create:{width:cols*side,height:Math.ceil(picks.length/cols)*side,channels:3,background:"black"}})
+    .composite(images).jpeg().toBuffer();
+}
+
+export async function analyzeVision(d:ReleaseDraft,cmd:AnalysisCommand,ctx:AnalysisContext) {
+  const m=d.metadata, c=m?.contract?.catalog;
+  if(!m || !c) throw new DraftError("Проверьте подключение к сайту или заполните поля вручную.");
+  checkTarget(m,cmd);
+  if(cmd.consent!==(d.privacy==="public"?"selected":"sensitive") || typeof cmd.refresh!=="boolean")
+    throw new DraftError("Подтвердите передачу выбранных копий в OpenAI.",403);
+  if(cmd.field==="palette") throw new DraftError("Палитра определяется локально.");
+  const picks=d.picks.filter(p=>!cmd.target || p.frame===cmd.target);
+  if(!picks.length || picks.some(p=>m.works[p.frame]?.sha256!==p.sha256))
+    throw new DraftError("Обновите локальный анализ.");
+  const {db,signal}=ctx;
+  const start=Date.now();
+  let requests=0,total:number|null=0,completed=0;
+  const seen=new Set<string>();
+  if(cmd.target) for(const [id,w] of Object.entries(m.works)) {
+    if(Number(id)!==cmd.target) seen.add(String(effective(w.fields.title)??"").toLowerCase());
+  }
+  delete m.error;
+  db.exec("CREATE TABLE IF NOT EXISTS vision_results (key TEXT PRIMARY KEY, result TEXT NOT NULL)");
+  const fresh=()=>{
+    signal.throwIfAborted();
+    if(!ctx.current()) throw new DraftError("Черновик изменён. Обновите его перед анализом.",409);
+  };
+  const large=picks.length>chunkSize;
+  const step=large?chunkSize-1:chunkSize;
+  for(let offset=0;offset<picks.length;offset+=step) {
+    fresh();
+    const part=picks.slice(offset,offset+step);
+    const scope={field:cmd.field,single:!!cmd.target,overview:large && offset===0?picks.length:undefined};
+    const key=createHash("sha256").update(JSON.stringify([m.schema,m.contract,previewEdge,chunkSize,process.env.CODEX_MODEL,
+      instructions(part.length,c,scope),picks.map(p=>cmd.target?p.sha256:[p.frame,p.variant,p.sha256]),offset])).digest("hex");
+    try {
+      const cache=!cmd.refresh && db.prepare("SELECT result FROM vision_results WHERE key=?").get(key);
+      let json:unknown;
+      if(cache) json=JSON.parse(String(cache.result));
+      else {
+        const images:Buffer[]=[];
+        if(scope.overview) images.push(await overview(picks,ctx));
+        for(const p of part) images.push(await preview(await ctx.read(p)));
+        fresh();
+        requests++;
+        const result=await ctx.vision(images,c,signal,scope);
+        fresh();
+        json=result.json;
+        total=total===null || result.tokens===null ? null : total+result.tokens;
+      }
+      const store=()=>{
+        if(!cache) db.prepare("INSERT OR REPLACE INTO vision_results VALUES(?,?)").run(key,JSON.stringify(json));
+      };
+      if(cmd.field) {
+        const fields=cmd.target?m.works[cmd.target].fields:m.fields;
+        const value=validateField(json,cmd.field,c);
+        if(cmd.target && cmd.field==="title" && seen.has(String(value).toLowerCase()))
+          throw new DraftError("Vision повторил название. Проверьте работы.");
+        (fields[cmd.field]??={}).vision=value;
+        store();
+        completed=picks.length;
+        break;
+      }
+      const answer=validateVision(json,part.length,c,scope.overview);
+      for(const work of answer.works) {
+        const name=work.title.toLowerCase();
+        if(seen.has(name)) throw new DraftError("Vision повторил название. Проверьте работы.");
+        seen.add(name);
+      }
+      store();
+      if(!cmd.target && offset===0) {
+        for(const field of ["title","theme","description"] as const)
+          (m.fields[field]??={}).vision=answer[field];
+        m.recommended=picks[answer.cover-1].frame;
+        if(d.coverSource==="local" || d.coverSource==="vision") {
+          d.cover=m.recommended; d.coverSource="vision";
+        }
+      }
+      for(const item of answer.works) {
+        const work=m.works[part[item.id-1].frame];
+        for(const field of ["title","alt","tags","hair","light","portrait","landscape"] as const)
+          (work.fields[field]??={}).vision=item[field];
+        const {subject,center,uncertain,faces,cropRisk}=item;
+        Object.assign(work,{subject,center,uncertain,faces,cropRisk});
+        work.rawLandscape=item.landscape;
+        work.fields.landscape.vision=wideFocus(work,item.landscape);
+      }
+      completed+=part.length;
+    } catch(e) {
+      fresh();
+      if(e instanceof DraftError && e.status===409) throw e;
+      m.error=message(e);
+      break;
+    }
+  }
+  fresh();
+  m.stats={at:new Date().toISOString(),ms:Date.now()-start,requests,tokens:requests?total:null,cached:!requests && !m.error};
+  assess(m,d);
+  if(completed<picks.length) m.state="partial";
+}

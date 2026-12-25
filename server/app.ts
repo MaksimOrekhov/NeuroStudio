@@ -41,6 +41,7 @@ export interface AppDeps {
   port: number;
   webDist?: string;
   publishingDir?: string;
+  releaseVision?: import("./releaseVision.ts").Vision;
   /** Thumbnail cache (default: ../thumbs next to the collections folder, inside output/). */
   thumbsDir?: string;
   /** Local Codex model catalog (default: read from the installed Codex CLI). For tests. */
@@ -76,7 +77,7 @@ export function buildApp(d: AppDeps) {
   });
 
   publishing(app, d.publishingDir);
-  draftRoutes(app, d.collectionsDir, batchesDir);
+  draftRoutes(app, d.collectionsDir, batchesDir, d.publishingDir, d.releaseVision);
   app.get("/api/status", async () => {
     let comfy: Record<string, unknown>;
     try {

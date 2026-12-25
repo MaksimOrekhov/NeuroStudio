@@ -260,6 +260,8 @@ export function execArgs(schemaFile: string, outFile: string, sel: CodexSelectio
 
 /** Exactly one Codex process. No retries: any failure throws CodexError. Returns the parsed final message. */
 interface ExecutionOptions {
+  /** Sanitized release previews in display order. */
+  previews?: Buffer[];
   isolated?: boolean;
   enhanced?: boolean;
   image?: Buffer;
@@ -277,7 +279,7 @@ export async function runCodex(prompt: string, schema: object, timeoutMs: number
     await writeFile(schemaFile, JSON.stringify(schema));
     const full = [...args, ...execArgs(schemaFile, outFile, sel)];
     // Keep analysis, Enhanced and Vision runs in the private working directory.
-    if (isolated || enhanced || image) full.splice(full.length - 1, 0, "--ignore-user-config", "--disable", "shell_tool",
+    if (isolated || enhanced || image || options.previews) full.splice(full.length - 1, 0, "--ignore-user-config", "--disable", "shell_tool",
       "--disable", "multi_agent", "-c", 'web_search="disabled"', "-C", dir);
     if (enhanced) {
       try {
@@ -291,10 +293,15 @@ export async function runCodex(prompt: string, schema: object, timeoutMs: number
       await writeFile(file, image);
       full.splice(full.length - 1, 0, "--image", file);
     }
+    for (const [index,bytes] of (options.previews ?? []).entries()) {
+      const name = `work-${index+1}.jpg`;
+      await writeFile(join(dir,name),bytes,{mode:0o600});
+      full.splice(full.length - 1,0,"--image",name);
+    }
     signal?.throwIfAborted();
     const t0 = Date.now();
     const stdout = await new Promise<string>((res, rej) => {
-      const child = spawn(command, full, { ...(isolated || enhanced || image ? { cwd: dir } : {}), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+      const child = spawn(command, full, { ...(isolated || enhanced || image || options.previews ? { cwd: dir } : {}), stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
       const abort = () => child.kill("SIGKILL");
       signal?.addEventListener("abort", abort, { once: true });
       let out = "";
