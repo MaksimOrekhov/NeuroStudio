@@ -5,6 +5,8 @@ import type { DatabaseSync } from "node:sqlite";
 import type { FastifyInstance } from "fastify";
 import type { ReleaseDraft, DraftSummary } from "../src/releaseDraft.ts";
 import { DraftError, draftSources, positive, validId } from "./draftSources.ts";
+import { analyzeVision, editMetadata, invalidate, localAnalysis, verifyContract, type AnalysisCommand } from "./releaseAnalysis.ts";
+import { codexVision, type Vision } from "./releaseVision.ts";
 
 const digest = (body: string) => createHash("sha256").update(body).digest("hex");
 const conflict = () => new DraftError("Черновик изменён в другом окне. Откройте актуальную версию.",409);
@@ -37,12 +39,15 @@ function decode(row: Row): ReleaseDraft {
 }
 
 const actions = {
+  local:["draftId","revision"],
+  vision:["draftId","revision","target","field","consent","refresh"],
+  metadata:["draftId","revision","target","field","operation","value"],
   list: [], create:["collectionId"], open:["draftId"],
   duplicate:["draftId","revision"], delete:["draftId","revision"],
   select:["draftId","revision","frame","variant"], remove:["draftId","revision","frame"],
   cover:["draftId","revision","frame"], move:["draftId","revision","frame","direction"],
 };
-type Command = { action:keyof typeof actions; collectionId:string; draftId:string; revision:number;
+type Command = AnalysisCommand & { action:keyof typeof actions; collectionId:string; draftId:string; revision:number;
   frame:number; variant:number; direction:number };
 
 function command(input: unknown): Command {
@@ -69,7 +74,8 @@ function summaries(db: DatabaseSync): DraftSummary[] {
   }).sort((a,b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Command) {
+async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Command,
+  signal:AbortSignal, vision:Vision, publishingDir?:string) {
   const { action,draftId,revision,frame } = cmd;
   if (action === "list") return summaries(db);
   if (action === "delete") {
@@ -89,9 +95,19 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
   }
 
   const source = await draftSources(dir,batches,draft.collectionId);
+  const previous = JSON.stringify(draft.picks);
   if (action === "create") {
     Object.assign(draft,await source.initial());
     draft.cover = draft.picks[0]?.frame ?? null;
+    draft.coverSource = "local";
+  } else if (action === "metadata" || action === "local" || action === "vision") {
+    if (draft.status !== "draft" || Object.keys(await source.verify(draft.picks)).length)
+      throw new DraftError("Проверьте выбранные исходники и обновите черновик.",409);
+    const ctx = { db,signal,vision,publishingDir,read:source.selectedBytes,
+      current:()=>!!db.prepare("SELECT id FROM drafts WHERE id=? AND revision=?").get(draftId,revision) };
+    if (action === "local") await localAnalysis(draft,ctx);
+    else if (action === "metadata") editMetadata(draft,cmd);
+    else await analyzeVision(draft,cmd,ctx);
   } else if (action === "duplicate") {
     draft = { ...draft, draftId:randomUUID(), revision:1, createdAt:now, updatedAt:now };
   } else if (action !== "open") {
@@ -104,11 +120,14 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
     } else if (action === "remove") {
       if (i >= 0) {
         picks.splice(i,1);
-        if (draft.cover === frame) draft.cover = picks[0]?.frame ?? null;
+        if (draft.cover === frame) {
+          draft.cover = picks[0]?.frame ?? null;
+          draft.coverSource = "local";
+        }
       } else if (!draft.pendingBest.some(p => p.frame === frame)) throw invalid();
     } else {
       if (i < 0) throw invalid();
-      if (action === "cover") draft.cover = frame;
+      if (action === "cover") { draft.cover = frame; draft.coverSource = "manual"; }
       else {
         const j = i + cmd.direction;
         if (!picks[j]) throw invalid();
@@ -119,7 +138,15 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
       draft.pendingBest = draft.pendingBest.filter(p => p.frame !== frame);
   }
 
+  if (previous !== JSON.stringify(draft.picks)) invalidate(draft);
   const problems = await source.verify(draft.picks);
+  if (action === "vision" && Object.keys(problems).length)
+    throw new DraftError("Исходники изменились во время анализа. Обновите черновик.",409);
+  if (draft.metadata && (action==="vision" || action==="local" ||
+      (action==="metadata" && cmd.operation==="accept") ||
+      (action==="cover" && frame===draft.metadata.recommended)))
+    await verifyContract(draft.metadata,publishingDir);
+  signal.throwIfAborted();
   const status = draft.pendingBest.length || Object.keys(problems).length ? "blocked" : draft.picks.length ? "draft" : "empty";
   if (action !== "open" || draft.status !== status || (status !== "draft" && draft.approval !== null)) {
     draft.status = status;
@@ -141,8 +168,9 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
   return { draft,options:source.options,problems };
 }
 
-export function draftRoutes(app: FastifyInstance, dir: string, batches: string) {
+export function draftRoutes(app: FastifyInstance, dir: string, batches: string, publishingDir?:string, vision:Vision=codexVision) {
   let db: DatabaseSync | undefined;
+  const analyzing=new Set<string>();
   app.addHook("onClose",async () => { db?.close(); });
   app.post("/api/drafts",async (req,reply) => {
     if (req.headers.origin !== "http://" + req.headers.host) return reply.code(403).send();
@@ -155,7 +183,14 @@ export function draftRoutes(app: FastifyInstance, dir: string, batches: string) 
         db = new DatabaseSync(join(folder,"release-drafts.sqlite"));
         db.exec("PRAGMA busy_timeout=2000; CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL, checksum TEXT NOT NULL)");
       }
-      return await execute(db,dir,batches,cmd);
+      const controller=new AbortController();
+      reply.raw.once("close",()=>controller.abort());
+      if(cmd.action==="vision") {
+        if(analyzing.has(cmd.draftId)) throw new DraftError("Vision уже анализирует этот выпуск. Дождитесь окончания.",409);
+        analyzing.add(cmd.draftId);
+      }
+      try { return await execute(db,dir,batches,cmd,controller.signal,vision,publishingDir); }
+      finally { if(cmd.action==="vision") analyzing.delete(cmd.draftId); }
     } catch (e) {
       if (e instanceof DraftError) return reply.code(e.status).send({ message:e.message });
       return reply.code(500).send({ message:"Не удалось открыть или сохранить черновик. Проверьте права и свободное место." });

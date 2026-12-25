@@ -55,6 +55,10 @@ function validateData(data: unknown) {
 
   const keys = ["themes","colors","lighting","hair","limits","ratios","format","maxSceneBytes",
     "focus","text","slug","asset","roles","operations","withdraw"];
+  if (data.tags !== undefined) {
+    if (!catalog(data.tags)) throw new Failure("cli");
+    keys.push("tags");
+  }
   return Object.fromEntries(keys.map(key => [key, data[key]]));
 }
 
@@ -155,7 +159,17 @@ const failure = (err: unknown) => {
   return { code, message: errors[code] };
 };
 
-export function publishing(app: FastifyInstance, root = join(homedir(),".neurostudio","publishing"),
+const publishingRoot = join(homedir(),".neurostudio","publishing");
+
+export async function savedCapabilities(root = publishingRoot) {
+  try {
+    const saved = JSON.parse(await readFile(join(root,"settings.json"),"utf8"));
+    const entry = saved.last?.data ? saved.last : saved.compatible;
+    return { sha:entry.sha, data:validateData(entry.data) };
+  } catch { return null; }
+}
+
+export function publishing(app: FastifyInstance, root = publishingRoot,
   paths = [process.env.NDV_CHECKOUT, ...["NeuroDreamsVerse","neuro-dreams-verse"].map(name => resolve(import.meta.dirname,"../..",name))]
     .filter((p): p is string => !!p).map(p => resolve(p)), check = inspect) {
   const file = join(root,"settings.json");
@@ -212,7 +226,8 @@ export function publishing(app: FastifyInstance, root = join(homedir(),".neurost
       } catch (e) { result = failure(e); }
       finally { await clean(); }
       const last = { ...result, at: new Date().toISOString(), node: process.versions.node };
-      await writeFile(file+".tmp",JSON.stringify({ path:body.path,last }), { mode:0o600 });
+      const compatible = "data" in result ? undefined : await savedCapabilities(root);
+      await writeFile(file+".tmp",JSON.stringify({ path:body.path,last,compatible }), { mode:0o600 });
       await rename(file+".tmp",file);
       return settings();
     } catch (e) { return reply.code(409).send(failure(e)); }
