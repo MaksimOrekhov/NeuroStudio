@@ -59,7 +59,7 @@ watch(() => form.collectionFormat, () => load(), { immediate: true });
   <section class="block taste">
     <div class="line">
       <h3>Профиль вкуса 2.0</h3>
-      <span v-if="view" class="chip">{{ status[view.status] }}</span>
+      <span v-if="view" class="chip">{{ view.profile.text ? 'Есть рекомендации' : status[view.status] }}</span>
       <button class="link" :disabled="busy" @click="load()">Обновить</button>
     </div>
     <p v-if="busy" role="status">Обновляем профиль…</p>
@@ -71,12 +71,15 @@ watch(() => form.collectionFormat, () => load(), { immediate: true });
       </label>
       <p class="muted small" aria-live="polite">
         {{ formats[form.collectionFormat].name }} · {{ view.enabled ? 'В запросе ' + view.stats.applied : 'Профиль выключен' }}
-        · новых или обновлённых отзывов {{ view.stats.pending }} · снято {{ view.stats.removed }} · изменений выбора лучших вариантов и Arena {{ view.stats.pendingChoices }}
+
       </p>
       <details>
         <summary>Текущий профиль и запрос</summary>
         <p>Оценено {{ view.profile.counts.rated }} · для X {{ view.profile.counts.publish }} · дефекты {{ view.profile.counts.defects }}</p>
-        <pre v-if="view.preview">{{ view.preview }}</pre>
+        <template v-if="view.preview">
+          <small v-if="!view.enabled">Предпросмотр при включении профиля</small>
+          <pre>{{ view.preview }}</pre>
+        </template>
         <p v-else>Недостаточно подтверждённых наблюдений.</p>
         <div v-for="axis in view.profile.axes" :key="axis.id" class="line">
           <span>{{ tasteReasons[axis.id][0] }} · {{ confidence[axis.confidence] }} · сцен {{ axis.scenes }} · источников {{ axis.sources }}{{ axis.axis === 'defect' ? ' · дефект результата' : '' }}</span>
@@ -98,6 +101,7 @@ watch(() => form.collectionFormat, () => load(), { immediate: true });
       <details @toggle="($event.target as HTMLDetailsElement).open && !busy && load()">
         <summary>Архив профиля 1.0 · выводов {{ view.findings.length }}</summary>
         <p class="muted small">Всего коллекций {{ view.stats.collections }} · с обратной связью {{ view.stats.withFeedback }} · с основаниями {{ view.stats.withReasons }}</p>
+        <p class="muted small">Новых или обновлённых отзывов {{ view.stats.pending }} · снято {{ view.stats.removed }} · изменений Best и Arena {{ view.stats.pendingChoices }}</p>
         <p v-if="view.invalid.length">Пропущено из-за изменения или удаления источников · {{ view.invalid.length }} ({{ view.invalid.join(", ") }})</p>
         <p class="muted small">{{ view.stats.likes }} Like · {{ view.stats.dislikes }} Dislike · {{ view.stats.stars }} со звёздами · {{ view.stats.notes }} заметок · {{ view.stats.best }} лучших вариантов · {{ view.stats.arena }} пар Arena</p>
         <p v-if="view.createdAt">{{ view.mode === 'local' ? 'Локальные теги' : 'Анализ Codex' }} · {{ new Date(view.createdAt).toLocaleString('ru') }}</p>
