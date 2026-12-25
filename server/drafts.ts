@@ -1,3 +1,6 @@
+import {Queue,initQueue,enqueue,lockedDrafts} from "./publication.ts"
+import type {GitHub} from "./releaseRemote.ts"
+import {existsSync} from "node:fs"
 import { randomUUID, createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -43,6 +46,7 @@ function decode(row: Row): ReleaseDraft {
 const actions = {
   resume:["draftId","revision","reviewId"],
   review:["draftId","revision"], dismiss:["draftId","revision"],
+  publish:["draftId","revision","reviewId","rights","publicOnly","mode"],
   approve:["draftId","revision","reviewId","rights","publicOnly"],
   date:["draftId","revision","publishedAt"], accept:["draftId","revision","target"],
   reorder:["draftId","revision","frame","index"],
@@ -56,7 +60,7 @@ const actions = {
 };
 type Command = AnalysisCommand & { action:keyof typeof actions; collectionId:string; draftId:string; revision:number;
   frame:number; variant:number; direction:number; index:number; publishedAt:string;
-  reviewId:string; rights:boolean; publicOnly:boolean };
+  mode:'manual'|'auto'; reviewId:string; rights:boolean; publicOnly:boolean };
 
 function command(input: unknown): Command {
   const cmd = input as Command;
@@ -72,10 +76,11 @@ function command(input: unknown): Command {
 }
 
 function summaries(db: DatabaseSync): DraftSummary[] {
+  const blocked=lockedDrafts(db)
   return (db.prepare("SELECT * FROM drafts ORDER BY rowid DESC").all() as Row[]).map(row => {
     try {
       const { draftId,collectionId,updatedAt,status,picks,revision } = decode(row);
-      return { draftId,collectionId,updatedAt,status,count:picks.length,revision };
+      return { draftId,collectionId,updatedAt,status,count:picks.length,revision,locked:blocked.has(draftId) };
     } catch {
       return { draftId:row.id,collectionId:"",updatedAt:"",count:0,revision:row.revision,status:"blocked" as const,broken:true };
     }
@@ -84,7 +89,10 @@ function summaries(db: DatabaseSync): DraftSummary[] {
 
 async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Command,
   signal:AbortSignal, vision:Vision, reviews:Reviews, publishingDir?:string) {
-  const { action,draftId,revision,frame } = cmd;
+  const {draftId,revision,frame}=cmd
+ const sending=cmd.action==="publish"
+ const action=sending?"approve":cmd.action
+ if(sending&&(cmd.mode!=="manual"&&cmd.mode!=="auto"||cmd.rights!==true||cmd.publicOnly!==true))throw invalid()
   if (action === "list") return summaries(db);
   if (action === "delete") {
     if (!db.prepare("DELETE FROM drafts WHERE id=? AND revision=?").run(draftId,revision).changes) throw conflict();
@@ -101,11 +109,17 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
     const row = db.prepare("SELECT * FROM drafts WHERE id=?").get(draftId) as Row | undefined;
     if (!row) throw new DraftError("Черновик удалён. Вернитесь к списку.",404);
     draft = decode(row);
+    if(sending && draft.approval?.mode===cmd.mode && draft.approval?.revision===revision && draft.approval.reviewId===cmd.reviewId)
+      return {draft,options:(await draftSources(dir,batches,draft.collectionId)).options,problems:{}}
     if (action !== "open" && revision !== draft.revision) throw conflict();
   }
 
   const source = await draftSources(dir,batches,draft.collectionId);
   const previous = JSON.stringify(draft.picks);
+  if(draftId&&lockedDrafts(db).has(draftId)){
+   if(action==="open")return {draft,options:source.options,problems:await source.verify(draft.picks)}
+   throw new DraftError("Выпуск в очереди. Сначала остановите отправку.",409)
+  }
   if(action==="dismiss"){
     reviews.stop(draftId);
     return {ok:true};
@@ -123,6 +137,7 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
     return {draft,options:source.options,problems,review};
   }
   if(action!=="open" && action!=="approve" && action!=="duplicate") reviews.stop(draftId);
+  let assignment="",title=""
   let approved:ReleaseDraft["approval"]=null;
   let stale=false;
   if(action==="open" && draft.approval){
@@ -146,6 +161,12 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
     else if(action==="approve"){
       if(cmd.rights!==true || cmd.publicOnly!==true || draft.approval) throw invalid();
       approved=await reviews.confirm(draft,cmd.reviewId,signal);
+      if(sending){
+        assignment=String(db.prepare("SELECT body FROM identities WHERE id=?").get(draftId)?.body??"")
+        if(!assignment||assignment!==reviews.assigned(draftId))throw conflict()
+        title=reviews.assertPending(draft,cmd.reviewId).entry.release.title
+        approved={...approved,mode:cmd.mode,assignmentHash:digest(assignment)}
+      }
     } else {
       const identity=db.prepare("SELECT body FROM identities WHERE id=?").get(draftId);
       const result=await reviews.prepare(draft,source.selectedBytes,identity?.body as string|undefined,signal);
@@ -224,6 +245,8 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
     const body = JSON.stringify(draft);
     // Single-statement compare-and-swap after file I/O. Never hold a SQLite lock while decoding PNGs.
     const hash = digest(body);
+    if(sending)db.exec("BEGIN IMMEDIATE")
+    try{
     if (action === "duplicate") {
       if (!db.prepare("INSERT INTO drafts(id,revision,body,checksum) SELECT ?,?,?,? FROM drafts WHERE id=? AND revision=?")
         .run(draft.draftId,1,body,hash,draftId,revision).changes) throw conflict();
@@ -231,42 +254,68 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
       db.prepare("INSERT INTO drafts(id,revision,body,checksum) VALUES(?,?,?,?)").run(draft.draftId,1,body,hash);
     } else if (!db.prepare("UPDATE drafts SET revision=?,body=?,checksum=? WHERE id=? AND revision=?")
       .run(draft.revision,body,hash,draftId,draft.revision-1).changes) throw conflict();
+    if(sending){enqueue(db,draft,assignment,title);db.exec("COMMIT")}
+    }catch(e){if(sending)db.exec("ROLLBACK");throw e}
   }
   if(approved || stale || status!=="draft") reviews.stop(draftId);
   return { draft,options:source.options,problems };
 }
 
-export function draftRoutes(app: FastifyInstance, dir: string, batches: string, publishingDir?:string, vision:Vision=codexVision, reviews=new Reviews(publishingDir)) {
+export function draftRoutes(app: FastifyInstance, dir: string, batches: string, publishingDir?:string, vision:Vision=codexVision, reviews=new Reviews(publishingDir),remote?:GitHub) {
   let db: DatabaseSync | undefined;
   const analyzing=new Set<string>();
   const checking=new Set<string>();
-  app.addHook("onClose",async () => { db?.close(); await reviews.close(); });
+  let queue:Queue|undefined
+  function initialize(Database:typeof DatabaseSync){
+    if(db&&queue)return db
+    const folder=dirname(resolve(dir))
+    mkdirSync(folder,{recursive:true})
+    const conn=new Database(join(folder,"release-drafts.sqlite"))
+    conn.exec("PRAGMA busy_timeout=2000; CREATE TABLE IF NOT EXISTS identities(id TEXT PRIMARY KEY,body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL, checksum TEXT NOT NULL)")
+    initQueue(conn)
+    db=conn
+    queue=new Queue(conn,id=>decode(conn.prepare("SELECT * FROM drafts WHERE id=?").get(id) as Row),dir,batches,publishingDir,remote)
+    queue.start()
+    return conn
+  }
+  const exists=()=>existsSync(join(dirname(resolve(dir)),"release-drafts.sqlite"))
+  app.addHook("onReady",async()=>{if(exists())initialize((await import("node:sqlite")).DatabaseSync)})
+  app.post("/api/publications",async(req,reply)=>{
+   if(req.headers.origin!=="http://"+req.headers.host)return reply.code(403).send()
+   try{
+    const {action,id}=req.body as {action:string;id:string}
+    if(!exists()&&!queue&&action==="list")return []
+    initialize((await import("node:sqlite")).DatabaseSync)
+    if(action!=="list"){queue!.command(id,action);queue!.start()}
+    return queue!.list()
+   }catch(e){return reply.code(409).send({message:e instanceof DraftError?e.message:"Не удалось прочитать очередь."})}
+  })
+  app.addHook("onClose",async () => { await queue?.close();db?.close(); await reviews.close(); });
   app.post("/api/drafts",async (req,reply) => {
     if (req.headers.origin !== "http://" + req.headers.host) return reply.code(403).send();
     try {
       const cmd = command(req.body);
       const { DatabaseSync } = await import("node:sqlite");
-      if (!db) {
-        const folder = dirname(resolve(dir));
-        mkdirSync(folder,{ recursive:true });
-        db = new DatabaseSync(join(folder,"release-drafts.sqlite"));
-        db.exec("CREATE TABLE IF NOT EXISTS identities(id TEXT PRIMARY KEY,body TEXT NOT NULL)");
-        db.exec("PRAGMA busy_timeout=2000; CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL, checksum TEXT NOT NULL)");
-      }
+      const conn=initialize(DatabaseSync)
+      if(cmd.action==="delete"&&lockedDrafts(conn).has(cmd.draftId))throw conflict()
       const controller=new AbortController();
       reply.raw.once("close",()=>controller.abort());
       if(cmd.action==="vision") {
         if(analyzing.has(cmd.draftId)) throw new DraftError("Vision уже анализирует этот выпуск. Дождитесь окончания.",409);
         analyzing.add(cmd.draftId);
       }
-      const exclusive=["review","resume","approve"].includes(cmd.action);
+      const exclusive=["review","resume","approve","publish"].includes(cmd.action);
       if(exclusive){
         if(checking.has(cmd.draftId))throw new DraftError("Проверка уже выполняется. Дождитесь окончания.",409);
         checking.add(cmd.draftId);
       }
-      const cleanup=cmd.action==="resume" || cmd.action==="approve"
+      const cleanup=cmd.action==="resume" || cmd.action==="approve" || cmd.action==="publish"
         ? reviews.cleanup(cmd.draftId,cmd.revision,cmd.reviewId) : undefined;
-      try { return await execute(db,dir,batches,cmd,controller.signal,vision,reviews,publishingDir); }
+      try {
+        const response=await execute(conn,dir,batches,cmd,controller.signal,vision,reviews,publishingDir);
+        if(cmd.action==="publish")queue!.start()
+        return response
+      }
       catch(e){
         if(cmd.action==="resume" || (cmd.rights===true && cmd.publicOnly===true)) cleanup?.();
         throw e;

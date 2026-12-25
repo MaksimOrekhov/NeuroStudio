@@ -8,6 +8,7 @@ import type { FastifyInstance } from "fastify";
 export const repository = "MaksimOrekhov/neuro-dreams-verse";
 const remote = "https://github.com/" + repository;
 const errors = {
+  limit:"Лимит GitHub исчерпан. Повторите позже.",
   path: "Папка не найдена. Укажите существующий checkout через NDV_CHECKOUT и перезапустите сервер.",
   git: "Не найден Git или корень клона. Установите Git и выберите полный клон сайта.",
   origin: "Неверный origin. Выберите клон MaksimOrekhov/neuro-dreams-verse.",
@@ -85,11 +86,12 @@ export function runner(signal: AbortSignal): Run {
       if (err?.killed) return reject(new Failure("timeout"));
       if (err) {
         // A handled v1 error can explain exit 1, but a failed process cannot report success.
-        if (input && err.code === 1 && stdout) {
+        if (file===process.execPath && input && err.code === 1 && stdout) {
           try { capabilities(stdout); } catch (e) { return reject(e); }
         }
         if (file === "gh" && /HTTP 401|gh auth login|not logged/i.test(stderr)) code = "auth";
         if (file === "gh" && /HTTP 403/.test(stderr)) code = "rights";
+        if(file==="gh" && /rate limit|HTTP 429/i.test(stderr)) code="limit";
         reject(new Failure(code));
       } else accept(stdout.trim());
     });

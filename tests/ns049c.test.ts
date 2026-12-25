@@ -1,3 +1,4 @@
+import {GitHub} from "../server/releaseRemote.ts";
 import test,{type TestContext} from "node:test";
 import assert from "node:assert/strict";
 import { mkdir,mkdtemp,rm,writeFile } from "node:fs/promises";
@@ -51,7 +52,9 @@ async function fixture(t:TestContext,privacy="public",count=2,offline=false,revi
   const provider:{run:Vision}={run:async images=>({json:answer(images.length),tokens:123})};
   function start() {
     const app=Fastify();
-    draftRoutes(app,dir,batches,root,async(...args)=>{calls.push(args);return provider.run(...args);},reviews);
+    draftRoutes(app,dir,batches,root,async(...args)=>{calls.push(args);return provider.run(...args);},reviews,new class extends GitHub {
+      override async inspect():Promise<never>{throw Error("offline fixture");}
+    });
     return app;
   }
   let app=start();
@@ -354,7 +357,8 @@ class LocalReviews extends Reviews {
   override async prepare(d:ReleaseDraft){
     projection(d);
     const review={reviewId:"f".repeat(64),base:this.base,preview:{expiresAt:new Date(Date.now()+60000).toISOString()}} as Review;
-    this.sessions.set(d.draftId,{review,content:fingerprint(d),revision:d.revision,stop(){}});
+    review.entry={release:{title:"Test"}} as Review["entry"];
+    this.sessions.set(d.draftId,{review,identity:"{}",content:fingerprint(d),revision:d.revision,stop(){}});
     return {review,identity:"{}"};
   }
 }
@@ -548,4 +552,32 @@ test("NS-049D real loopback preview must respond, missing capabilities fail clos
   await new Promise<void>(ok=>server.close(()=>ok()));
   assert.equal(await reviews.check(url),false);
   await assert.rejects(reviews.current(f.draft,"a".repeat(40),new AbortController().signal),DraftError);
+});
+test("NS-049E publish atomically consumes a live review, protects edits and handles a replay",async t=>{
+  const reviews=new LocalReviews();
+  const f=await fixture(t,"public",2,false,reviews);
+  const d=await f.edit(await f.edit(f.draft,"local"),"vision",vision);
+  await f.edit(d,"review");
+  const payload={...token(d),...confirmations,mode:"manual"};
+  assert.equal((await f.call("publish",{...payload,mode:"invalid"})).statusCode,400);
+  await f.edit(d,"review");
+  const race=await Promise.all([f.call("publish",payload),f.call("publish",payload)]);
+  assert.deepEqual(race.map(r=>r.statusCode).sort(),[200,409]);
+  const stored=(await f.call("publish",payload)).json().draft;
+  assert.equal(stored.approval.mode,"manual");
+  assert.equal(stored.approval.revision,d.revision);
+  assert.equal(stored.revision,d.revision+1);
+  assert.equal((await f.call("publish",{...payload,mode:"auto"})).statusCode,409);
+  assert.equal((await f.call("delete",token(stored))).statusCode,409);
+  assert.equal((await f.call("date",{...token(stored),publishedAt:"2026-03-04"})).statusCode,409);
+  await f.restart();
+  assert.equal((await f.call("open",{draftId:d.draftId})).json().draft.approval.mode,"manual");
+});
+test("NS-049E old approval cannot grant automatic merge",async t=>{
+ const f=await fixture(t,"public",2,false,new LocalReviews());
+ const d=await f.edit(await f.edit(f.draft,"local"),"vision",vision);
+ await f.edit(d,"review");
+ const old=await f.edit(d,"approve",confirmations);
+ assert.equal(old.approval?.mode,undefined);
+ assert.notEqual((await f.call("publish",{...token(old),...confirmations,mode:"auto"})).statusCode,200);
 });

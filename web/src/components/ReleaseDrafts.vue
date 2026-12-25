@@ -4,6 +4,7 @@ import type { DraftSummary, DraftView } from "../../../src/releaseDraft";
 import { app } from "../store";
 import { titleOf } from "../lib";
 import Thumb from "./Thumb.vue";
+import PublicationStatus from "./PublicationStatus.vue";
 import ReleaseCheck from "./ReleaseCheck.vue";
 import ReleaseMetadata from "./ReleaseMetadata.vue";
 
@@ -111,11 +112,12 @@ async function run(action: string, fields: object = {}) {
       const next = await request(action,fields);
       if(next.review && !(Date.parse(next.review.preview.expiresAt)>Date.now()))throw new Error(expiryMessage);
       view.value = next;
+      if(action==="publish")window.dispatchEvent(new Event("publication"));
       if(action==="local" || (action==="open" && view.value?.draft.approval)) preparing.value=true;
       if(view.value?.draft.status!=="draft") preparing.value=false;
     }
   } catch (e) {
-    if(action==="approve" && view.value)delete view.value.review;
+    if((action==="approve"||action==="publish") && view.value)delete view.value.review;
     error.value = controller.signal.aborted ? "Операция отменена. Обновите черновик перед повтором." :
       e instanceof TypeError || e instanceof SyntaxError ? "Сервер недоступен. Повторите действие." : (e as Error).message;
   } finally { busy.value = false; stage.value=""; }
@@ -123,7 +125,7 @@ async function run(action: string, fields: object = {}) {
 
 function edit(action: string, fields: object = {}) {
   if (!draft.value || !canEdit.value || (editing.value && action!=="metadata")) return;
-  if(action==="approve" && !(Date.parse(view.value?.review?.preview.expiresAt??"")>Date.now())){expire();return;}
+  if((action==="approve"||action==="publish") && !(Date.parse(view.value?.review?.preview.expiresAt??"")>Date.now())){expire();return;}
   const { draftId,revision } = draft.value;
   return run(action,{ draftId,revision,...fields });
 }
@@ -134,6 +136,7 @@ function toggle(frame: number, variant: number) {
   if (chosen(frame) === variant && !view.value?.problems[frame]) edit("remove",{frame});
   else edit("select",{frame,variant});
 }
+defineExpose({open:(draftId:string)=>run("open",{draftId})})
 </script>
 
 <template>
@@ -166,9 +169,15 @@ function toggle(frame: number, variant: number) {
             <small v-else>Восстановите резервную копию или создайте выпуск заново.</small>
             <small v-if="!row.broken && row.status === 'blocked'" class="warn">Проверьте исходники</small>
           </button>
-          <button class="btn sm" :disabled="busy" @click="removeDraft(row)">Удалить</button>
+          <button class="btn sm" :disabled="busy || row.locked" @click="removeDraft(row)">Удалить</button>
         </div>
       </div>
+      <template v-else-if="draft.approval?.mode">
+        <PublicationStatus :draft-id="draft.draftId" @open="run('open',{draftId:$event})"/>
+        <section><h3>{{draft.picks.length}} работ · Подтверждённая версия</h3>
+        <p>Можно закрыть окно. Статус выпуска доступен в Библиотеке.</p>
+        <div class="gallery"><div class="shot" v-for="p in draft.picks" :key="p.frame"><Thumb :id="draft.collectionId" :file="view?.options.find(o=>o.frame===p.frame&&o.variant===p.variant)?.image??''"/></div></div></section>
+      </template>
       <template v-else-if="preparing && view && draft.metadata">
         <ReleaseCheck v-if="view.review" :view="view" :inert="busy || conflict" @edit="edit" />
         <ReleaseMetadata v-show="!view.review" :view="view" :editable="canEdit && !view.review"
