@@ -215,6 +215,7 @@ export interface Taste {
   mode?: string;
   createdAt?: string;
   preview: string;
+  selected?: string[];
   stats: Record<string, number>;
   invalid: string[];
   unmatched: string[];

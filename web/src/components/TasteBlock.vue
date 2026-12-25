@@ -94,7 +94,7 @@ watch(() => form.collectionFormat, () => load(), { immediate: true });
           <button class="link" :disabled="busy || !newPreference.trim()">Добавить</button>
         </form>
       </details>
-      <TasteAnalysisPanel @changed="load()" />
+      <TasteAnalysisPanel :enabled="view.enabled" :selected="view.selected ?? []" @changed="load()" />
       <TasteExperimentImport />
       <details @toggle="($event.target as HTMLDetailsElement).open && !busy && load()">
         <summary>Архив профиля 1.0 · выводов {{ view.findings.length }}</summary>

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { imageUrl, tasteAnalysisRequest } from "../api";
-import { tasteCategories, tasteConfidence, type TasteAnalysisView, type TasteFinding, type TasteProposal } from "../../../src/tasteAnalysis";
+import { findingSection, findingTrack, tasteConfidence, type TasteAnalysisView, type TasteFinding, type TasteProposal } from "../../../src/tasteAnalysis";
 import TasteFindingCard from "./TasteFindingCard.vue";
 
+const props = defineProps<{ enabled: boolean; selected: string[] }>();
 const emit = defineEmits<{ changed: [] }>();
 const view = ref<TasteAnalysisView>();
 const error = ref("");
@@ -25,9 +26,27 @@ const kinds: Record<TasteProposal["kind"], string> = {
 };
 const reviewable = computed(() => view.value?.proposals.filter(p => p.kind !== "unchanged") ?? []);
 const unchanged = computed(() => view.value?.proposals.filter(p => p.kind === "unchanged") ?? []);
-const activeGroups = computed(() => Object.entries(tasteCategories).map(([id, name]) => ({
-  id, name, findings: view.value?.accepted?.findings.filter(f => f.category === id) ?? [],
+const sections = { artistic: "Художественные предпочтения", technical: "Технические риски",
+  limited: "Гипотезы", mixed: "Противоречивые наблюдения" } as const;
+const sectionIds = Object.keys(sections) as (keyof typeof sections)[];
+const proposedGroups = computed(() => sectionIds.map(id => ({ id, name: sections[id], proposals: reviewable.value.filter(p => {
+  const finding = p.finding ?? p.previous;
+  return finding && findingSection(finding) === id;
+}) })).filter(g => g.proposals.length));
+const activeGroups = computed(() => sectionIds.map(id => ({ id, name: sections[id],
+  findings: view.value?.accepted?.findings.filter(f => findingSection(f) === id) ?? [],
 })).filter(g => g.findings.length));
+function planningLabel(f: TasteFinding, proposal = false) {
+  if (findingTrack(f) === "technical") return "Только для проверки готового кадра";
+  if (f.excluded) return "Исключено из запроса";
+  if (proposal) {
+    if (f.confidence === "limited") return "Гипотеза войдёт только при индивидуальном принятии";
+    if (f.confidence === "mixed") return "В запросе только после ручного решения";
+    return view.value?.proposedPlannerIds?.includes(f.id) ? "Подходит для запроса после принятия" : "Не входит в предварительную сводку";
+  }
+  if (!props.enabled) return "Профиль выключен";
+  return props.selected.includes(f.id) ? "Входит в следующий запрос" : "Не передаётся планировщику";
+}
 const selectedVersion = computed(() => view.value?.history.find(v => v.id === history.value));
 const comparison = computed(() => {
   const prior = selectedVersion.value?.findings ?? [];
@@ -115,17 +134,21 @@ function citeUrl(c: { location?: { collection: string; image?: string } }) {
     <details v-if="reviewable.length" open class="portion">
       <summary>Предложения Codex · {{ reviewable.length }}</summary>
       <button class="link" :disabled="busy || view?.status === 'stale'"
-        @click="confirmation = { action:'accept-all', question:'Применить все предложения, включая изменения уверенности и предлагаемые удаления?' }">Принять все</button>
-      <article v-for="p in reviewable" :key="p.id" class="item">
+        @click="confirmation = { action:'accept-all', question:'Сохранить все предложения, включая изменения уверенности и удаления? Гипотезы можно отдельно включить в запрос.' }">Принять все</button>
+      <details v-for="group in proposedGroups" :key="group.id" open class="portion">
+        <summary>{{ group.name }} · {{ group.proposals.length }}</summary>
+      <article v-for="p in group.proposals" :key="p.id" class="item">
         <p class="muted">{{ kinds[p.kind] }}</p>
-        <TasteFindingCard v-if="p.finding || p.previous" :finding="p.finding ?? p.previous!" :cite-url="citeUrl" />
+        <TasteFindingCard v-if="p.finding || p.previous" :finding="p.finding ?? p.previous!" :cite-url="citeUrl"
+          :planning="p.finding ? planningLabel(p.finding, true) : 'Удаление из профиля'" />
         <p v-if="p.finding && p.previous" class="muted">Прежняя версия · {{ p.previous.ru }} ({{ tasteConfidence[p.previous.confidence] }})</p>
         <div class="bar">
-          <button class="link" :disabled="busy || view?.status === 'stale'" @click="request({action:'accept', id:p.id},true)">Принять</button>
+          <button class="link" :disabled="busy || view?.status === 'stale'" @click="request({action:'accept', id:p.id},true)">{{ p.finding && findingSection(p.finding) === 'limited' ? 'Принять как гипотезу' : 'Принять' }}</button>
           <button v-if="p.finding" class="link" :disabled="busy || view?.status === 'stale'" @click="beginEdit(p.finding,true)">Редактировать</button>
           <button class="link" :disabled="busy || view?.status === 'stale'" @click="request({action:'reject', id:p.id},true)">Отклонить</button>
         </div>
       </article>
+      </details>
     </details>
     <details v-if="unchanged.length" class="portion">
       <summary>Без изменений · {{ unchanged.length }}</summary>
@@ -137,11 +160,13 @@ function citeUrl(c: { location?: { collection: string; image?: string } }) {
       <details v-for="g in activeGroups" :key="g.id">
         <summary>{{ g.name }} · {{ g.findings.length }}</summary>
         <article v-for="f in g.findings" :key="f.id" class="item">
-          <TasteFindingCard :finding="f" :cite-url="citeUrl" />
+          <TasteFindingCard :finding="f" :cite-url="citeUrl" :planning="planningLabel(f)" />
           <div class="bar">
             <button class="link" :disabled="busy" @click="beginEdit(f,false)">Редактировать</button>
             <button class="link" :disabled="busy" @click="request({action:'pin',id:f.id,value:!f.pinned},true)">{{ f.pinned ? 'Снять закрепление' : 'Закрепить' }}</button>
-            <button class="link" :disabled="busy" @click="request({action:'exclude',id:f.id,value:!f.excluded},true)">{{ f.excluded ? 'Вернуть в планирование' : 'Исключить из планирования' }}</button>
+            <button v-if="findingSection(f) === 'limited' && !f.pinned && !f.manual" class="link" :disabled="busy"
+              @click="request({action:'experiment',id:f.id,value:!f.experiment},true)">{{ f.experiment ? 'Убрать из экспериментов' : 'Включить как эксперимент' }}</button>
+            <button v-if="findingTrack(f) === 'artistic'" class="link" :disabled="busy" @click="request({action:'exclude',id:f.id,value:!f.excluded},true)">{{ f.excluded ? 'Вернуть в планирование' : 'Исключить из планирования' }}</button>
           </div>
         </article>
       </details>
@@ -182,7 +207,7 @@ function citeUrl(c: { location?: { collection: string; image?: string } }) {
           <form v-else-if="edit" @submit.prevent="saveEdit">
             <h3>Редактировать предпочтение</h3>
             <label>Для интерфейса<textarea v-model="edit.ru" maxlength="180" /></label>
-            <label>Для планировщика<textarea v-model="edit.en" maxlength="200" /></label>
+            <label>Английская формулировка<textarea v-model="edit.en" maxlength="200" /></label>
             <label v-if="edit.proposal" class="bar"><input v-model="edit.pinned" type="checkbox" /> Закрепить</label>
             <p v-if="error" role="alert">{{ error }}</p>
             <div class="bar"><button class="btn primary" :disabled="busy">Сохранить правку</button><button type="button" class="link" @click="edit=undefined">Отмена</button></div>

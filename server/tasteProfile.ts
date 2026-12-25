@@ -118,7 +118,7 @@ const opposite: Partial<Record<TasteReason, TasteReason>> = {
   outfit: "badOutfit", badOutfit: "outfit",
 };
 const DAYS_365 = 365 * 86400_000;
-function recency(date: string | undefined, now: number) {
+export function tasteRecency(date: string | undefined, now: number) {
   const time = date ? Date.parse(date) : NaN;
   return Number.isFinite(time) ? 2 ** (-Math.max(0, now - time) / DAYS_365) : 0.6;
 }
@@ -135,7 +135,7 @@ export function summarizeTaste(rows: readonly TasteObservation[], explicit: read
       if (!positive && !negative) continue;
       const identity = row.conceptId ?? JSON.stringify([row.source, row.scene]);
       const scene = byScene.get(identity) ?? { source: row.source, support: 0, counter: 0 };
-      const weight = recency(row.date, now);
+      const weight = tasteRecency(row.date, now);
       if (positive) {
         const score = outcomes(row);
         const qualified = axis !== "defect" && direction > 0 && !score.defect;

@@ -1,4 +1,4 @@
-import { acceptedTaste, acceptedTasteText } from "./tasteRefresh.ts";
+import { acceptedTaste, acceptedTasteContext } from "./tasteRefresh.ts";
 import type { TasteVersion } from "../src/tasteAnalysis.ts";
 import { randomUUID } from "node:crypto";
 import { libraryRatings, summarizeTaste, type ExplicitTaste } from "./tasteProfile.ts";
@@ -156,8 +156,9 @@ function describe(state: State, h: History, format: CollectionFormat, approved?:
   });
   const legacy = selectTaste(findings, analyzed, format);
   const profile = summarizeTaste(libraryRatings(h.collections), state.explicit ?? [], state.excludedSignals ?? []);
-  const preview = approved || profile.explicit.length ? acceptedTasteText(approved ?? { id: 0, at: "", findings: [] }, profile.explicit) : legacy.preview;
-  const selected = approved ? approved.findings.filter(f => !f.excluded && preview.includes(f.en)).map(f => f.id)
+  const acceptedContext = acceptedTasteContext(approved ?? { id: 0, at: "", findings: [] }, profile.explicit);
+  const preview = approved || profile.explicit.length ? acceptedContext.text : legacy.preview;
+  const selected = approved ? acceptedContext.ids
     : profile.explicit.length ? profile.explicit.map(v => v.id) : legacy.selected;
   const unmatched = Object.keys(state.edits).filter(key => !findings.some(f => f.key === key));
   const stats = { ...h.stats, pending: changed.size, removed, pendingChoices, invalid: invalid.length,

@@ -6,6 +6,13 @@ export const tasteCategories = {
   objects: "Взаимодействие с предметами", details: "Нежелательные визуальные детали", risk: "Технические риски",
 } as const;
 
+export type TasteTrack = "artistic" | "technical";
+export const evidenceRelations = {
+  opposition: "Явное возражение к признаку", alternative: "Совместимая альтернатива",
+  absent: "Признак отсутствует", defect: "Дефект исполнения", unclear: "Причина не установлена",
+} as const;
+export type EvidenceRelation = keyof typeof evidenceRelations;
+
 export type TasteCategory = keyof typeof tasteCategories;
 export type Confidence = "confirmed" | "probable" | "limited" | "mixed";
 export const tasteConfidence: Record<Confidence, string> = {
@@ -19,12 +26,14 @@ export interface TasteCitation {
   concept?: string;
   note?: string;
   rating?: number;
+  assessment?: { relation: EvidenceRelation; explanation: string; quote?: string };
   publish?: boolean;
   location?: { collection: string; image?: string; frame?: number; variant?: number };
 }
 export interface TasteFinding {
   id: string;
   category: TasteCategory;
+  track?: TasteTrack;
   ru: string;
   en: string;
   direction: "favor" | "caution";
@@ -33,12 +42,25 @@ export interface TasteFinding {
   scenes: number;
   support: TasteCitation[];
   counter: TasteCitation[];
+  otherEvidence?: TasteCitation[];
   updatedAt: string;
   manual: boolean;
   pinned: boolean;
+  experiment?: boolean;
   excluded: boolean;
   status: "proposed" | "accepted";
 }
+
+// Profiles saved before R4 embedded some rendering checks under artistic categories.
+// Route them by the kind of instruction, independent of title, scene or model.
+export function findingTrack(finding: Pick<TasteFinding, "track" | "category" | "en">): TasteTrack {
+  if (finding.track === "technical" || finding.category === "risk") return "technical";
+  return /\b(?:check|inspect|verify|audit|validate|screen for|look for|review|deprioritize)\b[^.!?]*\b(?:execution|render(?:ing|ed)?|arte?facts?|anatomy|fingers?|intersections?|unintentional|unintended|distortion|unnatural casts?|extra limbs?)\b/i.test(finding.en)
+    || /\b(?:rendering errors?|extra limbs?|extra fingers?|malformed hands?|unintended facial marks)\b/i.test(finding.en) ? "technical" : "artistic";
+}
+
+export const findingSection = (f: TasteFinding) => findingTrack(f) === "technical" ? "technical"
+  : f.confidence === "mixed" ? "mixed" : f.confidence === "limited" ? "limited" : "artistic";
 
 export interface TasteProposal {
   id: string;
@@ -67,6 +89,9 @@ export interface TasteAnalysisView {
   newCount: number;
   removedCount: number;
   canAnalyze: boolean;
+  plannerIds?: string[];
+  proposedPlannerIds?: string[];
+  technicalRisks?: TasteFinding[];
   canRetry: boolean;
   consent?: { ticket: string; retry: boolean; chars: number; records: number; omitted: number; fields: string[]; text: string };
 }

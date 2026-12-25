@@ -4,7 +4,8 @@ import { existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { CodexError, runCodex } from "../src/codex.ts";
 import { writeAtomic } from "../src/persistence.ts";
-import type { TasteAnalysisView, TasteFinding, TasteProposal, TasteVersion } from "../src/tasteAnalysis.ts";
+import { findingTrack, type TasteAnalysisView, type TasteFinding, type TasteProposal, type TasteVersion } from "../src/tasteAnalysis.ts";
+import { cleanHints } from "../src/creativeMemory.ts";
 import type { ReleaseDraft } from "../src/releaseDraft.ts";
 import { listCollections, safeImagePath } from "./collections.ts";
 import { compareTaste, preferenceCopy, tasteAnalysisSchema, validateTasteResult } from "./tasteAnalysisResult.ts";
@@ -114,7 +115,17 @@ function view(state: State, rows: TasteObservation[], running: boolean): TasteAn
   const status = running ? "running" : stale ? "stale" : error ? "error"
     : proposals.some(p => p.kind !== "unchanged") ? "review" : !rows.length ? "empty"
     : newCount || removedCount ? "new" : "current";
-  return { revision: state.revision, status, lastAttempt: state.lastAttempt, lastAnalysis: state.latest?.at,
+  const hypothetical = new Map(state.accepted?.findings.map(f => [f.id, f]) ?? []);
+  for (const p of proposals) {
+    if (p.kind === "removed") hypothetical.delete(p.id);
+    else if (p.finding) hypothetical.set(p.id, { ...p.finding,
+      excluded: hypothetical.get(p.id)?.excluded ?? p.finding.excluded });
+  }
+  const previewVersion = { id: 0, at: "", findings: [...hypothetical.values()] };
+  return { revision: state.revision, status,
+    plannerIds: state.accepted ? acceptedTasteContext(state.accepted, []).ids : [],
+    proposedPlannerIds: acceptedTasteContext(previewVersion, []).ids,
+    technicalRisks: technicalTasteRisks(state.accepted), lastAttempt: state.lastAttempt, lastAnalysis: state.latest?.at,
     accepted: state.accepted, history: state.history, proposals, stats: state.latest?.stats, error,
     workCount: rows.filter(r => r.local?.image).length, newCount, removedCount,
     canAnalyze: !running && prepared.records > 0 && prepared.hash !== state.attemptedHash,
@@ -127,7 +138,7 @@ function acceptVersion(state: State, findings: TasteFinding[]) {
   state.accepted = { id: state.revision + 1, at: now(), findings };
 }
 
-function decide(state: State, ids: string[], reject: boolean, edits?: { ru?: unknown; en?: unknown; pinned?: boolean }) {
+function decide(state: State, ids: string[], reject: boolean, allowExperiment: boolean, edits?: { ru?: unknown; en?: unknown; pinned?: boolean }) {
   const pending = state.pending!;
   const selected = ids.map(id => pending.proposals.find(p => p.id === id));
   if (!ids.length || selected.some(p => !p || p.kind === "unchanged")) throw new Error("Предложение уже рассмотрено");
@@ -148,7 +159,9 @@ function decide(state: State, ids: string[], reject: boolean, edits?: { ru?: unk
     else if (p.finding) {
       const copy = edits ? preferenceCopy({ ru: edits.ru ?? p.finding.ru, en: edits.en ?? p.finding.en }) : p.finding;
       next.set(p.id, { ...p.finding, ...copy, ...(edits ? { manual: true, pinned: edits.pinned === true } : {}),
-        excluded: previous?.excluded ?? p.finding.excluded, status: "accepted", updatedAt: now() });
+        excluded: previous?.excluded ?? p.finding.excluded,
+        experiment: previous?.experiment ?? (allowExperiment && p.finding.confidence === "limited" && findingTrack(p.finding) === "artistic"),
+        status: "accepted", updatedAt: now() });
     }
   }
   if (!reject) acceptVersion(state, [...next.values()]);
@@ -234,18 +247,22 @@ export async function tasteRefresh(directory: string, input?: unknown, deps: Tas
       if (!state.pending || state.pending.hash !== prepared.hash) throw new Error("Анализ устарел. Обновите предложения.");
       const ids = action.action === "accept-all" ? state.pending.proposals.filter(p => p.kind !== "unchanged").map(p => p.id)
         : typeof action.id === "string" ? [action.id] : [];
-      decide(state, ids, action.action === "reject", action.action === "edit-proposal" ? { ru: action.ru, en: action.en,
+      decide(state, ids, action.action === "reject", action.action === "accept" || action.action === "edit-proposal", action.action === "edit-proposal" ? { ru: action.ru, en: action.en,
         pinned: action.pinned === true } : undefined);
-    } else if (action.action === "edit" || action.action === "pin" || action.action === "exclude") {
+    } else if (action.action === "edit" || action.action === "pin" || action.action === "exclude" || action.action === "experiment") {
       const current = state.accepted?.findings ?? [];
       if (typeof action.id !== "string" || !current.some(f => f.id === action.id)) throw new Error("Рекомендация отсутствует");
       acceptVersion(state, current.map(f => {
         if (f.id !== action.id) return f;
+        if (action.action === "experiment" && (f.confidence !== "limited" || findingTrack(f) !== "artistic")) {
+          throw new Error("Экспериментальный режим доступен только для художественной гипотезы");
+        }
         const change = action.action === "edit" ? { ...preferenceCopy(action), manual: true, pinned: true }
-          : action.action === "pin" ? { pinned: action.value === true } : { excluded: action.value === true };
+          : action.action === "pin" ? { pinned: action.value === true }
+            : action.action === "experiment" ? { experiment: action.value === true } : { excluded: action.value === true };
         return { ...f, ...change, updatedAt: now() };
       }));
-      if (action.action !== "exclude" && state.pending) {
+      if ((action.action === "edit" || action.action === "pin") && state.pending) {
         state.pending.proposals = state.pending.proposals.filter(p => p.id !== action.id || p.kind === "unchanged");
       }
     } else if (action.action === "rollback" || action.action === "reset") {
@@ -266,28 +283,45 @@ export async function acceptedTaste(dir: string) {
   return (await load(dir)).accepted;
 }
 
-export function acceptedTasteText(version: TasteVersion, explicit: readonly { text: string }[]) {
-  const manually = explicit.flatMap(v => {
+export function technicalTasteRisks(version?: TasteVersion) {
+  return version?.findings.filter(f => findingTrack(f) === "technical") ?? [];
+}
+
+/** Use the same context and budget in the UI preview and the actual planner call. */
+export function acceptedTasteContext(version: TasteVersion, explicit: readonly { text: string }[]) {
+  const entries: { line: string; id?: string }[] = explicit.flatMap(v => {
     const text = safeTasteText(v.text, 140, true);
-    return text ? ["User-stated: " + text] : [];
+    return text ? [{ line: "User-stated: " + text }] : [];
   });
-  const findings = version.findings.filter(f => !f.excluded && (f.manual || f.pinned || f.confidence !== "mixed"))
-    .sort((a, b) => Number(b.pinned || b.manual) - Number(a.pinned || a.manual)
-      || Number(a.confidence === "limited") - Number(b.confidence === "limited"));
-  const ordered = [...manually, ...findings.flatMap(f => {
+  const rank = (f: TasteFinding) => f.manual || f.pinned ? 0 : f.confidence === "confirmed" ? 1 : f.confidence === "probable" ? 2 : 3;
+  const findings = version.findings.filter(f => !f.excluded && findingTrack(f) === "artistic"
+    && (f.manual || f.pinned || f.confidence === "confirmed" || f.confidence === "probable"
+      || (f.confidence === "limited" && f.experiment))).sort((a, b) => rank(a) - rank(b));
+  const tag = (f: TasteFinding) => f.manual || f.pinned ? "User-directed: " : f.confidence === "confirmed" ? "Established: "
+    : f.confidence === "probable" ? "Explore when fitting: " : "Optional experiment: ";
+  for (const f of findings) {
     const text = safeTasteText(f.en, 200, true);
-    return text ? [(f.pinned || f.manual ? "Pinned: " : f.confidence === "limited" ? "Tentative: " : "") + text] : [];
-  })];
+    if (text) entries.push({ line: tag(f) + text, id: f.id });
+  }
   const lines: string[] = [];
+  const ids: string[] = [];
   let size = 0;
   let words = 0;
-  for (const item of ordered) {
-    const count = item.split(/\s+/).length;
-    if (size + item.length > 1000 || words + count > 180) continue;
-    size += item.length;
+  for (const { line, id } of entries) {
+    // planPrompt applies this same historical mark filter. Do not advertise a
+    // suggestion there as active if Clean Face will omit it downstream.
+    if (!cleanHints(line)) continue;
+    const count = line.split(/\s+/).length;
+    if (size + line.length > 1000 || words + count > 180) continue;
+    size += line.length;
     words += count;
-    lines.push("- " + item);
+    lines.push("- " + line);
+    if (id) ids.push(id);
   }
-  return lines.length ? "Accepted personal taste. Advisory only. Honor the explicit brief and format first. Use these as concept guidance, preserve variety.\n"
-    + lines.join("\n") : "";
+  return { ids, text: lines.length ? "Accepted personal taste. Advisory only. Honor the explicit brief and format first. Choose fitting ideas selectively and keep variety.\n"
+    + lines.join("\n") : "" };
+}
+
+export function acceptedTasteText(version: TasteVersion, explicit: readonly { text: string }[]) {
+  return acceptedTasteContext(version, explicit).text;
 }
