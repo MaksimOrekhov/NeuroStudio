@@ -55,7 +55,7 @@ const repairable = (f: Frame) => (REPAIR_MODELS as readonly string[]).includes(f
 const hover = ref(0);
 const draft = computed(() => draftOf(props.c));
 
-const titles = { more: "Действия", feedback: "Оценка изображения", prompt: "Промпт", info: "Параметры генерации" };
+const titles = { more: "Действия", feedback: "Оценка изображения", prompt: "Что применилось", info: "Параметры коллекции" };
 const panel = ref<keyof typeof titles | "collection" | "concept" | null>(null);
 const target = ref<Frame>();
 const item = computed(() => props.c.frames.find(f => f.frame === target.value?.frame && f.variant === target.value.variant));
@@ -159,15 +159,15 @@ onBeforeUnmount(() => {
     <ReviewPanel v-else-if="panel === 'concept'" :title="titleOf(c)" @close="closePanel">
       <p>{{ descriptionOf(c) || c.shared }}</p>
     </ReviewPanel>
-    <ReviewPanel v-else-if="panel && item" :title="titles[panel] + ' · ' + item.frame + ' / ' + item.variant" @close="closePanel">
+    <ReviewPanel v-else-if="panel && item" :title="titles[panel] + ' · Кадр ' + item.frame + ' · Вариант ' + item.variant" @close="closePanel">
       <div v-if="panel === 'more'" class="menu">
         <a v-if="item.image" :href="imageUrl(c.id, item.image, true)" download><ReviewIcon name="download" /> Скачать оригинал PNG</a>
-        <button @click="panel = 'prompt'"><ReviewIcon name="text" /> Промпт</button>
-        <button @click="panel = 'info'"><ReviewIcon name="info" /> Параметры генерации</button>
+        <button @click="panel = 'prompt'"><ReviewIcon name="text" /> Что применилось · промпты</button>
+        <button @click="panel = 'info'"><ReviewIcon name="info" /> Параметры коллекции</button>
         <button :disabled="busyRegen || !repairable(item)" @click="startRepair(item)"><ReviewIcon name="repair" /> Исправить область</button>
         <small v-if="!repairable(item)" class="muted">Ремонт доступен только для Crimson Oath v0.3.</small>
       </div>
-      <PromptPanel v-else-if="panel === 'prompt'" :id="c.id" :f="item" />
+      <PromptPanel v-else-if="panel === 'prompt'" :key="[c.id,item.frame,item.variant].join(':')" :id="c.id" :f="item" />
       <GenerationInfo v-else-if="panel === 'info'" :c="c" :f="item" />
       <ImageRating v-else :c="c" :frame="item.frame" :variant="item.variant" />
     </ReviewPanel>

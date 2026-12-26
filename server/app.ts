@@ -1,4 +1,5 @@
-import { resolveNegative } from "../src/negativePrompt.ts";
+import { variantDetails } from "./variantDetails.ts";
+import { negativeHistory } from "./variantPrompts.ts";
 import { publishing } from "./publishing.ts";
 import { draftRoutes } from "./drafts.ts";
 import { CUSTOM_FRAMES } from "../src/custom.ts";
@@ -15,7 +16,7 @@ import { ComfyClient, depthOf } from "../src/comfy.ts";
 import { parseDepthMode, type DepthMode } from "../src/depth.ts";
 import { DEPTH_DIR, adapterInstructions, depthEnvironment, loadDepthLibrary } from "../src/depthLibrary.ts";
 import { loadPoseCatalog } from "../src/poses.ts";
-import { FeedbackError, ImageFeedbackError, ImageFeedbackFileError, SelectionError, setImageFeedback, listCollections, readCollection, safeImagePath, setFeedback, setSelection } from "./collections.ts";
+import { type CollectionView, FeedbackError, ImageFeedbackError, ImageFeedbackFileError, SelectionError, setImageFeedback, listCollections, readCollection, safeImagePath, setFeedback, setSelection } from "./collections.ts";
 import { ExportError, planExport, zipStream } from "./export.ts";
 import { getThumbnail } from "./thumbs.ts";
 import { parseComposition } from "../src/composition.ts";
@@ -247,15 +248,23 @@ export function buildApp(d: AppDeps) {
 
   const activeId = () => (d.runner.active ? d.runner.state.collectionId : undefined);
 
+  // Keep the original customer brief in storage. The Library needs only
+  // generation metadata, even on the pre-existing list and detail routes.
+  function libraryView(c: CollectionView) {
+    if (!c.privateSource || !c.generation) return c;
+    const { imageModels, composition, resolutionProfile, width, height, pose, depth } = c.generation;
+    return { ...c, generation: { customCollection:c.generation.customCollection, theme:null, imageModels, composition, resolutionProfile, width, height, pose, depth } };
+  }
+
   app.get("/api/collections", async (req) => {
     const { limit: requested } = req.query as { limit?: string };
     const limit = requested === "all" ? Infinity : Math.min(Number(requested) || 20, 50);
-    return listCollections(d.collectionsDir, limit, activeId());
+    return (await listCollections(d.collectionsDir, limit, activeId())).map(libraryView);
   });
 
   app.get("/api/collections/:id", async (req, reply) => {
     const c = await readCollection(d.collectionsDir, (req.params as { id: string }).id, activeId());
-    return c ?? fail(reply, 404, "COLLECTION_NOT_FOUND", "collection not found");
+    return c ? libraryView(c) : fail(reply, 404, "COLLECTION_NOT_FOUND", "collection not found");
   });
 
   app.get("/api/collections/:id/export", async (req, reply) => {
@@ -272,8 +281,21 @@ export function buildApp(d: AppDeps) {
     }
   });
 
+  app.get<{ Params: { id: string; frame: string; variant: string } }>(
+    "/api/collections/:id/frames/:frame/variants/:variant/details", async (req,reply) => {
+      reply.header("Cache-Control","no-store");
+      const {id,frame,variant} = req.params;
+      try {
+        return await variantDetails(d.collectionsDir,batchesDir,id,frame,variant);
+      } catch (e) {
+        if (e instanceof RegenError) return fail(reply,e.httpStatus,e.code,e.message);
+        return fail(reply,500,"SOURCE_UNAVAILABLE","Не удалось прочитать данные варианта");
+      }
+    });
+
   /** The positive prompt a variant was actually generated with, and whether it can be regenerated. Reads only saved files of that collection. */
   app.get("/api/collections/:id/frames/:frame/variants/:variant/prompt", async (req, reply) => {
+    reply.header("Cache-Control","no-store");
     const p = req.params as { id: string; frame: string; variant: string };
     try {
       const frame = parseFrame(p.frame, await frameCountOf(d.collectionsDir, p.id));
@@ -284,7 +306,8 @@ export function buildApp(d: AppDeps) {
         const dn = depthOf(s.graph);
         const cond = s.conditioning?.mode === "depth" ? s.conditioning : undefined;
         const depth = dn ? { applied: true, ...(cond ? { mapId: cond.mapId, spec: cond.spec } : {}), requirements: s.requirements } : undefined;
-        return { frame, variant, model: s.model, positive: s.positive, negativeSource:resolveNegative(s.artRequirements?.negativePolicy,s.negativeOverride).source, promptEdited: s.promptEdited, available: true, ...(depth ? { depth } : {}) };
+        return { frame, variant, model: s.model, positive: s.positive, negativeSource: s.negative.source,
+          negativeText: s.negative.text, historicalNegative: negativeHistory(s.graph, s.negative), promptEdited: s.promptEdited, available: true, ...(depth ? { depth } : {}) };
       } catch (e) {
         if (e instanceof RegenError && (e.code === "SOURCE_UNAVAILABLE" || e.code === "REPAIR_NOT_REGENERABLE")) return { frame, variant, available: false, code: e.code, reason: e.message };
         throw e;
