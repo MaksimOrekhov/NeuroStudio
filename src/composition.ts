@@ -106,14 +106,20 @@ export function parseComposition(input: unknown, frames = SCENES): Composition |
   return out;
 }
 
+export function fieldChoice(c: Composition | undefined, index: number, field: CompositionField) {
+  const local = c?.scenes?.[index]?.[field] ?? INHERIT;
+  return local === INHERIT
+    ? { value: c?.global?.[field] ?? AUTO, source: "global.field" as const }
+    : { value: local, source: "scene.field" as const };
+}
+
 /** Scene value > scene Auto > Inherit Global > global Auto. Auto resolves to "no requirement". */
 export function resolveComposition(c?: Composition, frames = SCENES): Resolved {
   return Array.from({ length: frames }, (_, i) => {
     const out: Settings = {};
     for (const f of COMPOSITION_FIELDS) {
-      const own = c?.scenes?.[i]?.[f] ?? INHERIT;
-      const v = own === INHERIT ? (c?.global?.[f] ?? AUTO) : own;
-      if (v !== AUTO) out[f] = v;
+      const { value } = fieldChoice(c, i, f);
+      if (value !== AUTO) out[f] = value;
     }
     return out;
   });
@@ -123,7 +129,10 @@ const labelOf = (f: CompositionField, id: string) => (COMPOSITION_OPTIONS[f].fin
 
 /** Text block appended to the Codex request, or "" when nothing is constrained (the request is then exactly as before). */
 export function compositionPrompt(c?: Composition, frames = SCENES): string {
-  const resolved = resolveComposition(c, frames);
+  return renderComposition(resolveComposition(c, frames));
+}
+
+export function renderComposition(resolved: Resolved): string {
   if (!resolved.some((s) => COMPOSITION_FIELDS.some((f) => s[f]))) return "";
   const scenes = resolved.map((s, i) => {
     const lines = COMPOSITION_FIELDS.filter((f) => s[f]).map((f) => `- ${FIELD_ASK[f]}: ${labelOf(f, s[f]!)}`);

@@ -1,4 +1,6 @@
-import { sceneRules, violations, type Requirements } from "./artContract.ts";
+import type { FrameRules } from "./sceneRules.ts";
+import { readPositive, type Requirements } from "./sceneLanguage.ts";
+import { checkFrame, diagnostic } from "./sceneValidation.ts";
 import { ANIMA_NEGATIVE, executablePrompt, type NegativeState } from "./negativePrompt.ts";
 import { randomInt, randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
@@ -8,14 +10,24 @@ import { modelIndex, type ImageModelAssignment } from "./imageModels.ts";
 import type { Resolved } from "./composition.ts";
 import { ComfyUnavailableError, FIELDS, MODELS, applyDepth, applyParams, type ComfyClient, type DepthParams, type Graph, type ImageRef } from "./comfy.ts";
 import type { Conditioning } from "./depth.ts";
-import { PlanError, type PromptPlan } from "./promptPlan.ts";
+import { frameSnapshot, PlanError, type PromptPlan } from "./promptPlan.ts";
 import { writeAtomic } from "./persistence.ts";
 import { framePose, type FramePose } from "./poses.ts";
 
-export function checkArtwork(graph: Graph, rules?: Requirements) {
-  if (!rules) return;
+export function checkArtwork(graph: Graph, rules?: Requirements | FrameRules, expected?: {positive:string; frame?:number}) {
   const text = graph[FIELDS.positive.node]?.inputs[FIELDS.positive.input];
-  const errors = typeof text === "string" ? violations(text, rules) : ["missing positive"];
+  if (!rules) {
+    // A literal manual edit is its own authority. It is not subject to today's art policy.
+    if (expected && text !== expected.positive) throw new PlanError(`Invalid final positive: changed after manual edit [frame=${expected.frame ?? 1} trait=positive source=manual expected=verbatim observed=changed]`);
+    return;
+  }
+  const scene: FrameRules = "contract" in rules ? rules :
+    {frame:rules.sourceFrame ?? 1, composition:{}, decisions:{}, contract:rules, origin:"saved"};
+  // Read the actual executable node afresh, including on every seed variant.
+  const errors = typeof text === "string" ? checkFrame(scene,readPositive(text,scene.contract.version))
+    : [diagnostic(scene,"positive","present","missing","missing positive")];
+  if (expected && text !== expected.positive)
+    errors.push(diagnostic(scene,"positive","validated","changed","positive changed after validation"));
   if (errors.length) throw new PlanError("Invalid final positive: " + errors.join(", "));
 }
 
@@ -55,6 +67,7 @@ export function buildJobs(plan: PromptPlan, base: Graph, slug: string, variation
   const used = new Set<number>();
   const jobs: Job[] = [];
   for (const f of plan.frames) {
+    const snapshot = frameSnapshot(plan,f.frame);
     for (let variant = 1; variant <= variations; variant++) {
       let seed = replaySeeds?.[f.frame-1] ?? randomInt(0, SEED_MAX);
       while (used.has(seed)) seed = randomInt(0, SEED_MAX);
@@ -70,7 +83,7 @@ export function buildJobs(plan: PromptPlan, base: Graph, slug: string, variation
       // NS-027: every seed variant of a frame gets the same decision; the map is added to this job's own copy only.
       const d = depth?.get(f.frame);
       const graph = d?.params ? applyDepth(params, d.params) : params;
-      if (plan.artRequirements) checkArtwork(graph, sceneRules(plan.artRequirements, f.frame, f.intent, plan.frames));
+      checkArtwork(graph,snapshot?.scene,snapshot);
       const pose = framePose(f.poseId, poseCatalogVersion);
       jobs.push({ ...(negativeOverride !== undefined ? { negativeOverride } : {}), frame: f.frame, variant, file, model: f.model, seed, summary: f.summary, graph, ...(pose ? { pose } : {}), ...(d ? { conditioning: structuredClone(d.conditioning) } : {}) });
     }
@@ -230,8 +243,9 @@ export async function runCollection(opts: {
       const checkedPrompt = executablePrompt(job.graph, negative);
       if (negative && (!checkedPrompt.state.encoders || checkedPrompt.graph[FIELDS.negative.node]?.inputs.text !== negative))
         throw new PlanError("Negative Prompt mismatch before submission");
-      const artRequirements = plan.artRequirements && sceneRules(plan.artRequirements, job.frame, plan.frames[job.frame - 1].intent, plan.frames);
-      checkArtwork(checkedPrompt.graph, artRequirements);
+      const snapshot = frameSnapshot(plan,job.frame);
+      const artRequirements = snapshot?.scene.contract;
+      checkArtwork(checkedPrompt.graph,snapshot?.scene,snapshot);
       rec.negativePrompt = checkedPrompt.state;
       rec.promptId = await client.submit(checkedPrompt.graph, randomUUID(), negative); // failure here: nothing was accepted
       rec.status = "submitted";

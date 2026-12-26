@@ -1,6 +1,7 @@
 import { intentInstructions, intentSchema } from "./sceneIntent.ts";
 import { readFileSync } from "node:fs";
-import { effectiveComposition, advisory, artContract, castDirection, readContract, requirements } from "./artContract.ts";
+import { compileScenes, type ScenePlan } from "./sceneRules.ts";
+import { advisory, artContract, castDirection, readContract } from "./artContract.ts";
 import { plannerHints } from "./creativeMemory.ts";
 import { guidance, type ArtDirection } from "./artDirection.ts";
 import { libraryVersion, sampleLibrary } from "./referenceLibrary.ts";
@@ -14,10 +15,10 @@ import { resolveCodex, type Launcher } from "./codexLauncher.ts";
 export { resolveCodex } from "./codexLauncher.ts";
 import type { CodexSelection } from "./codexModels.ts";
 import type { ErrorCode } from "./errors.ts";
-import { compositionPrompt, resolveComposition, type Composition } from "./composition.ts";
+import { renderComposition, type Composition } from "./composition.ts";
 import { MAX_FRAMES, MODEL_IDS, autoMix } from "./imageModels.ts";
 import { FREE_POSE, ArtworkError, PlanError, validateBatch, validatePlan, type PromptPlan } from "./promptPlan.ts";
-import { framePoseIds, listedIds, posePrompt, type PoseEntry } from "./poses.ts";
+import { poseOffer, renderPoseOffer, type PoseEntry } from "./poses.ts";
 
 type CodexCode = Extract<ErrorCode, `CODEX_${string}`>;
 export class CodexError extends Error {
@@ -84,8 +85,18 @@ export async function artisticInstructions(director: Director, enhanced = false,
 }
 
 export function planPrompt(instructions: string, theme?: string, avoid: string[] = [], count = 1, composition?: Composition, models?: readonly string[], asBatch = count > 1, preferences = "", visualHistory = "", poseLibrary = "", director: Director = "classic", collectionFormat?: CollectionFormat, orderBrief?: string): string {
-  const rules = requirements(theme ?? "");
-  composition = effectiveComposition(theme ?? "", composition, models?.length ?? MAX_FRAMES);
+  const scenes = compileScenes(theme ?? "", { count:models?.length ?? MAX_FRAMES, composition, collectionFormat });
+  return renderPlan(instructions,scenes,{ theme, avoid, count, models, asBatch, preferences, visualHistory, poseLibrary, director, orderBrief });
+}
+
+interface PromptInput {
+  theme?: string; avoid?: string[]; count: number; models?: readonly string[]; asBatch: boolean;
+  preferences?: string; visualHistory?: string; poseLibrary?: string; director: Director; orderBrief?: string;
+}
+
+function renderPlan(instructions: string, scenes: ScenePlan, { theme, avoid = [], count, models, asBatch,
+  preferences = "", visualHistory = "", poseLibrary = "", director, orderBrief }: PromptInput) {
+  const { guidance:rules, format:collectionFormat } = scenes;
   preferences = plannerHints(preferences, rules);
   visualHistory = advisory(visualHistory, rules);
   avoid = avoid.filter(title => advisory(title, rules));
@@ -132,7 +143,7 @@ ${castDirection(rules, collectionFormat)}
 Task: ${orderBrief ?? themeLine}
 ${ask}${direction}${priorities}${avoidLine}${visualHistory ? `
 
-${visualHistory}` : ""}${distinct}${framesPrompt(models)}${compositionPrompt(composition, models?.length)}${poseLibrary ? `
+${visualHistory}` : ""}${distinct}${framesPrompt(models)}${renderComposition(scenes.resolved)}${poseLibrary ? `
 
 ${poseLibrary}` : ""}${preferences ? `
 
@@ -210,6 +221,10 @@ export interface PlanningContext {
 }
 
 async function prepareArt(opts: CodexOptions, director: Director, enhanced: boolean, custom = false) {
+  const scenes = opts.scenes ?? compileScenes(opts.theme ?? "", {
+    count:opts.models?.length ?? MAX_FRAMES, composition:opts.composition,
+    collectionFormat:custom ? "same-heroine" : resolveCollectionFormat(opts.collectionFormat,director),
+  });
   let base = await artisticInstructions(director, enhanced, custom);
   const direction = opts.artDirection ?? "character";
   if (director === "freedom") {
@@ -221,12 +236,14 @@ Wallpaper composition for a phone lock screen. Date and centered clock occupy th
   if (enhanced && opts.referenceLibrary !== false) {
     try { library = await sampleLibrary(); }
     catch { throw new CodexError(skillError, "CODEX_SKILL_UNAVAILABLE"); }
-    base += "\n\n" + advisory(library.text, requirements(opts.theme ?? ""));
+    base += "\n\n" + advisory(library.text, scenes.guidance);
   }
-  return { instructions: base, library };
+  return { instructions: base, library, scenes };
 }
 
 export interface CodexOptions {
+  /** Compiled by the runner, or once at the standalone entry point. */
+  scenes?: ScenePlan;
   resolutionProfile?: "standard" | "wallpaper";
   artDirection?: ArtDirection;
   referenceLibrary?: boolean;
@@ -260,7 +277,7 @@ export interface BatchOptions extends CodexOptions {
   requireReference?: boolean;
   count: number;
   /** NS-026 auto pose mode: the catalog sample for this request. Absent = free mode: request, schema and validation exactly as before. */
-  poses?: { catalogVersion: number; sample: readonly PoseEntry[]; /** Soft view-history hint (server/poseHistory.ts). */ note?: string };
+  poses?: { catalogVersion: number; sample: readonly PoseEntry[]; offer?: ReturnType<typeof poseOffer>; /** Soft view-history hint (server/poseHistory.ts). */ note?: string };
 }
 
 /** Arguments for `codex exec` (no shell). An explicit model beats CODEX_MODEL; Default adds no override at all. */
@@ -419,17 +436,16 @@ export async function generatePlan(opts: CodexOptions = {}): Promise<CodexResult
   const models = opts.models ?? autoMix(MAX_FRAMES);
   const director = opts.director ?? directorMode();
   const enhanced = director === "freedom" && opts.enhanced === true;
-  const { instructions, library } = await prepareArt(opts, director, enhanced);
-  const collectionFormat = resolveCollectionFormat(opts.collectionFormat, director);
-  const prompt = planPrompt(instructions, opts.theme, opts.avoid, 1, opts.composition, models, false, opts.preferences, opts.history, "", director, collectionFormat);
+  const { instructions, library, scenes } = await prepareArt(opts, director, enhanced);
+  const prompt = renderPlan(instructions,scenes,{...opts, models, count:1, asBatch:false, director, visualHistory:opts.history});
   await opts.onContext?.({ prompt, library, libraryVersion, instructionChars: instructions.length + positiveDescription.length + artContract.length });
   const r = await checkedPlan([
     prompt,
     await planSchema(models, SCHEMA, undefined, director),
     timeout(opts, 1), opts.launcher, selection(opts), { enhanced },
   ], json => validatePlan(json, {
-    composition: opts.composition, requireIntent: true, brief: opts.theme ?? "", lightFreedom: director === "freedom" && !enhanced,
-    models, collectionFormat, requireFrameProfiles: director === "freedom", requireAge: director === "classic",
+    scenes, requireIntent: true, lightFreedom: director === "freedom" && !enhanced,
+    models, requireFrameProfiles: director === "freedom", requireAge: director === "classic",
   }));
   return {
     ...(enhanced ? { deliveredTopics: r.deliveredTopics } : {}),
@@ -474,7 +490,7 @@ export function validateOutfits({ allocation, outfits, frames }: PromptPlan) {
   }
 }
 
-async function customPlan(opts: BatchOptions, models: readonly string[], freedom: string, library: PlanningContext["library"]): Promise<BatchResult> {
+async function customPlan(opts: BatchOptions, scenes: ScenePlan, models: readonly string[], freedom: string, library: PlanningContext["library"]): Promise<BatchResult> {
   const image = opts.order?.image;
   if (opts.count !== 1 || (!image && !opts.theme?.trim())) throw new CodexError("Missing or invalid custom order");
   const brief = `Custom Collection. Reference expected: ${image ? "yes" : "no"}.
@@ -507,7 +523,8 @@ Customer message (JSON): ${JSON.stringify(opts.theme ?? "")}`;
     requestedFrames: { type: ["integer", "null"] },
     ...schema.properties,
   };
-  const prompt = planPrompt(freedom, opts.theme, [], 1, undefined, models, true, opts.order?.taste, opts.order?.shotHistory, "", "freedom", "same-heroine", brief);
+  const prompt = renderPlan(freedom,scenes,{ theme:opts.theme, count:1, models, asBatch:true,
+    preferences:opts.order?.taste, visualHistory:opts.order?.shotHistory, director:"freedom", orderBrief:brief });
   await opts.onContext?.({ prompt, library, libraryVersion, instructionChars: freedom.length + positiveDescription.length + artContract.length });
   const r = await checkedPlan([prompt, { ...schema, properties, required: Object.keys(properties) },
     timeout(opts, Math.ceil(models.length / MAX_FRAMES)), opts.launcher, selection(opts), { isolated: true, enhanced: opts.enhanced, image, signal: opts.signal, onAttempt: opts.onAttempt }], json => {
@@ -518,7 +535,7 @@ Customer message (JSON): ${JSON.stringify(opts.theme ?? "")}`;
       throw new CodexError("Missing order analysis", "CODEX_INVALID_JSON");
     if (data.requestedFrames !== null && data.requestedFrames !== models.length)
       throw new CodexError("Requested count differs from selected frames", "CODEX_COUNT_CONFLICT");
-    const plans = validateBatch(json, 1, { composition: opts.composition, requireIntent: true, brief: opts.theme ?? "", models, custom: true, collectionFormat: "same-heroine", requireFrameProfiles: true });
+    const plans = validateBatch(json, 1, { scenes, requireIntent: true, models, custom: true, collectionFormat: "same-heroine", requireFrameProfiles: true });
     validateOutfits(plans[0]);
     return plans;
   });
@@ -530,7 +547,7 @@ export async function generateBatch(opts: BatchOptions): Promise<BatchResult> {
   const models = opts.models ?? autoMix(MAX_FRAMES);
   const director = opts.order ? "freedom" : opts.director ?? directorMode();
   const enhanced = director === "freedom" && opts.enhanced === true;
-  const { instructions, library } = await prepareArt(opts, director, enhanced, !!opts.order);
+  const { instructions, library, scenes } = await prepareArt(opts, director, enhanced, !!opts.order);
   let lookup = "";
   if (enhanced && opts.requireReference) {
     try {
@@ -540,24 +557,22 @@ export async function generateBatch(opts: BatchOptions): Promise<BatchResult> {
     }
   }
   const supplied = lookup ? { suppliedTopics: [...requiredTopics] } : {};
-  if (opts.order) return { ...await customPlan(opts, models, instructions + lookup, library), ...supplied };
+  if (opts.order) return { ...await customPlan(opts, scenes, models, instructions + lookup, library), ...supplied };
   const lib = opts.poses?.sample.length ? opts.poses : undefined;
-  const poseIds = lib ? listedIds(lib.sample, lib.catalogVersion, enhanced) : undefined;
-  // Each frame may only use ids that fit ITS explicit composition requirements (null = no requirements).
-  const listed = lib ? lib.sample.filter((p) => poseIds!.includes(p.id)) : [];
-  const perFrame = lib ? framePoseIds(listed, resolveComposition(effectiveComposition(opts.theme ?? "",opts.composition,models.length), models.length), models.length) : undefined;
-  const poseText = lib ? posePrompt(lib.sample, lib.catalogVersion, perFrame, lib.note, enhanced) : "";
-  const collectionFormat = resolveCollectionFormat(opts.collectionFormat, director);
-  const prompt = planPrompt(instructions + lookup, opts.theme, opts.avoid, opts.count, opts.composition, models, true, opts.preferences, opts.history, poseText, director, collectionFormat);
+  const offer = lib && (lib.offer ?? poseOffer(lib.sample,lib.catalogVersion,enhanced,scenes.resolved));
+  const poseIds = offer?.ids;
+  const poseText = offer ? renderPoseOffer(offer, lib?.note) : "";
+  const prompt = renderPlan(instructions + lookup,scenes,{...opts, models, asBatch:true, director,
+    visualHistory:opts.history, poseLibrary:poseText});
   await opts.onContext?.({ prompt, library, libraryVersion, instructionChars: (instructions + lookup).length + positiveDescription.length + artContract.length });
   const r = await checkedPlan([
     prompt,
     await batchSchema(opts.count, SCHEMA, models, poseIds, director),
     timeout(opts, opts.count), opts.launcher, selection(opts), { enhanced, signal: opts.signal, onAttempt: opts.onAttempt },
   ], json => validateBatch(json, opts.count, {
-    composition: opts.composition, requireIntent: true, brief: opts.theme ?? "", lightFreedom: director === "freedom" && !enhanced,
-    models, collectionFormat, requireFrameProfiles: director === "freedom", requireAge: director === "classic",
-    ...(poseIds ? { poseIds, framePoseIds: perFrame } : {}),
+    scenes, requireIntent: true, lightFreedom: director === "freedom" && !enhanced,
+    models, requireFrameProfiles: director === "freedom", requireAge: director === "classic",
+    ...(offer ? { poseIds:offer.ids, framePoseIds:offer.frames } : {}),
   }));
   return {
     ...(enhanced ? { deliveredTopics: r.deliveredTopics } : {}),

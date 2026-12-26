@@ -5,7 +5,7 @@ import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, resolve, sep } from "node:path";
 import { COMPOSITION_OPTIONS, type CompositionField, type Settings } from "./composition.ts";
 import { boosterOff, graphImageSize, type ComfyClient, type Graph } from "./comfy.ts";
-import { promptMismatch, type DepthApplied, type DepthNotApplied, type DepthReason, type DepthSpec, type Side } from "./depth.ts";
+import { promptMismatch, readPrompt, type DepthApplied, type DepthNotApplied, type DepthReason, type DepthSpec, type Side } from "./depth.ts";
 import { isModelId, type ImageModelId } from "./imageModels.ts";
 import { FREE_POSE, type PoseCatalog } from "./poses.ts";
 
@@ -241,8 +241,9 @@ export function decideFrame(input: FrameInput, lib: LibraryResult, env: DepthEnv
   const sized = forModel.filter((m) => size && m.size[0] === size[0] && m.size[1] === size[1]);
   if (!sized.length) return no("size-mismatch", `frame ${size ? size.join("x") : "unknown"}, map ${forModel[0].size.join("x")}`);
   let first: FrameDecision | undefined;
+  const reading = readPrompt(input.positive);
   for (const m of sized) {
-    const mm = promptMismatch(specOf(m), input.positive, input.requirements);
+    const mm = promptMismatch(specOf(m), reading, input.requirements);
     if (!mm) {
       if (!env || env.error) return no("comfy-unavailable", env?.error);
       if (!env.nodes) return no("nodes-unavailable");

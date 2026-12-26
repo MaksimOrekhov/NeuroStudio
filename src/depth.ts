@@ -366,13 +366,13 @@ export interface Mismatch {
  * Does this frame (its explicit composition requirements and its prompt) fit the map? null = it fits.
  * Order: what the user required, then what the prompt says, then whether the two agree, then the hand side.
  */
-export function promptMismatch(spec: DepthSpec, positive: string, req: Settings = {}): Mismatch | null {
+export function promptMismatch(spec: DepthSpec, positive: string | PromptReading, req: Settings = {}): Mismatch | null {
   if (req.pose && !spec.poses.includes(req.pose)) return { reason: "pose-mismatch", detail: `required pose ${req.pose}` };
   if (req.orientation && !spec.views.includes(req.orientation)) return { reason: "view-mismatch", detail: `required view ${req.orientation}` };
   if (req.framing && !spec.crops.includes(req.framing)) return { reason: "crop-mismatch", detail: `required shot size ${req.framing}` };
   if (req.viewpoint && !spec.viewpoints.includes(req.viewpoint)) return { reason: "viewpoint-mismatch", detail: `required viewpoint ${req.viewpoint}` };
 
-  const r = readPrompt(positive);
+  const r = typeof positive === "string" ? readPrompt(positive) : positive;
   if (!r.structured) return { reason: "prompt-unstructured" };
   if (r.posture === null) return { reason: "pose-unclear", detail: "no posture stated" };
   if (r.posture !== spec.posture) return { reason: "pose-mismatch", detail: `the prompt does not describe a ${spec.posture} pose only` };
