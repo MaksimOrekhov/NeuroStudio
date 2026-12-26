@@ -1,7 +1,7 @@
 // NS-027: Adaptive Depth Conditioning — the pure part (no Node imports: the web UI uses it too).
 // Conditioning records, the reasons Depth was not applied, and a strict, fail-closed reading of a frame prompt
 // (view, shot size, viewpoint, posture, side of the hand on the hip) against what one depth map supports.
-import { fitsCrops, type ResolvedSettings } from "./composition.ts";
+import { fitsCrops, type ResolvedSettings } from "./composition";
 
 /** "off": the run is exactly as before NS-027 (default). "auto": apply a verified map when the planned pose and the frame fit it. */
 export const DEPTH_MODES = ["off", "auto"] as const;
