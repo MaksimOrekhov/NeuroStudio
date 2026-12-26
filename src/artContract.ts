@@ -247,12 +247,17 @@ export function requirements(brief: string, automatic?: { count: number; composi
 export function effectiveComposition(brief: string, c: Composition | undefined, count: number) {
   if (!c?.global?.framing || c.global.framing === "auto") return c;
   const defaults = requirements(brief, { count, composition:c }).defaults!;
-  const scenes = defaults.map((d,i) => {
-    const scene = c.scenes?.[i];
-    return d.crop && (!scene?.framing || scene.framing === "inherit")
-      ? { ...scene, framing: d.crop } : scene ?? {};
+  const scenes = [...(c.scenes ?? [])];
+  let changed = false;
+  defaults.forEach((d,i) => {
+    const scene = scenes[i];
+    if (d.crop && d.crop !== c.global?.framing && (!scene?.framing || scene.framing === "inherit")) {
+      while (scenes.length <= i) scenes.push({});
+      scenes[i] = { ...scene, framing: d.crop };
+      changed = true;
+    }
   });
-  return { ...c, scenes };
+  return changed ? { ...c, scenes } : c;
 }
 
 // Freeze the resolved scene in its sidecar. A replay uses the original scene
@@ -292,7 +297,7 @@ export function sceneRules(r: Requirements, frame: number, intent?: Intent, fram
   return result;
 }
 
-export function castDirection(r: Requirements, format?: CollectionFormat) {
+export function castDirection(r: Requirements, format?: CollectionFormat): string {
   if (r.scenes) return castDirection({ ...r, scenes: undefined }, format) + " Apply each local override only to its specified scene and trait. Retain other global requirements and the collection format.";
   if (r.separate && !r.alternating) return "Show the requested heroines separately. Follow any specified order.";
   if (r.together) return "Show two adult women together in every frame. Describe each adult woman separately with her own age, features, clothes and position, and show their interaction. Omit solo tags. Keep the requested pair across the series." +
