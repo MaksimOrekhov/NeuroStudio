@@ -1,3 +1,4 @@
+import { clauses } from "./sceneIntent.ts";
 import { resolveComposition, type Composition } from "./composition.ts";
 
 const crops = {
@@ -12,9 +13,41 @@ const crops = {
 type Crop = keyof typeof crops;
 const tight: Crop[] = ["face_close_up","head_and_shoulders","chest_up","waist_up"];
 const lower = /\b(?:lower abdomen|lower belly|(?:to|through|at) (?:her |the )?(?:upper )?hips|hips?[- ]up|(?:upper )?hips (?:visible|in (?:the )?frame)|three[- ]quarter length)\b/i;
-const eye = /\b(?:(?<!no )(?<!avoid )(?<!without )direct eye contact|(?:looks?|looking|gazes?|gazing|eyes|gaze|staring|glancing|stares?) (?:straight |directly )?(?:at|into|towards?) (?:the )?(?:viewer|lens|us|you)|(?:eyes|gaze) (?:meet|meets|meeting|locked on|fixed on|lock onto) (?:the )?viewer|meets? (?:the )?viewer['’]s (?:eyes|gaze))\b/i;
-const averted = /\b(?:(?:look(?:s|ing)?|glanc(?:es|ing)|gaz(?:es|ing)|eyes|gaze) (?:turned |directed |fixed |cast )?(?:away|aside|down(?:ward)?|up(?:ward)?|sideways|off[- ]screen|into the distance|to (?:the )?(?:side|left|right)|past (?:the )?viewer)|averted (?:gaze|eyes)|(?:eyes|gaze) (?:fixed |focused )?on (?!the viewer)|(?:looking|gazing|glancing|looks|gazes) (?:directly )?at (?!the viewer|the lens|viewer|you|us)|(?:eyes|gaze) (?:averted|lowered)|sideways gaze|eyes (?:gently )?(?:closed|shut)|closed eyes|(?:no|avoiding|without) (?:direct )?eye contact)\b/i;
+const eye = /\b(?:direct eye contact|(?:looks?|looking|gazes?|gazing|eyes|gaze|staring|glancing|stares?) (?:straight |directly )?(?:back )?(?:over (?:her |the )?shoulder )?(?:at|into|towards?) (?:the )?(?:viewer|lens|us|you)|(?:eyes|gaze) (?:meet|meets|meeting|locked on|fixed on|lock onto) (?:the )?viewer|meets? (?:the )?viewer['’]s (?:eyes|gaze))\b/i;
+const averted = /\b(?:(?:look(?:s|ing)?|glanc(?:es|ing)|gaz(?:es|ing)|eyes|gaze) (?:turned |directed |fixed |cast )?(?:away|aside|down(?:ward)?|up(?:ward)?|sideways|off[- ]screen|into the distance|to (?:the )?(?:side|left|right)|past (?:the )?viewer)|averted (?:gaze|eyes)|(?:eyes|gaze) (?:fixed |focused )?on (?!the viewer)|(?:looking|gazing|glancing|looks|gazes) (?:directly )?at (?!the viewer|the lens|viewer|you|us)|(?:eyes|gaze) (?:averted|lowered)|sideways gaze)\b/i;
 const closed = /закры\p{L}* глаз|глаза закры|зажмур|eyes (?:gently )?(?:closed|shut)|closed eyes/iu;
+// Use the same signed evidence for the brief and the final positive. A denied
+// direction can constrain a brief, but cannot prove a visible direction.
+function gazeEvidence(text: string) {
+  const normalized = text.replace(/\b(?:doesn|isn|don|won|shouldn|wouldn)['’]t\b/gi, "not")
+    .replace(/\b(?:avoids?|avoiding)\b/gi, "avoid")
+    .replace(/\b(?:and|but)\b|(?<!\p{L})и(?!\p{L})/giu, ",");
+  const parts = clauses(normalized, part => eye.test(part) || averted.test(part) || closed.test(part) || directRu.test(part) || awayRu.test(part));
+  const yes = parts.filter(c => !c.negative).map(c => c.part).join(". ");
+  const no = parts.filter(c => c.negative).map(c => c.part).join(". ");
+  return {
+    contact: eye.test(yes) || directRu.test(yes),
+    away: averted.test(yes) || awayRu.test(yes),
+    shut: closed.test(yes),
+    denyContact: eye.test(no) || directRu.test(no) || /\beye contact\b/i.test(no),
+    denyAway: averted.test(no) || awayRu.test(no),
+    denyClosed: closed.test(no),
+  };
+}
+
+const directRu = /(?:взгляд|смотр\p{L}*|гляд\p{L}*) (?:прямо )?(?:на зрител|в камеру|в объектив)|зрительн\p{L}* контакт/iu;
+const awayRu = /(?:взгляд|смотр\p{L}*|гляд\p{L}*) (?:в сторону|вдаль|вниз|вверх|на (?!зрител|камеру))/iu;
+
+export function gazeWish(text: string): SceneDefaults["gaze"] {
+  const g = gazeEvidence(text);
+  if (g.shut) return "closed";
+  if (g.contact) return "direct";
+  if (g.away) return "away";
+  if (g.denyContact) return "no-contact";
+  if (g.denyAway || g.denyClosed) return "direct";
+  return undefined;
+}
+
 const clothing = /\b(?:hold|grip|lift|tug|pull|gather|pinch|clutch|hitch|stretch|rais|draw)\w*\b (?:up |at |on |back )?(?:the |her |a |an )?(?!(?:arms?|hands?|head|chin|gaze)\b)(?:[\w-]+ ){0,3}\b(?:hem(?:line)?|skirt|dress|fabric|cloth|gown|blouse|lapel|shirt|sleeve)\b/i;
 const prop = /\b(?:hold(?:s|ing)?|carr(?:ies|ying)|clutch(?:es|ing)?|grip(?:s|ping)?|hug(?:s|ging)?|cradl(?:es|ing)?) (?!hands\b|(?:her |the )?(?:viewer|gaze|head|breath|pose|arms?|hands?|chin|balance|shoulders?|back|body|torso|elbows?|wrists?)\b)|\b(?:in|from) (?:her |his |the )?(?:left |right |one |both )?hands?\b|\b(?:bow|bag|glass|cup|sword|violin|phone|book|flower) in her (?:left|right)\b/i;
 const limbPosition = /\b(?:hands?|(?:fore)?arms?|elbows?|palms?|wrists?|fingers?|fingertips?) (?:are |is )?(?:naturally |lightly |loosely |gently )?(?:rest|hang|drap|relax|swing|bent|raised|cross|fold|clasp|spread|fall|trail|tuck|extend|lift|support|lean|touch|reach|lie|lies|laid|placed|press|flow|curve|out|off|below|behind|by|at|along|on|against|in|over|beside|across|around|free|loose|open|down|up|away|near|under|above|to)\w*\b/i;
@@ -22,7 +55,7 @@ const positionedLimb = /\b(?:resting|rests|leaning|leans|relaxed|loose|bent|fold
 
 export interface SceneDefaults {
   crop?: Crop;
-  gaze?: "closed" | "away" | "free";
+  gaze?: "direct" | "closed" | "away" | "no-contact" | "free";
   prop?: boolean;
   garment?: boolean;
   hidden?: boolean;
@@ -30,7 +63,7 @@ export interface SceneDefaults {
 }
 
 // Exceptions come from author input, never from the generated positive or intent.
-export function wishes(text: string, yes: string): SceneDefaults {
+export function wishes(text: string, yes: string, gaze: SceneDefaults["gaze"]): SceneDefaults {
   const result: SceneDefaults = {};
   if (/по пояс|до талии|waist[- ]up/i.test(yes)) result.crop = "waist_up";
   else if (/по грудь|до груди|chest[- ]up|bust portrait/i.test(yes)) result.crop = "chest_up";
@@ -38,9 +71,7 @@ export function wishes(text: string, yes: string): SceneDefaults {
   else if (/крупн\p{L}* (?:план|портрет)|только лицо|close[- ]?up|headshot|tight portrait/iu.test(yes)) result.crop = "face_close_up";
   else if (/полный рост|full[- ](?:body|length)/i.test(yes)) result.crop = "full_body";
   if (/крыл|\bwings?\b/i.test(yes)) result.wings = true;
-  if (eye.test(yes) || /(?:взгляд|смотрит) (?:прямо )?на зрителя/i.test(yes)) result.gaze = undefined;
-  else if (closed.test(yes)) result.gaze = "closed";
-  else if (averted.test(yes) || /(?:взгляд|смотр\p{L}*|глядит) (?:в сторону|вдаль|вниз|вверх|на (?!зрителя|камеру))|не смотрит на зрителя|без зрительного контакта/iu.test(text)) result.gaze = "away";
+  if (gaze) result.gaze = gaze;
   else if (/профил|со спины|вид сзади|side profile|strict profile|rear view|back view/i.test(yes)) result.gaze = "free";
   if (/рук\p{L}* (?:за кадром|вне кадра)|рук не видно|hands out of (?:the )?frame/iu.test(text)) result.hidden = true;
   if (clothing.test(yes) || /(?:держ|тян|поднима|приподн|подтяг|натяг|сжима)\p{L}* [^,.]{0,30}(?:подол|плать|ткан|юбк|рукав)/iu.test(yes)) result.garment = true;
@@ -65,8 +96,12 @@ export function sceneViolations(text: string, d: SceneDefaults) {
   const wrongCrop = d.crop ? !crops[d.crop].test(text) || short !== tight.includes(d.crop) : !long || short;
   if (wrongCrop || (short && long))
     errors.push(d.crop ? "respect requested crop: " + d.crop : "show lower abdomen or lower, avoid tight crops");
-  if (!d.gaze && (!eye.test(text) || averted.test(text))) errors.push("give direct eye contact without contradictory gaze");
-  if ((d.gaze === "closed" && !closed.test(text)) || ((d.gaze === "closed" || d.gaze === "away") && eye.test(text)))
+  const g = gazeEvidence(text);
+  if ((!d.gaze || d.gaze === "direct") && (!g.contact || g.away || g.shut || g.denyContact))
+    errors.push("give direct eye contact without contradictory gaze");
+  if ((d.gaze === "closed" && (!g.shut || g.contact || g.denyClosed)) ||
+      (d.gaze === "away" && (g.contact || !g.away || g.shut)) ||
+      (d.gaze === "no-contact" && (g.contact || !(g.away || g.shut || g.denyContact))))
     errors.push("respect requested gaze");
   const fabric = clothing.test(text);
   const held = prop.test(text.replace(clothing, ""));

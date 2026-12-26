@@ -1,5 +1,5 @@
 import type { Composition } from "./composition.ts";
-import { resolveDefaults, wishes, sceneViolations, type SceneDefaults } from "./sceneDefaults.ts";
+import { gazeWish, resolveDefaults, wishes, sceneViolations, type SceneDefaults } from "./sceneDefaults.ts";
 import { clauses, scopeBrief, validIntent, type Intent } from "./sceneIntent.ts";
 import type { CollectionFormat } from "./collectionFormat.ts";
 
@@ -157,7 +157,8 @@ function explicit(text: string, defaults?: SceneDefaults): Requirements {
   });
   const yes = parts.filter(c => !c.negative).map(c => c.part).join(". ");
   const no = parts.filter(c => c.negative).map(c => c.part).join(". ");
-  if (defaults) Object.assign(defaults, wishes(text, yes));
+  const gaze = gazeWish(rest);
+  if (defaults) Object.assign(defaults, wishes(text, yes, gaze));
   const alternating = /по очереди|череду|попеременно|alternat(?:e|ing)|take turns/i.test(yes);
   // Negating co-presence changes grouping, not the requested cast or order.
   const excludedTogether = /вместе|в (?:одном|общем) (?:кадре|снимке)|\btogether\b|in (?:one|the same|a single) (?:frame|shot|image|picture)/iu.test(no);
@@ -167,8 +168,10 @@ function explicit(text: string, defaults?: SceneDefaults): Requirements {
   const solo = pair.test(no) || /одна (?:взрослая )?(?:героин|девуш|женщин)|\b(?:solo|one (?:adult )?woman|alone)\b/i.test(yes);
   const continuous = /одн[ау] и т[ау] же|одной и той же|same (?:woman|heroine)|трансформац|transformation/i.test(yes);
   const required = (Object.keys(cues) as Cue[]).filter(k =>
-    (together || sizes.includes(k) || ["profile","unsmiling","throne","away"].includes(k))
-    && cues[k][0].test(k === "unsmiling" || k === "away" ? text : yes));
+    // v4 resolves gaze once per scene, including local overrides. Keep the older cue for legacy callers.
+    k === "away" ? !defaults && cues.away[0].test(text) && (gaze === "away" || gaze === "no-contact") :
+    (together || sizes.includes(k) || ["profile","unsmiling","throne"].includes(k))
+    && cues[k][0].test(k === "unsmiling" ? text : yes));
   const smile = /с улыбкой|улыбается|\b(?:smiling|smiles|with a smile)\b/i.test(yes);
   if (smile && !required.includes("smiles")) required.push("smiles");
   if (required.includes("waist") || required.includes("full")) {
@@ -201,7 +204,9 @@ export function requirements(brief: string, automatic?: { count: number; composi
     const own = explicit(body, automatic && (overrides[+key] = {}));
     const resize = own.required.some(k => sizes.includes(k));
     const recast = own.castSpecified;
-    const keep = (k: Cue) => !(k === "unsmiling" && own.required.includes("smiles"))
+    const localGaze = !automatic && gazeWish(body);
+    const keep = (k: Cue) => !(k === "away" && localGaze)
+      && !(k === "unsmiling" && own.required.includes("smiles"))
       && !(k === "smiles" && own.required.includes("unsmiling"))
       && !(resize && sizes.includes(k)) && !own.forbidden?.includes(k)
       && !(recast && !own.together && !["profile","unsmiling","smiles","throne","away",...sizes].includes(k));
