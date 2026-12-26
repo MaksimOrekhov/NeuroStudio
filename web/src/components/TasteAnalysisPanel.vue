@@ -45,7 +45,7 @@ function planningLabel(f: TasteFinding, proposal = false) {
     return view.value?.proposedPlannerIds?.includes(f.id) ? "Подходит для запроса после принятия" : "Не входит в предварительную сводку";
   }
   if (!props.enabled) return "Профиль выключен";
-  return props.selected.includes(f.id) ? "Входит в следующий запрос" : "Не передаётся планировщику";
+  return props.selected.includes(f.id) ? "Входит в предварительную сводку" : "Не передаётся планировщику";
 }
 const selectedVersion = computed(() => view.value?.history.find(v => v.id === history.value));
 const comparison = computed(() => {

@@ -297,10 +297,10 @@ export function technicalTasteRisks(version?: TasteVersion) {
 }
 
 /** Use the same context and budget in the UI preview and the actual planner call. */
-export function acceptedTasteContext(version: TasteVersion, explicit: readonly { text: string }[]) {
+export function acceptedTasteContext(version: TasteVersion, explicit: readonly { id?: string; text: string }[]) {
   const entries: { line: string; id?: string }[] = explicit.flatMap(v => {
     const text = safeTasteText(v.text, 140, true);
-    return text ? [{ line: "User-stated: " + text }] : [];
+    return text ? [{ line: "User-stated: " + text, id:v.id }] : [];
   });
   const rank = (f: TasteFinding) => f.manual || f.pinned ? 0 : f.confidence === "confirmed" ? 1 : f.confidence === "probable" ? 2 : 3;
   const findings = version.findings.filter(f => !f.excluded && findingTrack(f) === "artistic"

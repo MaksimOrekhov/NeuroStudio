@@ -15,13 +15,13 @@ import { DEPTH_DIR, MapIdentityError, adapterInstructions, appliedRecord, decide
 import type { PromptPlan } from "../src/promptPlan.ts";
 import { MAX_FRAMES, autoMix, type ImageModelAssignment, type ImageModelId } from "../src/imageModels.ts";
 import { RunCancelled, runErrorCode, type ErrorCode } from "../src/errors.ts";
-import { effectiveComposition } from "../src/artContract.ts";
+import { effectiveComposition, requirements } from "../src/artContract.ts";
 import { planningHistory } from "./collections.ts";
 import type { ArtDirection } from "../src/artDirection.ts";
 import { libraryVersion } from "../src/referenceLibrary.ts";
 import { tasteContext } from "./taste.ts";
 import { buildPreferenceContext } from "./promptEvolution.ts";
-import { creativeMemory, saveCreativeMemory, shotMemory } from "../src/creativeMemory.ts";
+import { plannerHints, creativeMemory, saveCreativeMemory, shotMemory } from "../src/creativeMemory.ts";
 import { loadVisualHistory } from "../src/visualHistory.ts";
 import { writeAtomic } from "../src/persistence.ts";
 import { RegenError, loadSource, parseFrame, parsePositive, parseVariant, frameCountOf, prepareRegenDepth, reserve, runRegeneration } from "../src/regenerate.ts";
@@ -474,7 +474,7 @@ export class AutopilotRunner {
       // NS-020: Preference Memory is built by local code only (no Codex). If that fails the run goes on WITHOUT it and says so
       // (state.evolution + the snapshot); it never pretends to have been applied.
       const evo: { enabled: boolean; applied: boolean; reason?: string; error?: string } = { enabled: promptEvolution, applied: false };
-      const taste = await tasteContext(collectionsDir, collectionFormat, batchesDir);
+      const taste = await tasteContext(collectionsDir, collectionFormat, batchesDir, theme);
       await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: false }, null, 2));
       batch.personalization.tasteApplied = !!taste.text;
       let preferences = taste.text;
@@ -485,7 +485,7 @@ export class AutopilotRunner {
       if (promptEvolution && taste.enabled === false) {
         try {
           ctx = await (this.deps.preferenceContext ?? buildPreferenceContext)(collectionsDir, undefined, enhanced, batchesDir);
-          preferences = ctx.text;
+          preferences = plannerHints(ctx.text, requirements(theme ?? ""));
           evo.applied = preferences.length > 0;
           if (!evo.applied) evo.reason = ctx.memory.status === "empty" ? "no ratings yet" : "not enough consistent data yet";
         } catch (e) {

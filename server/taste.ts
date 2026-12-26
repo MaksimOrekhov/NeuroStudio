@@ -1,3 +1,5 @@
+import { requirements } from "../src/artContract.ts";
+import { plannerHints } from "../src/creativeMemory.ts";
 import { usableFindings } from "./history.ts";
 import { acceptedTaste, acceptedTasteContext } from "./tasteRefresh.ts";
 import type { TasteVersion } from "../src/tasteAnalysis.ts";
@@ -95,7 +97,7 @@ async function upgrade(dir: string, state: State, h: History) {
   }
 }
 
-function describe(state: State, h: History, format: CollectionFormat, approved?: TasteVersion) {
+function describe(state: State, h: History, format: CollectionFormat, approved?: TasteVersion, theme = "") {
   if (approved) approved = { ...approved, findings: usableFindings(approved.findings,
     new Set(h.collections.map(c => c.id)), h.blocked) };
   const p = state.profile;
@@ -160,9 +162,20 @@ function describe(state: State, h: History, format: CollectionFormat, approved?:
   const legacy = selectTaste(findings, analyzed, format);
   const profile = summarizeTaste(libraryRatings(h.collections), state.explicit ?? [], state.excludedSignals ?? []);
   const acceptedContext = acceptedTasteContext(approved ?? { id: 0, at: "", findings: [] }, profile.explicit);
-  const preview = approved || profile.explicit.length ? acceptedContext.text : legacy.preview;
-  const selected = approved ? acceptedContext.ids
-    : profile.explicit.length ? profile.explicit.map(v => v.id) : legacy.selected;
+  // Both renderers produce a header and one line per selected id. Keep
+  // provenance through the same filter as stdin. A header alone isn't advice.
+  const current = approved || profile.explicit.length;
+  const [header, ...lines] = (current ? acceptedContext.text : legacy.preview).split("\n");
+  const ids = current ? acceptedContext.ids : legacy.selected;
+  const rules = requirements(theme);
+  const selected: string[] = [];
+  const kept = lines.filter((line,i) => {
+    if (!plannerHints(line, rules)) return false;
+    selected.push(ids[i]);
+    return true;
+  });
+  const preview = kept.length ? [header,...kept].join("\n") : "";
+  for (const f of findings) f.selected = !current && selected.includes(f.key);
   const unmatched = Object.keys(state.edits).filter(key => !findings.some(f => f.key === key));
   const stats = { ...h.stats, pending: changed.size, removed, pendingChoices, invalid: invalid.length,
     applied: state.enabled ? selected.length : 0 };
@@ -185,13 +198,13 @@ export async function tasteView(dir: string, format: CollectionFormat = "free", 
   return describe(state, history, format, await acceptedTaste(dir));
 }
 
-export async function tasteContext(dir: string, format: CollectionFormat = "free", batches?: string) {
+export async function tasteContext(dir: string, format: CollectionFormat = "free", batches?: string, theme?: string) {
   try {
     const state = await load(dir);
     if (!state.enabled) return { enabled: false, built: !!state.profile, reason: "disabled", format, selected: [], text: "", error: state.error };
     const h = await tasteEvidence(dir, batches);
     await upgrade(dir, state, h);
-    return describe(state, h, format, await acceptedTaste(dir)).context;
+    return describe(state, h, format, await acceptedTaste(dir), theme).context;
   } catch (e) {
     return { enabled: null, built: false, reason: "error", format, error: (e as Error).message, selected: [], text: "" };
   }

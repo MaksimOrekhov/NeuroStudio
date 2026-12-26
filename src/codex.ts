@@ -1,7 +1,7 @@
 import { intentInstructions, intentSchema } from "./sceneIntent.ts";
 import { readFileSync } from "node:fs";
 import { effectiveComposition, advisory, artContract, castDirection, readContract, requirements } from "./artContract.ts";
-import { cleanHints } from "./creativeMemory.ts";
+import { plannerHints } from "./creativeMemory.ts";
 import { guidance, type ArtDirection } from "./artDirection.ts";
 import { libraryVersion, sampleLibrary } from "./referenceLibrary.ts";
 import { deliveredTopics, prepareSkill, requiredMaterial, requiredTopics, skillError } from "./animaSkill.ts";
@@ -86,7 +86,7 @@ export async function artisticInstructions(director: Director, enhanced = false,
 export function planPrompt(instructions: string, theme?: string, avoid: string[] = [], count = 1, composition?: Composition, models?: readonly string[], asBatch = count > 1, preferences = "", visualHistory = "", poseLibrary = "", director: Director = "classic", collectionFormat?: CollectionFormat, orderBrief?: string): string {
   const rules = requirements(theme ?? "");
   composition = effectiveComposition(theme ?? "", composition, models?.length ?? MAX_FRAMES);
-  preferences = advisory(cleanHints(preferences), rules);
+  preferences = plannerHints(preferences, rules);
   visualHistory = advisory(visualHistory, rules);
   avoid = avoid.filter(title => advisory(title, rules));
   if (rules.alternating && models?.length === 1) throw new PlanError("Для чередования героинь нужны минимум два кадра.");

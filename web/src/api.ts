@@ -133,7 +133,7 @@ export interface RunState {
   titles?: string[];
   codex?: { model?: string; reasoningEffort?: string };
   /** NS-020: what Prompt Evolution did for this run. */
-  taste?: { enabled: boolean | null; reason: string; error?: string; text: string };
+  taste?: { stats?: { applied: number }; enabled: boolean | null; reason: string; error?: string; text: string };
   evolution?: { enabled: boolean; applied: boolean; reason?: string; error?: string };
   /** NS-026: pose selection mode (absent = free). */
   poseSelection?: "free" | "auto";

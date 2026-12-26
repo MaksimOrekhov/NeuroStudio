@@ -66,7 +66,7 @@ async function main() {
     console.log("Asking Codex for a plan (1 request)...");
     const director = directorMode();
     const collectionFormat = resolveCollectionFormat(opt("--format"), director);
-    const taste = await tasteContext(collectionsDir, collectionFormat);
+    const taste = await tasteContext(collectionsDir, collectionFormat, undefined, theme);
     const traces = join(root, "output/cli-planning");
     await mkdir(traces, { recursive: true });
     const trace = await mkdtemp(join(traces, Date.now().toString(36) + "-"));
