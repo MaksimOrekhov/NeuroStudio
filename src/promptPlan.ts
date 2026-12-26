@@ -1,3 +1,4 @@
+import type { Composition } from "./composition.ts";
 import { type Intent, validIntent } from "./sceneIntent.ts";
 import { requirements, sceneRules, seriesViolations, violations, type Requirements } from "./artContract.ts";
 import { isCollectionFormat, type CollectionFormat } from "./collectionFormat.ts";
@@ -49,6 +50,8 @@ export interface ValidateOptions {
   /** Present only for newly composed plans, including an empty brief. */
   brief?: string;
   requireIntent?: boolean;
+  /** New automatic requests only. Replays use the saved contract. */
+  composition?: Composition;
   custom?: boolean;
   lightFreedom?: boolean;
   /**
@@ -91,10 +94,11 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
   const errs: string[] = [];
   const artErrors: string[] = [];
   const p = x as PromptPlan;
-  const artRequirements = opts.brief !== undefined ? requirements(opts.brief) : p?.artRequirements;
   const str = (v: unknown) => typeof v === "string" && v.trim().length > 0;
   const v3 = opts.models !== undefined;
   const n = v3 ? opts.models!.length : 4;
+  const artRequirements = opts.brief !== undefined
+    ? requirements(opts.brief, { count: n, composition: opts.composition }) : p?.artRequirements;
   if (!p || typeof p !== "object") throw new PlanError("plan is not an object");
   if (v3 && (n < 1 || n > (opts.custom ? CUSTOM_FRAMES : MAX_FRAMES) || !opts.models!.every(isModelId))) throw new PlanError(`invalid model assignment: ${JSON.stringify(opts.models)}`);
   if (p.collectionFormat !== undefined && !isCollectionFormat(p.collectionFormat)) errs.push("invalid collectionFormat");

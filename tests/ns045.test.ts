@@ -288,7 +288,7 @@ test("real subprocess boundary: distinct attachments, isolated instructions, fai
     }
   };
   const pair = await Promise.all([run(1), run(2)]);
-  assert.deepEqual(pair[0].plans[0], { ...plan, artRequirements: requirements("Silver hair"), collectionFormat: "same-heroine" });
+  assert.deepEqual(pair[0].plans[0], { ...plan, artRequirements: { ...requirements("Silver hair"), version: 4, defaults: models.map(() => ({})) }, collectionFormat: "same-heroine" });
   await assert.rejects(run(3, "fail"), { code: "CODEX_VISION_FAILED" });
   await writeFile(response, JSON.stringify({ ...output, requestedFrames: 19 }));
   await assert.rejects(run(4), { code: "CODEX_COUNT_CONFLICT" });

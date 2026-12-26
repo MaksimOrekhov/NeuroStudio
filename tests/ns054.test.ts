@@ -39,7 +39,7 @@ function check(brief: string, shots: string[], alternating = false) {
   const models = shots.map(() => "duskrose");
   const plan = planV3("Scenes", models);
   plan.frames.forEach((f,i) => {
-    f.positive = shots[i] + ", moment " + i;
+    f.positive = shots[i] + ", direct eye contact, arms relaxed, " + (shots[i].includes("waist-up") || shots[i].includes("full body") ? "" : "knee-up, ") + "moment " + i;
     f.intent!.cast = ["blonde", "brunette"].filter(x => shots[i].includes(x));
     f.intent!.alternating = alternating;
     f.intent!.shot = shots[i] === full ? "full" : shots[i] === waist ? "waist" : "free";

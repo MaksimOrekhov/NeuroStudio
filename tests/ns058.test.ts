@@ -9,7 +9,7 @@ import { buildJobs, checkArtwork } from "../src/collection.ts";
 import { loadWorkflow } from "../src/comfy.ts";
 
 const waist = "waist-up portrait", full = "full-body", pair = " with an adult woman, 31 years old, blonde";
-const base = "adult woman, 27 years old, chestnut bob, large breasts, natural proportions, ";
+const base = "adult woman, 27 years old, chestnut bob, direct eye contact, relaxed arms, large breasts, natural proportions, ";
 function check(brief: string, shots: string[], excludeFull = false) {
   const models = shots.map(() => "crimson-oath-v03");
   const plan = planV3("Boundary", models);
@@ -33,13 +33,13 @@ test("scope distinguishes restrictive coordination from an unfinished predicate"
     job.graph["90:77"].inputs.text = base + full;
     assert.throws(() => checkArtwork(job.graph,sceneRules(plan.artRequirements!,1)), /forbidden shot: full/);
     for (const brief of ["Не хочу, чтобы две девушки были" + sep + "в полный рост", "Без кадра в полный рост" + sep + "две девушки вместе"]) {
-      check(brief,[waist + pair],flag);
+      check(brief,["knee-up" + pair],flag);
       assert.throws(() => check(brief,[full + pair],flag), /forbidden shot: full/);
       assert.throws(() => check(brief,[waist],flag), /show both adult women/);
     }
     const local = "Первая сцена " + crop + ". Вторая сцена без кадра в полный рост и без улыбки";
-    check(local,[waist,"headshot"],flag);
-    assert.throws(() => check(local,[waist,"headshot, smiling"],flag), /frames\[1\] respect brief: unsmiling/);
+    check(local,[waist,"knee-up"],flag);
+    assert.throws(() => check(local,[waist,"knee-up, smiling"],flag), /frames\[1\] respect brief: unsmiling/);
     assert.throws(() => check(local,["headshot",waist],flag), /frames\[0\] respect brief: waist/);
     assert.throws(() => check(local,[waist,full],flag), /frames\[1\] forbidden shot: full/);
   }
@@ -47,7 +47,7 @@ test("scope distinguishes restrictive coordination from an unfinished predicate"
 
 test("automatic figure defaults, explicit requests and v2 graph replay", async () => {
   const graph = await loadWorkflow("workflows/anima-crimson-oath.api.json");
-  const plan = check("", [waist]);
+  const plan = check("", ["knee-up"]);
   const frame = plan.frames[0];
   const validate = (brief = "") => validatePlan(plan, { brief, requireIntent: true, models: [frame.model] });
   const original = frame.positive;

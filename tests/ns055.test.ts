@@ -14,7 +14,7 @@ const base = "adult woman, 28 years old, large breasts, natural proportions, che
 function check(brief: string, text: string, shot: Shot = "free", pair = false) {
   const plan = planV3("Scope", models);
   const f = plan.frames[0];
-  f.positive = text;
+  f.positive = text + ", arms relaxed" + (text.includes("profile") ? "" : ", direct eye contact") + (shot === "free" ? ", knee-up" : "");
   f.intent!.shot = shot;
   f.intent!.expression = "neutral";
   if (pair) f.intent!.cast.push("blonde");
@@ -48,7 +48,7 @@ test("global crop and local expression exception survive graph assembly", async 
   const plan = planV3("Expression", models);
   const brief = "В полный рост без улыбки. Вторая сцена с улыбкой.";
   plan.frames.forEach((f,i) => {
-    f.positive = base + ", full body, " + (i ? "smiling" : "neutral expression");
+    f.positive = base + ", arms relaxed, direct eye contact, full body, " + (i ? "smiling" : "neutral expression");
     f.intent!.expression = i ? "smiling" : "neutral";
   });
   const result = validatePlan(plan,{brief,models,requireIntent:true});
@@ -63,13 +63,13 @@ test("global crop and local expression exception survive graph assembly", async 
   assert.throws(() => validatePlan(plan,{brief,models,requireIntent:true}));
 });
 
-test("version three blocks standalone amplifier in new prompts only", async () => {
+test("current contract blocks standalone amplifier in new prompts only", async () => {
   const plan = check("",base);
   for (const value of ["voluptuous","VOLUPTUOUS","(Voluptuous:1.2)","huge breast","huge breasts"])
     assert.throws(() => check("",base + ", " + value));
   assert.throws(() => check("",base.replace("large breasts","huge breasts")));
   assert.throws(() => check("",base.replace("large breasts","")));
-  assert.equal(plan.artRequirements!.version,3);
+  assert.equal(plan.artRequirements!.version,4);
   plan.artRequirements!.version = 1;
   delete plan.frames[0].intent;
   plan.frames[0].positive = base.replace("large breasts", "huge breast") + ", voluptuous";

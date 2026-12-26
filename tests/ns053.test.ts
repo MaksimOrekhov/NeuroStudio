@@ -12,9 +12,9 @@ import { validatePlan } from "../src/promptPlan.ts";
 import { planV3 } from "./fixtures/strictPlan.ts";
 import { reliabilityEnv, H } from "./fixtures/reliability.ts";
 
-const single = "adult woman, 27 years old, large breasts, natural proportions, long hair, blue silk dress";
+const single = "adult woman, 27 years old, large breasts, natural proportions, long hair, blue silk dress, head to upper hips, arms relaxed, direct eye contact";
 const casino = "Две эффектные взрослые девушки вместе за покерным столом в роскошном казино. Длинноволосая блондинка в красном вечернем платье и коротковолосая брюнетка в чёрном. Хитрые улыбки, игральные карты.";
-const dual = "Two adult women together at a casino poker table. Left, an adult woman, 29 years old, large breasts, natural proportions, long blonde hair in a red evening gown. Right, an adult woman, 30 years old, short brunette bob in a black dress. They exchange sly smiles over playing cards.";
+const dual = "Two adult women together at a casino poker table. Left, an adult woman, 29 years old, large breasts, natural proportions, long blonde hair in a red evening gown. Right, an adult woman, 30 years old, short brunette bob in a black dress. They exchange sly smiles over playing cards. Head to upper hips, direct eye contact, arms relaxed.";
 const errors = (text: string, brief = "") => violations(text, requirements(brief));
 const models = ["duskrose"];
 
@@ -79,7 +79,7 @@ test("R5 advice cannot displace the end of a long brief, strict profile, no smil
   const p = planPrompt("", brief, [], 1, undefined, models, true, advice);
   assert.ok(p.includes(brief) && p.includes("Warm highlights"));
   assert.doesNotMatch(p, /playful smile|chest-up/);
-  const good = single + ", seated on a throne, strict profile, full body";
+  const good = single.split(", head to")[0] + ", seated on a throne, strict profile, full body";
   assert.deepEqual(errors(good, brief), []);
   for (const bad of [good + ", smiling", good.replace("profile", "front view"), good.replace("full body", "waist-up"), good.replace("throne", "bed")])
     assert.ok(errors(bad, brief).length, bad);

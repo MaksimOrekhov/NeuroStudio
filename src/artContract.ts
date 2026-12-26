@@ -1,3 +1,5 @@
+import type { Composition } from "./composition.ts";
+import { resolveDefaults, wishes, sceneViolations, type SceneDefaults } from "./sceneDefaults.ts";
 import { clauses, scopeBrief, validIntent, type Intent } from "./sceneIntent.ts";
 import type { CollectionFormat } from "./collectionFormat.ts";
 
@@ -88,7 +90,9 @@ function assignments(brief: string) {
 type Cue = keyof typeof cues;
 type Role = ReturnType<typeof assignments>[number];
 export interface Requirements {
-  version: 1 | 2 | 3;
+  version: 1 | 2 | 3 | 4;
+  defaults?: SceneDefaults[];
+  sceneDefault?: SceneDefaults;
   negativePolicy?: "anima-034e";
   customBust?: boolean;
   customProportions?: boolean;
@@ -123,7 +127,7 @@ function specifiesBust(text: string) {
     || /\b(?:(?:small|smaller|modest|medium|average|large|larger|big|huge|full|flat|petite|natural)(?:[- ]sized?)?[- ](?:bust|breasts?|chest|chested)|(?:bust|breast|cup) size|(?:breasts?|bust) (?:are |is )?(?:small|large|big|modest|medium)|[a-g][- ]cup|busty)\b/i.test(text);
 }
 
-function explicit(text: string): Requirements {
+function explicit(text: string, defaults?: SceneDefaults): Requirements {
   // Bind expression cues before classifying other traits. A leading negative
   // expression and a trailing one have identical scope, even without commas.
   const neutral = new RegExp(cues.unsmiling[0], "giu");
@@ -153,6 +157,7 @@ function explicit(text: string): Requirements {
   });
   const yes = parts.filter(c => !c.negative).map(c => c.part).join(". ");
   const no = parts.filter(c => c.negative).map(c => c.part).join(". ");
+  if (defaults) Object.assign(defaults, wishes(text, yes));
   const alternating = /по очереди|череду|попеременно|alternat(?:e|ing)|take turns/i.test(yes);
   // Negating co-presence changes grouping, not the requested cast or order.
   const excludedTogether = /вместе|в (?:одном|общем) (?:кадре|снимке)|\btogether\b|in (?:one|the same|a single) (?:frame|shot|image|picture)/iu.test(no);
@@ -186,13 +191,14 @@ function explicit(text: string): Requirements {
       sizes.filter(k => required.includes(k)).length > 1 || denied.some(k => detected(yes).includes(k)) };
 }
 
-export function requirements(brief: string): Requirements {
+export function requirements(brief: string, automatic?: { count: number; composition?: Composition }): Requirements {
   const { global, local } = scopeBrief(brief);
-  const base = explicit(global);
-  if (!Object.keys(local).length) return base;
+  const shared: SceneDefaults = {};
+  const overrides: Record<number, SceneDefaults> = {};
+  const base = explicit(global, automatic && shared);
   const scenes: Record<number, Requirements> = {};
   for (const [key, body] of Object.entries(local)) {
-    const own = explicit(body);
+    const own = explicit(body, automatic && (overrides[+key] = {}));
     const resize = own.required.some(k => sizes.includes(k));
     const recast = own.castSpecified;
     const keep = (k: Cue) => !(k === "unsmiling" && own.required.includes("smiles"))
@@ -212,14 +218,22 @@ export function requirements(brief: string): Requirements {
       conflict: base.conflict || own.conflict };
   }
   if (base.alternating && local[1]) base.start ??= identities.find(k => cues[k][0].test(local[1]));
-  return { ...base, scenes };
+  if (automatic) {
+    base.version = 4;
+    base.defaults = resolveDefaults(shared, overrides, automatic.composition, automatic.count);
+  }
+  return Object.keys(scenes).length ? { ...base, scenes } : base;
 }
 
 // Freeze the resolved scene in its sidecar. A replay uses the original scene
 // number and identity even if it runs alone or the job queue is model-sorted.
 export function sceneRules(r: Requirements, frame: number, intent?: Intent, frames?: { intent?: Intent }[]): Requirements {
-  const { scenes, ...base } = r.scenes?.[frame] ?? r;
+  const { scenes, defaults, ...base } = r.scenes?.[frame] ?? r;
   const result = { ...base, sourceFrame: frame };
+  if (r.version === 4) {
+    result.version = 4;
+    result.sceneDefault = r.defaults?.[frame-1] ?? r.sceneDefault;
+  }
   if (!intent) return result;
   result.anchors = intent.cast.map(x => x.trim().toLowerCase());
   if (r.alternating || intent.alternating) {
@@ -264,7 +278,8 @@ export function violations(text: string, r: Requirements): string[] {
   if (r.anchors && (r.anchors.length !== (r.together ? 2 : 1) || r.anchors.some(a => !text.toLowerCase().includes(a)))) errors.push("cast evidence missing from positive");
   for (const k of r.forbidden ?? []) if (cues[k][1]?.test(text)) errors.push("forbidden shot: " + k);
   if (!new RegExp("\\b" + adult + "\\b").test(text)) errors.push('must say "' + adult + '"');
-  if (r.version === 3) {
+  if (r.version === 4) errors.push(...sceneViolations(text, r.sceneDefault ?? r.defaults?.[0] ?? {}));
+  if (r.version === 3 || r.version === 4) {
     for (const k of extraKeys) if (extras[k].test(text) && !r.extras?.includes(k))
       errors.push("omit unrequested figure modifier: " + k);
     if (!r.customBust && ((text.match(/\blarge breasts?\b/gi) ?? []).length !== 1 || !/\blarge breasts\b/.test(text)))

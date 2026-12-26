@@ -1,3 +1,4 @@
+import { PlanError } from "./promptPlan.ts";
 import type { Requirements } from "./artContract.ts";
 // NS-017: targeted regeneration of ONE image of an existing collection (no Codex, no new plan).
 // The source of every setting is the ComfyUI graph that was saved next to the source variant (<scene-name>.json):
@@ -219,7 +220,12 @@ export async function reserve(dir: string, id: string, src: RegenSource, positiv
   const graph = applyParams(depth?.graph ?? src.graph, { positive: text, negative, seed, filenamePrefix: `${folder}/${name}` });
   const conditioning = depth ? depth.conditioning : src.conditioning;
   const artRequirements = text === src.positive ? src.artRequirements : undefined;
-  checkArtwork(graph, artRequirements);
+  try {
+    checkArtwork(graph, artRequirements);
+  } catch (error) {
+    if (error instanceof PlanError) throw new RegenError("INVALID_REQUEST", error.message, 400);
+    throw error;
+  }
   const promptEdited = positive !== undefined && positive !== src.positive;
   // NS-026: an unchanged prompt keeps the source's planned pose. After an edit the provenance stays, but the prompt is no longer the planned one.
   const pose: FramePose | undefined = src.pose && (promptEdited ? { ...src.pose, promptAsPlanned: false } : src.pose);

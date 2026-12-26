@@ -30,7 +30,7 @@ export function planV3(title = "Test Concept", models: readonly string[] = autoM
       heroine,
       intent: { expression: "free", cast: ["chestnut bob"], shot: "free", alternating: false, longNeck: false, excludeFull: false },
       summaryRu: `Кадр ${i + 1}: ${title}`,
-      positive: `realistic, masterpiece, best quality,\n\n${heroine},\n\n${views[i % views.length]}, soft window light, ${title} scene ${i + 1}`,
+      positive: `realistic, masterpiece, best quality,\n\n${heroine},\n\n${["front view, head to upper hips", views[1], views[2] + ", knee-up", views[3] + ", full body"][i % views.length]}, looking directly at the viewer, arms relaxed, soft window light, ${title} scene ${i + 1}`,
     })),
   };
 }
