@@ -107,11 +107,12 @@ function explicit(text: string): Requirements {
   const rest = text.replace(neutral, " ");
   // A preposition governs its object. Resume at the next explicit composition
   // cue, but retain dependent clauses such as "I don't want her to ...".
-  const parts = clauses(rest).flatMap(c => {
+  const composition = [pair, ...sizes.map(k => cues[k][0]), cues.profile[0]];
+  const parts = clauses(rest, part => composition.some(re => re.test(part))).flatMap(c => {
     const prefix = /^(?:без|without|no)\s+(?:an?\s+)?/u.exec(c.part);
     if (!prefix) return [c];
     const object = c.part.slice(prefix[0].length);
-    const offsets = [pair, ...sizes.map(k => cues[k][0]), cues.profile[0]]
+    const offsets = composition
       .map(pattern => object.search(pattern)).filter(i => i >= 0);
     const boundary = Math.min(...offsets);
     if (!boundary || !Number.isFinite(boundary)) return [c];

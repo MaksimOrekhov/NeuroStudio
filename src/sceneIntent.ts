@@ -28,9 +28,27 @@ export const intentInstructions = "Resolve the author's meaning per frame in int
 
 // A small independent check for explicit wording. Unknown constructions are
 // left to the planner. A comma or line break need not terminate a negation.
-export function clauses(text: string) {
+export function clauses(text: string, complete: (part: string) => boolean) {
+  // A soft separator can wrap an unfinished phrase. Join those fragments
+  // before classifying polarity so a shot noun retains its complement.
+  function unwrap(span: string) {
+    const parts: string[] = [];
+    let current = "";
+    for (const fragment of span.split(/(?:[—–]|\s+-\s+|\r?\n)+/u)) {
+      const next = fragment.trim();
+      if (!next) continue;
+      if (current && complete(current) && !/^(?:чтобы|что|that|and|or|и|или)\s/u.test(next)) {
+        parts.push(current);
+        current = "";
+      }
+      current = current ? current + " " + next : next;
+    }
+    return [...parts, current];
+  }
+
   return text.toLowerCase().replaceAll("’", "'")
     .split(/[.!?;]+|,\s*(?!\s*(?:чтобы|что|that|her |she ))|\s+(?:но|but|instead|rather than|а)\s+/u)
+    .flatMap(unwrap)
     // Each new negator opens its own scope, leaving preceding cues intact.
     .flatMap(span => span.split(/\s+(?=(?:не|без|no|not|never|avoid|without|don't|exclude)\s)/u))
     .map(part => part.trim()).filter(Boolean).map(part => ({
