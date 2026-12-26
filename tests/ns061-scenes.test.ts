@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { requirements } from "../src/artContract.ts";
 import { planV3 } from "./fixtures/strictPlan.ts";
 import { reliabilityEnv } from "./fixtures/reliability.ts";
 import { planPrompt } from "../src/codex.ts";
@@ -90,12 +91,14 @@ function couple(gaze: string) {
   return p;
 }
 test("D3 mutual gaze is signed, distinct from viewer contact and local to the requested scene", () => {
-  for (const theme of ["Две взрослые женщины смотрят друг на друга", "Two adult women looking at each other", "Two women gazing at one another"]) {
+  for (const theme of ["Две взрослые женщины смотрят друг на друга", "Two adult women looking at each other", "Two women gazing at one another", "looking at each other"]) {
     check(couple("looking at each other"),theme);
     for (const bad of ["direct eye contact","not looking at each other","looking away","eyes closed","looking at each other, direct eye contact"])
       assert.throws(() => check(couple(bad),theme), /gaze|exchange/);
   }
   check(couple("direct eye contact"),"Две женщины не смотрят друг на друга");
+  check(couple("eyes meet the viewer"),"Две женщины");
+  assert.throws(() => check(couple("direct eye contact"),"Кадр 1 — дождь","same-heroine"), /cast evidence/);
   assert.throws(() => check(couple("looking at each other"),"Две женщины"),/direct eye contact/);
   const p = couple("their eyes meet");
   p.frames.push({ ...couple("eyes closed").frames[0], frame:2, model:"duskrose" });
@@ -108,13 +111,36 @@ test("D4 alternation needs a cast, including in English", () => {
     prompt(theme, "same-heroine",1);
     check(theme.startsWith("Two") ? couple("direct eye contact") : planV3("Sky",autoMix(1)),theme);
   }
-  for (const theme of ["Чередуй двух героинь","Две девушки по очереди","Alternate the two women","Two heroines take turns"]) {
+  for (const theme of ["Чередуй двух героинь","Две девушки по очереди","Alternate the two women","Two heroines take turns","Two women alternating across frames"]) {
     assert.throws(() => prompt(theme, "free",1), /два кадра/);
     assert.throws(() => prompt(theme, "transformation"), /формат/);
     const p = series("silver curls");
     p.frames.forEach(f => f.intent!.alternating = true);
     check(p,theme);
     assert.throws(() => check(series(),theme), /alternat/);
+  }
+});
+
+test("v1–v4 retain the saved positive, negative policy and manual overrides", async t => {
+  const e = await reliabilityEnv(t);
+  const models = autoMix(1);
+  for (const version of [1,2,3,4] as const) {
+    const plan = planV3("Earlier",models);
+    const frame = plan.frames[0];
+    const rules = requirements("",version === 4 ? {count:1} : undefined);
+    rules.version = version;
+    if (version < 3) {
+      frame.positive = frame.positive.replace("large breasts","huge breast");
+      delete rules.negativePolicy;
+      delete frame.intent;
+    }
+    plan.artRequirements = rules;
+    const saved = validatePlan(JSON.parse(JSON.stringify(plan)),{models});
+    for (const override of [undefined,"","manual negative"]) {
+      const job = buildJobs(saved,e.graph,"offline",1,undefined,undefined,undefined,override)[0];
+      assert.equal(job.graph["90:77"].inputs.text,frame.positive);
+      assert.equal(job.graph["90:75"].inputs.text,override ?? (version < 3 ? "" : ANIMA_NEGATIVE));
+    }
   }
 });
 

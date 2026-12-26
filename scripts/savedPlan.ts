@@ -41,6 +41,7 @@ export async function savedPlan(file: string) {
   const models = raw.frames.map(f => f.model);
   const opts: ValidateOptions = raw.concept?.titleRu
     ? { models, lightFreedom: raw.planningStyle === "light-freedom" } : { legacy:true };
+  if (raw.artRequirements?.version === 4) opts.requireIntent = true;
   if (custom) {
     if (!opts.models || raw.collectionFormat !== "same-heroine" || !raw.allocation || !Array.isArray(raw.outfits)
         || raw.frames.some(f => f.outfitId === undefined || f.poseId !== undefined))

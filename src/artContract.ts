@@ -58,7 +58,7 @@ function alternates(text: string) {
   const people = String.raw`(?:heroines?|women|girls|ladies|characters?|blondes?|brunettes?|героин\p{L}*|девуш\p{L}*|женщин\p{L}*|персонаж\p{L}*|блондин\p{L}*|брюнет\p{L}*)`;
   const verb = String.raw`(?:\balternat(?:e|ing)\b|череду\p{L}*|чередова\p{L}*)`;
   const object = new RegExp(verb + " (?:between |the |two |adult |different |двух |две |взрослых |разных )*" + people, "iu");
-  const subject = new RegExp(people + " (?:alternate(?: in| across|$|[.,])|take turns|чередуются|по очереди|попеременно)", "iu");
+  const subject = new RegExp(people + " (?:alternat(?:e|ing)(?: in| across|$|[.,])|take turns|чередуются|по очереди|попеременно)", "iu");
   return object.test(text) || subject.test(text) ||
     (pair.test(text) && /по очереди|попеременно|take turns|in alternat(?:e|ing) (?:frames|shots)/i.test(text));
 }
@@ -174,7 +174,7 @@ function explicit(text: string, defaults?: SceneDefaults): Requirements {
   // Negating co-presence changes grouping, not the requested cast or order.
   const excludedTogether = /вместе|в (?:одном|общем) (?:кадре|снимке)|\btogether\b|in (?:one|the same|a single) (?:frame|shot|image|picture)/iu.test(no);
   const apart = alternating || separate.test(yes) || excludedTogether;
-  const together = !apart && (pair.test(yes) ||
+  const together = !apart && (pair.test(yes) || gaze === "mutual" ||
     identities.every(k => cues[k][0].test(yes)) && /вместе|у одного|за одним|together/i.test(yes));
   const solo = pair.test(no) || /одна (?:взрослая )?(?:героин|девуш|женщин)|\b(?:solo|one (?:adult )?woman|alone)\b/i.test(yes);
   const continuous = /одн[ау] и т[ау] же|одной и той же|same (?:woman|heroine)|трансформац|transformation/i.test(yes);
@@ -369,6 +369,9 @@ export function violations(text: string, r: Requirements): string[] {
 // did not guarantee stable anchors. Explicit casting takes precedence.
 export function identityViolations(frames: { intent?: Intent }[], r: Requirements, format?: CollectionFormat) {
   if (r.together || r.separate || r.alternating) return [];
+  // A numbered weather or shot detail is not itself a cast change.
+  if (frames.some(({ intent },i) => validIntent(intent) && intent.cast.length > 1 && !r.scenes?.[i+1]?.together))
+    return ["unexpected cast evidence for one heroine"];
   const anchors = frames.flatMap(({ intent }, i) => {
     const scene = r.scenes?.[i+1];
     if (scene?.together || scene?.separate || !validIntent(intent)) return [];
