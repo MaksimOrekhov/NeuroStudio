@@ -87,6 +87,7 @@ export interface GenerationMeta {
 }
 
 export interface Collection {
+  privateSource?: true;
   shared?: string;
   collectionFormat?: CollectionFormat;
   id: string;
@@ -294,6 +295,8 @@ export type VariantPrompt =
   | { frame: number; variant: number; available: true; model: string; positive: string; negativeSource: import("../../src/generationPreview").NegativeSource; negativeText: string; historicalNegative?: import("../../src/generationPreview").NegativeInput; promptEdited: boolean; depth?: { applied: true; mapId?: string; spec?: DepthSpec; requirements: Settings } }
   | { frame: number; variant: number; available: false; code: ErrorCode; reason: string };
 const base = (id: string) => `/api/collections/${encodeURIComponent(id)}`;
+export const getVariantDetails = (id: string, frame: number, variant: number, signal: AbortSignal) =>
+  json<import("../../src/variantDetails").VariantDetails>(`${base(id)}/frames/${frame}/variants/${variant}/details`, { signal });
 export const getVariantPrompt = (id: string, frame: number, variant: number) => json<VariantPrompt>(`${base(id)}/frames/${frame}/variants/${variant}/prompt`);
 /** One new variant of one frame; `positive` only when the user edited the prompt. */
 export const startRegeneration = (id: string, frame: number, req: { sourceVariant: number; positive?: string; depth?: "keep" | "drop" }) =>

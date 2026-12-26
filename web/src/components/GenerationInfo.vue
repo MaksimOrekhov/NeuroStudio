@@ -30,6 +30,7 @@ const date = computed(() => dateFullRu(props.c.createdAt));
 </script>
 <template>
   <div class="info">
+    <p class="muted small">Сохранённые данные коллекции. Для сверки с графом откройте «Что применилось».</p>
     <strong>Кадр {{ f.frame }} · Вариант {{ f.variant }} · {{ modelById(f.model)?.name ?? f.model }}</strong>
     <p>Seed {{ f.seed }}</p>
     <small v-if="f.repair" class="edited" :title="`«${f.repair.text}» · denoise ${f.repair.denoise} · область ${f.repair.region} px`">Исправление области · из варианта {{ f.sourceVariant }}</small>
@@ -50,7 +51,7 @@ const date = computed(() => dateFullRu(props.c.createdAt));
     <dl>
       <div><dt>Создана</dt><dd>{{ date }}</dd></div>
       <div v-if="c.collectionFormat"><dt>Формат</dt><dd>{{ formats[c.collectionFormat]?.name }}</dd></div>
-      <div><dt>Тема</dt><dd :class="{ muted: !c.generation?.theme }">{{ c.generation ? (c.generation.theme ?? "Не задана — концепцию придумал Codex") : "Нет данных (коллекция создана до учёта настроек)" }}</dd></div>
+      <div v-if="!c.privateSource"><dt>Тема</dt><dd :class="{ muted: !c.generation?.theme }">{{ c.generation ? (c.generation.theme ?? "Не задана — концепцию придумал Codex") : "Нет данных (коллекция создана до учёта настроек)" }}</dd></div>
       <div><dt>Генерация промптов</dt><dd>{{ codex }}</dd></div>
       <div><dt>Модели изображений</dt><dd>{{ modeText || "Нет данных" }}</dd></div>
       <div><dt>Затраченное время</dt><dd>Codex {{ secondsRu(c.codex?.seconds) }} · ComfyUI {{ secondsRu(c.comfySeconds) }}</dd></div>
@@ -86,7 +87,6 @@ const date = computed(() => dateFullRu(props.c.createdAt));
         </tbody>
       </table>
     </details>
-    <p class="muted small fid">Папка: output/collections/{{ c.id }}</p>
 
   </div>
 </template>
@@ -104,5 +104,4 @@ summary { cursor: pointer; color: var(--accent-2); }
 table { width: 100%; border-collapse: collapse; margin-top: 6px; font-variant-numeric: tabular-nums; }
 td { padding: 3px 4px; border-top: 1px solid var(--line); color: var(--text-2); }
 .pid { word-break: break-all; color: var(--muted); }
-.fid { word-break: break-all; }
 </style>
