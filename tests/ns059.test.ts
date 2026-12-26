@@ -36,3 +36,19 @@ test("negated co-presence does not prescribe alternation or negate independent f
     assert.throws(() => check(brief,pair.replace("head to mid-thigh","full body")),/forbidden shot: full/);
   }
 });
+test("size instructions are distinct from clothing, props, gesture and framing", () => {
+  const small = solo.replace("large breasts","small breasts");
+  for (const brief of ["У героини небольшой бюст", "маленькая грудь", "не большая грудь", "small bust", "no large breasts", "flat chest"]) {
+    check(brief,small);
+    assert.throws(() => check(brief,small.replace("natural proportions","flat stomach")), /natural proportions/);
+  }
+  for (const brief of ["Руки на груди", "брошь на груди", "по грудь", "Портрет до груди", "hands on her chest", "bust portrait", "breast pocket"]) {
+    const normal = /портрет|portrait|по грудь/i.test(brief) ? solo.replace("head to mid-thigh","chest-up portrait") : solo;
+    check(brief,normal);
+    assert.throws(() => check(brief,normal.replace("large breasts","small breasts")), /must contain "large breasts"/);
+  }
+  const local = "Первая сцена небольшой бюст. Вторая сцена брошь на груди.";
+  check(local,small,solo);
+  assert.throws(() => check(local,small,small + ", green brooch"),/frames\[1\] must contain "large breasts"/);
+  check("Две девушки вместе, у первой небольшой бюст, у второй большая грудь", small + " with an adult woman, 32 years old, blonde, large breasts");
+});

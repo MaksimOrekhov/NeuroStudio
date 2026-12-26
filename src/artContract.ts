@@ -113,6 +113,16 @@ export interface Requirements {
 const sizes: Cue[] = ["full","portrait","waist"];
 const unique = <T>(values: T[]) => [...new Set(values)];
 
+// A body location or a crop is not a request about size.
+function specifiesBust(text: string) {
+  const size = /(?:небольш|маленьк|мал|скромн|миниатюрн|компактн|пышн|больш|крупн|огромн|средн|плоск|умерен|объ[её]мн|естествен)\p{L}*/iu.source;
+  const noun = /(?:бюст(?:а|ом|у|е)?|груд(?:ь|и|ью))(?!\p{L})/iu.source;
+  if (/\b(?:small|large) breast pocket\b/i.test(text)) text = text.replace(/breast pocket/gi, "pocket");
+  return new RegExp(size + "\\s+" + noun + "|" + noun + "\\s+(?:должна быть |не )?" + size, "iu").test(text)
+    || /размер\p{L}* (?:бюст|груд)|(?:бюст|грудь)\s+\p{L}+ размера|(?:увелич|уменьш)\p{L}* груд/iu.test(text)
+    || /\b(?:(?:small|smaller|modest|medium|average|large|larger|big|huge|full|flat|petite|natural)(?:[- ]sized?)?[- ](?:bust|breasts?|chest|chested)|(?:bust|breast|cup) size|(?:breasts?|bust) (?:are |is )?(?:small|large|big|modest|medium)|[a-g][- ]cup|busty)\b/i.test(text);
+}
+
 function explicit(text: string): Requirements {
   // Bind expression cues before classifying other traits. A leading negative
   // expression and a trailing one have identical scope, even without commas.
@@ -166,7 +176,7 @@ function explicit(text: string): Requirements {
   const denied = detected(no);
   const allowed = detected(yes).filter(k => !denied.includes(k));
   return { version: 3, negativePolicy: "anima-034e",
-    customBust: /\b(?:breasts?|bust size|flat chest)\b|(?<!по )груд[ьи]|размер бюста/iu.test(text),
+    customBust: specifiesBust(text),
     customProportions: /(?:необычн|неестествен|утрирован|преувеличен)\p{L}* пропорци|\b(?:exaggerated|unnatural|unusual) proportions\b/iu.test(text),
     extras: extraKeys.filter(k => extras[k].test(yes)),
     together, alternating, continuous, required, allowed, forbidden,
