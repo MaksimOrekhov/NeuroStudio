@@ -1,3 +1,6 @@
+import type { GenerationPreview } from "../src/generationPreview.ts";
+import { describeScene } from "./scenePreview.ts";
+import { resolveNegative } from "../src/negativePrompt.ts";
 import { titleOf } from "../src/displayTitle.ts";
 import { resolveCollectionFormat, type CollectionFormat } from "../src/collectionFormat.ts";
 import { randomInt } from "node:crypto";
@@ -21,7 +24,7 @@ import type { ArtDirection } from "../src/artDirection.ts";
 import { libraryVersion } from "../src/referenceLibrary.ts";
 import { tasteContext } from "./taste.ts";
 import { buildPreferenceContext } from "./promptEvolution.ts";
-import { plannerHints, creativeMemory, saveCreativeMemory, shotMemory } from "../src/creativeMemory.ts";
+import { themeSkipsMemory, plannerHints, creativeMemory, saveCreativeMemory, shotMemory } from "../src/creativeMemory.ts";
 import { loadVisualHistory } from "../src/visualHistory.ts";
 import { writeAtomic } from "../src/persistence.ts";
 import { RegenError, loadSource, parseFrame, parsePositive, parseVariant, frameCountOf, prepareRegenDepth, reserve, runRegeneration } from "../src/regenerate.ts";
@@ -148,6 +151,45 @@ const deepFreeze = <T>(o: T): T => {
   return Object.freeze(o);
 };
 
+function prepareSettings(
+  theme: string | undefined,
+  count = 1,
+  variations = 1,
+  composition?: Composition,
+  codex: CodexSelection = {},
+  images?: ImageModelAssignment,
+  promptEvolution = false,
+  poseSelection: PoseMode = "free",
+  depth: DepthMode = "off",
+  collectionFormat: CollectionFormat = resolveCollectionFormat(undefined, directorMode()),
+  resolutionProfile: ResolutionProfile = "standard",
+  enhanced = false,
+  useMemory = !enhanced,
+  requireReference = false,
+  artDirection: ArtDirection = "character",
+  referenceLibrary = true,
+  order?: { image?: Buffer },
+) {
+  const imageModels: ImageModelAssignment = images ?? { mode: "auto", models: autoMix(MAX_FRAMES) as ImageModelId[] };
+  const settings: RunSettings = deepFreeze(
+    structuredClone({ enhanced, requireReference, artDirection, referenceLibrary, creativeMemory: useMemory, collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
+  );
+  return {settings,order,total:settings.frames * variations * count};
+}
+
+function resolveRun(cfg: RunSettings, order: boolean, graph: Graph) {
+  const {collectionFormat,theme,frames} = cfg;
+  const director = order ? "freedom" : directorMode();
+  const enhanced = director === "freedom" && cfg.enhanced === true;
+  const requireReference = enhanced && cfg.requireReference === true;
+  const scenes = compileScenes(theme ?? "", { count:frames, composition:cfg.composition, collectionFormat:order ? "same-heroine" : collectionFormat });
+  const resolved = cfg.composition || scenes.resolved.some(s => Object.keys(s).length) ? scenes.resolved : null;
+  const baseGraph = withResolution(graph, cfg.resolutionProfile);
+  const [width, height] = graphImageSize(baseGraph) ?? [];
+  const resolution = { resolutionProfile: cfg.resolutionProfile, width, height };
+  return { director, enhanced, requireReference, scenes, resolved, baseGraph, resolution };
+}
+
 /** Runs at most one batch at a time, in the background. Nothing is ever resumed or resubmitted automatically. */
 export class AutopilotRunner {
   private busy = false;
@@ -174,34 +216,14 @@ export class AutopilotRunner {
   }
 
   /** `images` defaults to 4 frames, assigned by the shared Auto Mix catalog. */
-  async start(
-    theme: string | undefined,
-    count = 1,
-    variations = 1,
-    composition?: Composition,
-    codex: CodexSelection = {},
-    images?: ImageModelAssignment,
-    promptEvolution = false,
-    poseSelection: PoseMode = "free",
-    depth: DepthMode = "off",
-    collectionFormat: CollectionFormat = resolveCollectionFormat(undefined, directorMode()),
-    resolutionProfile: ResolutionProfile = "standard",
-    enhanced = false,
-    useMemory = !enhanced,
-    requireReference = false,
-    artDirection: ArtDirection = "character",
-    referenceLibrary = true,
-    order?: { image?: Buffer },
-  ): Promise<RunState> {
+  async start(...args: Parameters<typeof prepareSettings>): Promise<RunState> {
+    const {settings,order,total} = prepareSettings(...args);
+    const { collections: count, variations, poseSelection, depth, theme, collectionFormat } = settings;
     if (this.deps.replaySeeds && (count!==1 || variations!==1))
       throw new RunError("INVALID_GENERATION_SETTINGS", "Seed replay requires one collection and one variant", 400);
     if (depth === "auto" && poseSelection !== "auto") throw new RunError("INVALID_GENERATION_SETTINGS", 'depth conditioning needs poseSelection "auto"', 400);
     if (this.busy) throw new RunError("ALREADY_RUNNING", "An Autopilot run is already in progress", 409);
     this.busy = true; // synchronous lock: a concurrent second call cannot pass this line
-    const imageModels: ImageModelAssignment = images ?? { mode: "auto", models: autoMix(MAX_FRAMES) as ImageModelId[] };
-    const settings: RunSettings = deepFreeze(
-      structuredClone({ enhanced, requireReference, artDirection, referenceLibrary, creativeMemory: useMemory, collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
-    );
     try {
       await this.deps.client.systemStats();
     } catch (e) {
@@ -214,7 +236,7 @@ export class AutopilotRunner {
       codex: settings.codex,
       collectionFormat,
       theme,
-      total: settings.frames * variations * count,
+      total,
       collections: count,
       frames: settings.frames,
       variations,
@@ -349,14 +371,19 @@ export class AutopilotRunner {
     }
   }
 
-  /** NS-027: loads the library and asks ComfyUI (once) whether the Depth nodes and the adapter are there. Never throws. */
-  private async prepareDepth(generation: Generation, batch: { depth: unknown }): Promise<DepthRun> {
+  private localDepth() {
     let lib: LibraryResult;
     try {
       lib = loadDepthLibrary(this.deps.depthDir ?? DEPTH_DIR, loadPoseCatalog(this.deps.poseCatalogPath));
     } catch (e) {
       lib = { ok: false, error: (e as Error).message };
     }
+    return lib;
+  }
+
+  /** NS-027: loads the library and asks ComfyUI (once) whether the Depth nodes and the adapter are there. Never throws. */
+  private async prepareDepth(generation: Generation, batch: { depth: unknown }): Promise<DepthRun> {
+    const lib = this.localDepth();
     const env = lib.ok ? await depthEnvironment(this.deps.client, lib.library.adapter.file) : null;
     generation.depth = { mode: "auto", libraryVersion: lib.ok ? lib.library.version : null };
     const warning = !lib.ok ? lib.error
@@ -410,17 +437,74 @@ export class AutopilotRunner {
     return out;
   }
 
+  private async preferences(cfg: RunSettings, {scenes,enhanced}: ReturnType<typeof resolveRun>, taste: Awaited<ReturnType<typeof tasteContext>>) {
+    const {collectionsDir,batchesDir} = this.deps;
+    const {promptEvolution} = cfg;
+    const evo: { enabled: boolean; applied: boolean; reason?: string; error?: string } = { enabled: promptEvolution, applied: false };
+    let preferences = taste.text;
+    // Never reintroduce excluded or stale observations via the legacy path.
+    if (taste.enabled !== false && promptEvolution) evo.reason = "Профиль вкуса заменяет Prompt Evolution";
+    let ctx: Awaited<ReturnType<typeof buildPreferenceContext>> | null = null;
+    if (promptEvolution && taste.enabled === false) {
+      try {
+        ctx = await (this.deps.preferenceContext ?? buildPreferenceContext)(collectionsDir, undefined, enhanced, batchesDir);
+        preferences = plannerHints(ctx.text, scenes.guidance);
+        evo.applied = preferences.length > 0;
+        if (!evo.applied) evo.reason = ctx.memory.status === "empty" ? "no ratings yet" : "not enough consistent data yet";
+      } catch (e) {
+        evo.error = (e as Error).message;
+        evo.reason = "the preference memory could not be built; generation continues without it";
+      }
+    }
+    return {evo,preferences,ctx};
+  }
+
+  private async memory(cfg: RunSettings, order: boolean, {director,enhanced}: ReturnType<typeof resolveRun>, preview = false) {
+    const {collectionsDir,batchesDir} = this.deps;
+    const {theme,collectionFormat} = cfg;
+    const thematic = collectionFormat === "thematic";
+    const skipped = !order && themeSkipsMemory(theme,enhanced,thematic);
+    // Launch also needs recent plans for pose selection. A summary never samples poses.
+    const omit = order && !cfg.creativeMemory || preview && director !== "classic" && (!cfg.creativeMemory || skipped);
+    const recent = omit ? [] : (await planningHistory(collectionsDir,20,batchesDir)).collections;
+    if (director === "classic") return {recent, history:await loadVisualHistory(collectionsDir,recent), state:"classic" as const};
+    const memory = cfg.creativeMemory === false ? {ids:[],text:""} : order ? await shotMemory(collectionsDir,recent)
+      : await creativeMemory(collectionsDir,recent,theme,enhanced,thematic);
+    const state: GenerationPreview["memory"] = cfg.creativeMemory === false ? "off"
+      : skipped ? "theme" : !memory.text ? "empty" : order ? "shots" : "recent";
+    return {recent, history:memory.text, memory, state};
+  }
+
+  async preview(...args: Parameters<typeof prepareSettings>): Promise<GenerationPreview> {
+    const {settings:cfg,order,total} = prepareSettings(...args);
+    const run = resolveRun(cfg,!!order,this.deps.baseGraph);
+    const {scenes,enhanced,director,requireReference} = run;
+    const {collectionsDir,batchesDir} = this.deps;
+    const taste = await tasteContext(collectionsDir,cfg.collectionFormat,batchesDir,scenes.guidance,false);
+    const {evo} = await this.preferences(cfg,run,taste);
+    const memory = await this.memory(cfg,!!order,run,true);
+    const depth = cfg.depth === "auto" ? this.localDepth() : null;
+    const compatible = depth?.ok && depth.library.maps.some(map =>
+      map.status === "verified" && cfg.imageModels.models.some(id => map.models.includes(id)));
+    const frames = scenes.frames.map(scene => describeScene(scene, cfg.imageModels.models[scene.frame-1], cfg.composition));
+    return {
+      total, collections:cfg.collections, variations:cfg.variations, size:graphImageSize(run.baseGraph),
+      custom:!!order, format:cfg.collectionFormat, mode:enhanced ? "enhanced" : director,
+      direction:director === "classic" ? undefined : cfg.artDirection,
+      library:enhanced && cfg.referenceLibrary !== false, requireReference,
+      poses:cfg.poseSelection, depth:!depth ? "off" : compatible ? "conditional" : "unavailable",
+      memory:memory.state, taste:taste.enabled === false ? "off" : taste.reason === "error" ? "error" : taste.text ? "used" : "empty",
+      evolution:order ? "custom" : !evo.enabled ? "off" : taste.enabled !== false ? "profile" : evo.error ? "error" : evo.applied ? "used" : "empty",
+      negative:resolveNegative(scenes.contract.negativePolicy).source,
+      frames, explicitCast: scenes.frames.some(f => f.decisions.cast?.source !== "default" || !!f.decisions.order?.value),
+    };
+  }
+
   private async execute(cfg: RunSettings, order?: { image?: Buffer }) {
     const { collectionFormat, theme, collections: count, frames, variations, imageModels, codex: sel, promptEvolution, poseSelection, depth } = cfg;
     const { collectionsDir, batchesDir, log } = this.deps;
-    const director = order ? "freedom" : directorMode();
-    const enhanced = director === "freedom" && cfg.enhanced === true;
-    const requireReference = enhanced && cfg.requireReference === true;
-    const scenes = compileScenes(theme ?? "", { count:frames, composition:cfg.composition, collectionFormat:order ? "same-heroine" : collectionFormat });
-    const resolved = cfg.composition || scenes.resolved.some(s => Object.keys(s).length) ? scenes.resolved : null;
-    const baseGraph = withResolution(this.deps.baseGraph, cfg.resolutionProfile);
-    const [width, height] = graphImageSize(baseGraph) ?? [];
-    const resolution = { resolutionProfile: cfg.resolutionProfile, width, height };
+    const run = resolveRun(cfg,!!order,this.deps.baseGraph);
+    const {director,enhanced,requireReference,scenes,resolved,baseGraph,resolution} = run;
     const generation: Generation = { theme: theme ?? null, imageModels, composition: resolved, ...resolution };
     if (order) generation.customCollection = true;
     // The run record exists BEFORE Codex is called, so a failed planning step is still in the history.
@@ -472,26 +556,11 @@ export class AutopilotRunner {
 
       // NS-020: Preference Memory is built by local code only (no Codex). If that fails the run goes on WITHOUT it and says so
       // (state.evolution + the snapshot); it never pretends to have been applied.
-      const evo: { enabled: boolean; applied: boolean; reason?: string; error?: string } = { enabled: promptEvolution, applied: false };
       const taste = await tasteContext(collectionsDir, collectionFormat, batchesDir, scenes.guidance);
       await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: false }, null, 2));
       batch.personalization.tasteApplied = !!taste.text;
-      let preferences = taste.text;
       this.state = { ...this.state, taste };
-      // Never reintroduce excluded or stale observations via the legacy path.
-      if (taste.enabled !== false && promptEvolution) evo.reason = "Профиль вкуса заменяет Prompt Evolution";
-      let ctx: Awaited<ReturnType<typeof buildPreferenceContext>> | null = null;
-      if (promptEvolution && taste.enabled === false) {
-        try {
-          ctx = await (this.deps.preferenceContext ?? buildPreferenceContext)(collectionsDir, undefined, enhanced, batchesDir);
-          preferences = plannerHints(ctx.text, scenes.guidance);
-          evo.applied = preferences.length > 0;
-          if (!evo.applied) evo.reason = ctx.memory.status === "empty" ? "no ratings yet" : "not enough consistent data yet";
-        } catch (e) {
-          evo.error = (e as Error).message;
-          evo.reason = "the preference memory could not be built; generation continues without it";
-        }
-      }
+      const {evo,preferences,ctx} = await this.preferences(cfg,run,taste);
       batch.promptEvolution = { enabled: evo.enabled, applied: evo.applied };
       this.state = { ...this.state, evolution: evo };
       // The snapshot of what this run used. Written once, before Codex is called, and never changed afterwards.
@@ -501,16 +570,11 @@ export class AutopilotRunner {
       );
       await saveBatch();
 
-      const recent = order && !cfg.creativeMemory ? [] : (await planningHistory(collectionsDir, 20, batchesDir)).collections;
-      const avoid = director === "classic" ? recent.map((c) => c.title) : [];
-      let history: string;
-      if (director === "freedom") {
-        const memory = cfg.creativeMemory === false ? { ids: [], text: "" } : order ? await shotMemory(collectionsDir, recent) : await creativeMemory(collectionsDir, recent, theme, enhanced, collectionFormat === "thematic");
+      const {recent,history,memory} = await this.memory(cfg,!!order,run);
+      const avoid = director === "classic" ? recent.map(c => c.title) : [];
+      if (memory) {
         batch.personalization.memoryApplied = !!memory.text;
         await saveCreativeMemory(batchDir, memory);
-        history = memory.text;
-      } else {
-        history = await loadVisualHistory(collectionsDir, recent);
       }
 
       // NS-026: the pose sample is chosen locally and goes into the SAME single Codex request. Free mode skips all of this.

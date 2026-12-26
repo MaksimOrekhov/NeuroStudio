@@ -81,12 +81,12 @@ function bind(findings: Finding[], h: History) {
 }
 
 // Convert legacy offsets exactly once and only against the original ordering.
-async function upgrade(dir: string, state: State, h: History) {
+async function upgrade(dir: string, state: State, h: History, persist = true) {
   const profile = state.profile;
   if (!profile || profile.baseline || profile.hash !== h.hash) return;
   const linked = bind(validated(profile, h.reasons), h);
   state.profile = { ...profile, ...linked };
-  if (!busy.has(dir)) {
+  if (persist && !busy.has(dir)) {
     busy.add(dir);
     try {
       const current = await load(dir);
@@ -198,12 +198,12 @@ export async function tasteView(dir: string, format: CollectionFormat = "free", 
   return describe(state, history, format, await acceptedTaste(dir));
 }
 
-export async function tasteContext(dir: string, format: CollectionFormat = "free", batches?: string, theme?: string | Requirements) {
+export async function tasteContext(dir: string, format: CollectionFormat = "free", batches?: string, theme?: string | Requirements, persist = true) {
   try {
     const state = await load(dir);
     if (!state.enabled) return { enabled: false, built: !!state.profile, reason: "disabled", format, selected: [], text: "", error: state.error };
     const h = await tasteEvidence(dir, batches);
-    await upgrade(dir, state, h);
+    await upgrade(dir, state, h, persist);
     return describe(state, h, format, await acceptedTaste(dir), theme).context;
   } catch (e) {
     return { enabled: null, built: false, reason: "error", format, error: (e as Error).message, selected: [], text: "" };

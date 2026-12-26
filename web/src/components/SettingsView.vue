@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onMounted, toRef } from "vue";
 import { AUTO_MIX_MODELS } from "../../../src/imageModels";
-import { FRAME_CHOICES, VARIATION_CHOICES, modelName, modelById } from "../models";
-import { app, applyPlannerDefaults, form, planner, resetSettings, ui } from "../store";
+import { modelName, modelById } from "../models";
+import { app, go, order, applyPlannerDefaults, form, planner, resetSettings, ui } from "../store";
 import AdvancedSettings from "./AdvancedSettings.vue";
 import PublishingSettings from "./PublishingSettings.vue";
 
@@ -14,7 +14,13 @@ const sections = {
   publishing: "Публикация",
   experimental: "Экспериментальные возможности",
 };
-const section = ref<keyof typeof sections>("generation");
+const section = toRef(ui,"settingsSection");
+onMounted(() => {
+  const target = section.value === "experimental" && ui.openScene !== null
+    ? document.querySelector<HTMLElement>("#scene-comp-"+ui.openScene+" select") : document.getElementById("section-title");
+  target?.focus({preventScroll:true});
+  if (target?.tagName === "SELECT") target.scrollIntoView({block:"center"});
+});
 
 function restore() {
   if (confirm("Вернуть настройки по умолчанию, включая Codex и Prompt Evolution? Профиль вкуса, оценки и история сохранятся.")) resetSettings();
@@ -23,7 +29,7 @@ function restore() {
 
 <template>
   <div class="settings">
-    <h1>Настройки</h1>
+    <div class="topline"><h1>Настройки</h1><button class="link" @click="go('create')">← К созданию</button></div>
     <div class="layout">
       <nav aria-label="Разделы настроек">
         <button v-for="(label, id) in sections" :key="id" :aria-current="id === section ? 'true' : undefined" @click="section = id">{{ label }}</button>
@@ -33,8 +39,9 @@ function restore() {
       </nav>
       <div>
         <section class="panel" aria-labelledby="section-title">
-          <h2 id="section-title">{{ sections[section] }}</h2>
+          <h2 tabindex="-1" id="section-title">{{ sections[section] }}</h2>
           <div v-if="section === 'generation'" class="generation">
+            <p class="intro">Размер, кадры и варианты теперь <button class="link" @click="go('create')">на экране создания</button>.</p>
             <template v-if="app.status?.director !== 'classic'">
               <label>Планирование
                 <select v-model="planner.mode" class="resolution">
@@ -42,6 +49,7 @@ function restore() {
                   <option value="freedom">Creative Freedom</option>
                 </select>
               </label>
+              <small>{{ planner.mode === "enhanced" ? "Enhanced добавляет материалы Anima и больше контекста. Подходит для сложной сцены." : "Creative Freedom подходит для повседневных серий. Codex сам выбирает детали в рамках темы." }}</small>
               <label>Art Direction
                 <select v-model="planner.artDirection" class="resolution">
                   <option value="character">Character Focus</option>
@@ -49,39 +57,31 @@ function restore() {
                   <option value="auto">Auto</option>
                 </select>
               </label>
+              <small>{{ planner.artDirection === "character" ? "Character Focus выделяет героиню, её образ и выражение лица." : planner.artDirection === "cinematic" ? "Cinematic даёт больше места окружению, движению и сюжету." : "Авто оставляет выбор направления за Codex." }}</small>
+              <details><summary>Материалы Anima и рекомендации</summary>
               <button class="link" @click="applyPlannerDefaults">Применить рекомендации Creative Freedom</button>
-              <small>Character Focus и обе модели. Память и профиль сохраняются.</small>
+              <small>Включит Creative Freedom, Character Focus и обе модели. Отключит обязательные Skills, Prompt Evolution, каталог поз и Depth. Память и профиль сохранятся.</small>
               <template v-if="planner.mode === 'enhanced'">
                 <label>Anima Reference Library
                   <input type="checkbox" v-model="planner.referenceLibrary" />
                 </label>
+                <small>Подборка примеров для планировщика. Включите, если нужны идеи для деталей.</small>
                 <label>Обязательное использование Anima Skills
                   <input type="checkbox" v-model="planner.requireReference" />
                 </label>
                 <small>Обычно Codex выбирает материалы сам. При включении семь разделов передаются планировщику до запуска. Иначе генерация остановится.</small>
               </template>
+              <small v-else>Библиотека примеров и обязательные Skills доступны только в Enhanced. Сохранённый выбор не изменится.</small>
+              </details>
               <label>Creative Memory
                 <input type="checkbox" v-model="planner.memory" />
               </label>
+              <small>Подсказывает, что уже встречалось в недавних сериях. В обычном режиме с темой используется только для тематической серии. В заказе учитывает только ракурсы и позы.</small>
             </template>
-            <label>Кадров в коллекции
-              <select id="frames" v-model="form.frames">
-                <option v-for="n in FRAME_CHOICES" :key="n" :value="n">{{ n }}</option>
-              </select>
-            </label>
-            <label>Вариантов каждого кадра
-              <select id="variations" v-model="form.variations">
-                <option v-for="n in VARIATION_CHOICES" :key="n" :value="n">{{ n }}</option>
-              </select>
-            </label>
-            <label>Разрешение
-              <select class="resolution" v-model="form.resolutionProfile">
-                <option value="standard">Standard</option>
-                <option value="wallpaper">Wallpaper · 1440 × 2560</option>
-              </select>
-            </label>
+            <p v-else class="intro">На сервере выбран Classic. Сохранённые настройки Creative Freedom временно не применяются.</p>
           </div>
           <div v-else-if="section === 'models'" class="models">
+            <p class="intro">{{ order.active ? "Для заказа модель выбирается на экране создания. Смена общего выбора также обновит модель черновика." : "Авто распределяет кадры между моделями. Для одинакового стиля на всей серии выберите одну модель." }}</p>
             <label>
               <input v-model="form.modelMode" type="radio" name="model" value="auto" />
               <span>Обе модели <small>{{ AUTO_MIX_MODELS.map(id => modelName(id)).join(" + ") }}</small></span>
@@ -96,7 +96,7 @@ function restore() {
         </section>
         <footer v-if="section !== 'publishing'">
           <span v-if="ui.storageError" class="note warn" role="alert">Браузер не смог сохранить настройки.</span>
-          <span v-else>Изменения сохраняются автоматически</span>
+          <span v-else>Сохраняется для следующих запусков. Текущий запуск не изменится.</span>
           <button class="link" @click="restore">Вернуть настройки по умолчанию</button>
         </footer>
       </div>
@@ -105,6 +105,11 @@ function restore() {
 </template>
 
 <style scoped>
+.topline { display:flex; align-items:baseline; justify-content:space-between; }
+.intro, details { margin-top:16px; }
+.intro { color:var(--text-2); }
+summary { color:var(--accent-2); cursor:pointer; }
+.generation small { margin-top:6px; max-width:64ch; line-height:1.55; }
 .settings { max-width: 1080px; margin: auto; }
 .layout { display: grid; grid-template-columns: 252px minmax(0, 1fr); gap: 32px; }
 nav { display: flex; flex-direction: column; gap: 4px; }
@@ -116,10 +121,9 @@ nav button[aria-current] { background: #31294a; color: #d3c7ff; font-weight: 600
 h2 { font-size: 20px; letter-spacing: -.4px; padding-bottom: 16px; border-bottom: 1px solid #31323e; }
 .generation label, footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .generation label { padding-top: 20px; flex-wrap: wrap; }
-.generation .link { margin: 14px 0 4px; }
+.generation details .link { display:block; margin:14px 0 4px; }
 .generation small { display: block; }
 .generation select.resolution { width: auto; max-width: 100%; }
-.generation select { width: 96px; flex: none; }
 .panel :deep(select), nav select { background: #21222e; min-height: 42px; }
 .panel :deep(.field > span), .panel :deep(.muted), footer, small { color: #acaec1; font-size: 13px; }
 .models { display: grid; gap: 10px; margin-top: 20px; }
@@ -133,7 +137,6 @@ footer { margin-top: 16px; flex-wrap: wrap; }
   .layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   nav button { display: none; }
   nav select { display: block; }
-  .generation select { width: 68px; }
   .panel :deep(.btn) { white-space: normal; }
 }
 </style>

@@ -48,7 +48,9 @@ import { PLANNER_KEY, restorePlanner, recommendedPlanner, generationSettings, re
 
 export type View = "create" | "library" | "activity" | "settings";
 
+export type SettingsSection = "generation" | "models" | "codex" | "personal" | "publishing" | "experimental";
 export const ui = reactive({
+  settingsSection: "generation" as SettingsSection,
   view: "create" as View,
   storageError: false,
   library: { query: "", filter: "all", sort: "newest", scroll: 0, expanded: false },
@@ -555,6 +557,23 @@ export async function loadCodex(): Promise<void> {
 export const assigned = computed(() => assignModels(form.modelMode, form.frames, form.custom));
 export const resolved = computed(() => resolveComposition({ global: form.global, scenes: form.scenes }).slice(0, form.frames));
 export const guided = computed(() => resolved.value.filter((s) => Object.keys(s).length > 0).length);
+// Status polling replaces the whole status object. Only a director change affects the request.
+const classicDirector = computed(() => app.status?.director === "classic");
+export function generationRequest() {
+  return {
+    ...buildStartRequest(form, order.active ? order : undefined),
+    ...(classicDirector.value ? {} : { planningMode: planner.mode, creativeMemory: planner.memory, artDirection: planner.artDirection,
+      ...(planner.mode === "enhanced" ? { referenceLibrary: planner.referenceLibrary } : {}),
+      ...(planner.mode === "enhanced" && planner.requireReference ? { requireReference: true } : {}) }),
+  };
+}
+
+export function editSettings(section: SettingsSection, scene?: number) {
+  ui.settingsSection = section;
+  ui.openScene = scene ?? null;
+  go("settings");
+}
+
 export const total = computed(() => order.active ? order.frames * form.variations : totalImages(form.collections, form.frames, form.variations));
 
 export function setModelMode(mode: ModelMode) {
@@ -628,12 +647,7 @@ export async function startGeneration(): Promise<boolean> {
   if (app.starting || running.value) return false; // double click / second tab state: no second request
   app.starting = true;
   app.startError = null;
-  const req = {
-    ...buildStartRequest(form, order.active ? order : undefined),
-    ...(app.status?.director === "classic" ? {} : { planningMode: planner.mode, creativeMemory: planner.memory, artDirection: planner.artDirection,
-      ...(planner.mode === "enhanced" ? { referenceLibrary: planner.referenceLibrary } : {}),
-      ...(planner.mode === "enhanced" && planner.requireReference ? { requireReference: true } : {}) }),
-  };
+  const req = generationRequest();
   try {
     const state = await startRun(req);
     statusSeq++; // any status request that was in flight before the 202 is now stale
@@ -655,6 +669,7 @@ export async function startGeneration(): Promise<boolean> {
 // ---------- Targeted regeneration (NS-017): one new variant of one frame, same server lock as a normal run ----------
 
 export const regen = reactive({
+  negativeSource: undefined as import("../../src/generationPreview").NegativeSource | undefined,
   /** The variant whose prompt is being edited; null = dialog closed. */
   target: null as { id: string; frame: number; variant: number } | null,
   loading: false,
@@ -695,7 +710,7 @@ export async function openRegen(c: Collection, frame: number, variant: number): 
   try {
     const r = await getVariantPrompt(c.id, frame, variant);
     if (seq !== regenSeq || !regen.target) return; // closed or reopened for another variant meanwhile
-    if (r.available) Object.assign(regen, { available: true, model: r.model, original: r.positive, text: r.positive, edited: r.promptEdited, depth: r.depth ? { mapId: r.depth.mapId, spec: r.depth.spec, requirements: r.depth.requirements } : null });
+    if (r.available) Object.assign(regen, { available: true, negativeSource:r.negativeSource, model: r.model, original: r.positive, text: r.positive, edited: r.promptEdited, depth: r.depth ? { mapId: r.depth.mapId, spec: r.depth.spec, requirements: r.depth.requirements } : null });
     else regen.error = describeError(new ApiError(r.reason, r.code, 409));
   } catch (e) {
     if (seq === regenSeq && regen.target) regen.error = describeError(e);

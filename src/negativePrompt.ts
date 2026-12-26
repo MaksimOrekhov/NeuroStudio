@@ -2,6 +2,12 @@ import type { Graph } from "./comfy.ts";
 
 export const ANIMA_NEGATIVE = "worst quality, low quality, score_1, score_2, score_3, blurry, jpeg artifacts, sepia,bad hands,bad fingers,glowing eyes,censored, worst quality, low quality, displeasing, ugly, grainy, bad anatomy, jpeg artifacts, poorly drawn, signature, bad hands, mutated hands, missing fingers, fused fingers, too many fingers, fat belly,crossed hips,crossed legs, one leg forward, tilted head";
 
+export function resolveNegative(policy?: "anima-034e", override?: string) {
+  const source = override !== undefined ? (override === "" ? "empty" : "manual")
+    : policy === "anima-034e" ? "standard" : "legacy";
+  return {source, text:override ?? (policy === "anima-034e" ? ANIMA_NEGATIVE : "")} as const;
+}
+
 export interface NegativeState {
   samplers: number;
   encoders: number;

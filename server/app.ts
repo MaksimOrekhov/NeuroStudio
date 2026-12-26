@@ -1,3 +1,4 @@
+import { resolveNegative } from "../src/negativePrompt.ts";
 import { publishing } from "./publishing.ts";
 import { draftRoutes } from "./drafts.ts";
 import { CUSTOM_FRAMES } from "../src/custom.ts";
@@ -103,16 +104,16 @@ export function buildApp(d: AppDeps) {
     return reply.code(202).send(d.runner.state);
   });
 
-  app.post("/api/autopilot/start", { bodyLimit: 12 * 1024 * 1024 }, async (req, reply) => {
+  const generation = (preview: boolean) => async (req: import("fastify").FastifyRequest, reply: FastifyReply) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const custom = body.customCollection === true;
     const theme = typeof body.theme === "string" ? body.theme.trim() : "";
     let order: { image?: Buffer } | undefined;
     if (custom) {
-      if ((!theme && body.reference === undefined) || (body.theme !== undefined && typeof body.theme !== "string"))
+      if ((!preview && !theme && body.reference === undefined) || (body.theme !== undefined && typeof body.theme !== "string"))
         return fail(reply, 400, "INVALID_REQUEST", "Добавьте описание или референс");
       try {
-        order = body.reference === undefined ? {} : { image: await decodeReference(body.reference) };
+        order = preview || body.reference === undefined ? {} : { image: await decodeReference(body.reference) };
       } catch {
         return fail(reply, 400, "INVALID_REFERENCE", "Некорректный референс");
       }
@@ -151,18 +152,22 @@ export function buildApp(d: AppDeps) {
       depth = parseDepthMode(body.depthConditioning, poseSelection); // NS-027: absent = "off", the pre-NS-027 behaviour
       images = resolveImageModels(body.imageModels, frames);
       composition = parseComposition(body.composition, frames);
-      codex = body.codexModel == null && body.codexReasoningEffort == null ? {} : resolveSelection(await catalog(), body.codexModel, body.codexReasoningEffort); // old calls never touch the catalog
+      codex = preview || (body.codexModel == null && body.codexReasoningEffort == null) ? {} : resolveSelection(await catalog(), body.codexModel, body.codexReasoningEffort); // old calls never touch the catalog
     } catch (e) {
       return fail(reply, 400, "INVALID_GENERATION_SETTINGS", (e as Error).message);
     }
     try {
-      return reply.code(202).send(await d.runner.start(theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth, collectionFormat, resolutionProfile,
-        body.planningMode === "enhanced" && directorMode() === "freedom", custom ? body.creativeMemory === true : body.creativeMemory as boolean | undefined, body.requireReference === true, body.artDirection, body.referenceLibrary !== false, order));
+      const args: Parameters<AutopilotRunner["start"]> = [theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth, collectionFormat, resolutionProfile,
+        body.planningMode === "enhanced" && directorMode() === "freedom", custom ? body.creativeMemory === true : body.creativeMemory as boolean | undefined, body.requireReference === true, body.artDirection, body.referenceLibrary !== false, order];
+      if (preview) return reply.header("Cache-Control","no-store").send(await d.runner.preview(...args));
+      return reply.code(202).send(await d.runner.start(...args));
     } catch (e) {
       if (e instanceof RunError) return fail(reply, e.httpStatus, e.code, e.message);
       throw e;
     }
-  });
+  };
+  app.post("/api/autopilot/start", { bodyLimit: 12 * 1024 * 1024 }, generation(false));
+  app.post("/api/autopilot/preview", generation(true));
 
   type TasteQuery = { Querystring: { format?: string } };
   app.get<TasteQuery>("/api/taste", async (req, reply) => {
@@ -279,7 +284,7 @@ export function buildApp(d: AppDeps) {
         const dn = depthOf(s.graph);
         const cond = s.conditioning?.mode === "depth" ? s.conditioning : undefined;
         const depth = dn ? { applied: true, ...(cond ? { mapId: cond.mapId, spec: cond.spec } : {}), requirements: s.requirements } : undefined;
-        return { frame, variant, model: s.model, positive: s.positive, promptEdited: s.promptEdited, available: true, ...(depth ? { depth } : {}) };
+        return { frame, variant, model: s.model, positive: s.positive, negativeSource:resolveNegative(s.artRequirements?.negativePolicy,s.negativeOverride).source, promptEdited: s.promptEdited, available: true, ...(depth ? { depth } : {}) };
       } catch (e) {
         if (e instanceof RegenError && (e.code === "SOURCE_UNAVAILABLE" || e.code === "REPAIR_NOT_REGENERABLE")) return { frame, variant, available: false, code: e.code, reason: e.message };
         throw e;

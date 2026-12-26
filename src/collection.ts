@@ -1,7 +1,7 @@
 import type { FrameRules } from "./sceneRules.ts";
 import { readPositive, type Requirements } from "./sceneLanguage.ts";
 import { checkFrame, diagnostic } from "./sceneValidation.ts";
-import { ANIMA_NEGATIVE, executablePrompt, type NegativeState } from "./negativePrompt.ts";
+import { resolveNegative, executablePrompt, type NegativeState } from "./negativePrompt.ts";
 import { randomInt, randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -75,7 +75,7 @@ export function buildJobs(plan: PromptPlan, base: Graph, slug: string, variation
       const file = variations === 1 ? `scene-${pad(f.frame)}` : `scene-${pad(f.frame)}-v${pad(variant)}`;
       const params = applyParams(base, {
         positive: f.positive,
-        negative: negativeOverride ?? (plan.artRequirements?.negativePolicy === "anima-034e" ? ANIMA_NEGATIVE : ""),
+        negative: resolveNegative(plan.artRequirements?.negativePolicy,negativeOverride).text,
         seed,
         unet: MODELS[f.model],
         filenamePrefix: `NeuroStudio/${slug}/${file}`,
@@ -239,7 +239,7 @@ export async function runCollection(opts: {
       const name = job.file;
       const tj = Date.now();
       log(`[${i + 1}/${jobs.length}] ${name} ${job.model}: submitting`);
-      const negative = job.negativeOverride ?? (plan.artRequirements?.negativePolicy === "anima-034e" ? ANIMA_NEGATIVE : "");
+      const negative = resolveNegative(plan.artRequirements?.negativePolicy,job.negativeOverride).text;
       const checkedPrompt = executablePrompt(job.graph, negative);
       if (negative && (!checkedPrompt.state.encoders || checkedPrompt.graph[FIELDS.negative.node]?.inputs.text !== negative))
         throw new PlanError("Negative Prompt mismatch before submission");

@@ -270,6 +270,14 @@ export interface DepthStatus {
 export const getDepthStatus = () => json<DepthStatus>("/api/depth/status");
 export const cancelRun = (runId: string) =>
   json<RunState>("/api/autopilot/cancel", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ runId }) });
+export function previewRun(request: StartRequest, signal: AbortSignal) {
+  // A local preview needs the brief, never the attached image.
+  const {reference, ...settings} = request;
+  return json<import("../../src/generationPreview").GenerationPreview>("/api/autopilot/preview", {
+    method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify(settings), signal,
+  });
+}
+
 export const startRun = (req: StartRequest) =>
   json<RunState>("/api/autopilot/start", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req) });
 
@@ -283,7 +291,7 @@ export const saveFeedback = (id: string, fb: { rating: number | null; tags: stri
   json<{ feedback: Feedback | null }>(`/api/collections/${encodeURIComponent(id)}/feedback`, put(fb));
 
 export type VariantPrompt =
-  | { frame: number; variant: number; available: true; model: string; positive: string; promptEdited: boolean; depth?: { applied: true; mapId?: string; spec?: DepthSpec; requirements: Settings } }
+  | { frame: number; variant: number; available: true; model: string; positive: string; negativeSource: import("../../src/generationPreview").NegativeSource; promptEdited: boolean; depth?: { applied: true; mapId?: string; spec?: DepthSpec; requirements: Settings } }
   | { frame: number; variant: number; available: false; code: ErrorCode; reason: string };
 const base = (id: string) => `/api/collections/${encodeURIComponent(id)}`;
 export const getVariantPrompt = (id: string, frame: number, variant: number) => json<VariantPrompt>(`${base(id)}/frames/${frame}/variants/${variant}/prompt`);

@@ -3,7 +3,7 @@ import type { Requirements } from "./artContract.ts";
 // NS-017: targeted regeneration of ONE image of an existing collection (no Codex, no new plan).
 // The source of every setting is the ComfyUI graph that was saved next to the source variant (<scene-name>.json):
 // only positive prompt (when edited), seed and filename prefix change. Existing images, sidecars and prompts are never touched.
-import { ANIMA_NEGATIVE, executablePrompt } from "./negativePrompt.ts";
+import { resolveNegative, executablePrompt } from "./negativePrompt.ts";
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
@@ -216,7 +216,7 @@ export async function reserve(dir: string, id: string, src: RegenSource, positiv
   const text = positive ?? src.positive;
   // Preserve model, sampler and size. Historical negative text is never an opt-in.
   // NS-027: the Depth nodes of the saved graph stay as they are unless the user dropped them (prepareRegenDepth).
-  const negative = negativeOverride ?? (src.artRequirements?.negativePolicy === "anima-034e" ? ANIMA_NEGATIVE : "");
+  const negative = resolveNegative(src.artRequirements?.negativePolicy,negativeOverride).text;
   const graph = applyParams(depth?.graph ?? src.graph, { positive: text, negative, seed, filenamePrefix: `${folder}/${name}` });
   const conditioning = depth ? depth.conditioning : src.conditioning;
   const artRequirements = text === src.positive ? src.artRequirements : undefined;
@@ -377,7 +377,7 @@ export async function runRegeneration(opts: { r: Reservation; client: Client; fr
   }
   try {
     checkArtwork(r.graph, r.artRequirements, { positive:r.positive, frame:rec.frame });
-    const negative = r.negativeOverride ?? (r.artRequirements?.negativePolicy === "anima-034e" ? ANIMA_NEGATIVE : "");
+    const negative = resolveNegative(r.artRequirements?.negativePolicy,r.negativeOverride).text;
     rec.negativePrompt = executablePrompt(r.graph, negative).state;
     rec.promptId = await client.submit(r.graph, randomUUID(), negative);
   } catch (e) {
