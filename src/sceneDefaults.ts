@@ -1,18 +1,48 @@
 import { clauses } from "./sceneIntent.ts";
 import { resolveComposition, type Composition } from "./composition.ts";
 
+// A body landmark only gives a crop when it is the endpoint of an
+// image extent. Bare prepositions also describe gestures and clothing.
+function extent(landmark: string) {
+  const subject = String.raw`(?:frame|shot|view|portrait|composition|image|crop)`;
+  const start = String.raw`(?:\bhead (?:down )?(?:to|through)|\bframed (?:down )?(?:at|to|through)|\b${subject} (?:ends? |ending |cropped |cut off |extends? )?(?:at|to|through)|(?:^|[,.;:])\s*(?:cropped|cut off) at)`;
+  return new RegExp(start + "(?: (?:the|her))? (?:" + landmark + ")\\b", "i");
+}
+
+const boundary = {
+  head_and_shoulders: extent("shoulders?"),
+  chest_up: extent("chest|bust"),
+  waist_up: extent("waist"),
+  head_to_mid_thigh: extent("(?:(?:mid|upper) )?thighs?"),
+  knee_up: extent("knees?"),
+  lower: extent("(?:upper )?hips?|lower (?:abdomen|belly)"),
+};
+
 const crops = {
-  face_close_up: /\b(?:close[- ]?up|head[- ]?shot|tight portrait|face only)\b/i,
-  head_and_shoulders: /\bhead[ -]and[ -]shoulders\b/i,
-  chest_up: /\b(?:chest|bust)[ -](?:up|shot|portrait)|\b(?:from (?:the |her )?chest up|to (?:the |her )?chest level)\b/i,
-  waist_up: /\b(?:waist[- ]up|from (?:the |her )?waist up|(?:cropped|cut off|framed|crop) at (?:the |her )?waist|head to (?:the |her )?waist)\b/i,
-  head_to_mid_thigh: /\b(?:(?:to|through|at)[ -](?:(?:the|her)[ -])?(?:(?:mid|upper)[ -])?thighs?|(?:mid[- ])?thigh[- ]up|mid[- ]thigh (?:crop|view|shot|composition))\b/i,
-  knee_up: /\b(?:knee[s]?[- ]up|to (?:the |her )?knees?)\b/i,
-  full_body: /\b(?:full[- ](?:body|length|figure)(?! (?:dress|skirt|gown|coat|mirror)\b)|head[- ]to[- ](?:toes?|foot|feet)|head to (?:her )?(?:feet|toes))\b/i,
+  face_close_up: /\b(?:close ?up|head ?shot|tight portrait|face only)\b/i,
+  head_and_shoulders: /\bhead and shoulders\b/i,
+  chest_up: /\b(?:chest|bust) (?:up|shot|portrait)\b/i,
+  waist_up: /\bwaist up\b/i,
+  head_to_mid_thigh: /\b(?:(?:mid )?thigh up|mid thigh (?:crop|view|shot|composition))\b/i,
+  knee_up: /\bknees? up\b/i,
+  full_body: /\b(?:full (?:body|figure)|full length(?=\s*(?:$|[.,;:]|(?:\w+ ){0,3}(?:view|shot|portrait|composition|image|illustration|depiction|photo|crop)\b))|head to (?:her )?(?:toes?|foot|feet))\b/i,
 };
 type Crop = keyof typeof crops;
 const tight: Crop[] = ["face_close_up","head_and_shoulders","chest_up","waist_up"];
-const lower = /\b(?:lower abdomen|lower belly|(?:to|through|at) (?:her |the )?(?:upper )?hips|hips?[- ]up|(?:upper )?hips (?:visible|in (?:the )?frame)|three[- ]quarter length)\b/i;
+const lower = /\b(?:hips? up|(?:(?:upper )?hips|lower (?:abdomen|belly)) (?:visible|in (?:the )?frame)|three quarter length(?=\s*(?:$|[.,;:]|view|shot|portrait|composition)))\b/i;
+
+function cropEvidence(text: string) {
+  const normalized = text.replace(/[\s–-]+/g, " ");
+  const matches = (key: Crop) => crops[key].test(normalized)
+    || (key !== "face_close_up" && key !== "full_body" && boundary[key].test(normalized));
+  return {
+    matches,
+    short: tight.some(matches),
+    long: lower.test(normalized) || boundary.lower.test(normalized)
+      || matches("head_to_mid_thigh") || matches("knee_up") || matches("full_body"),
+  };
+}
+
 const eye = /\b(?:direct eye contact|(?:looks?|looking|gazes?|gazing|eyes|gaze|staring|glancing|stares?) (?:straight |directly )?(?:back )?(?:over (?:her |the )?shoulder )?(?:at|into|towards?) (?:the )?(?:viewer|lens|us|you)|(?:eyes|gaze) (?:meet|meets|meeting|locked on|fixed on|lock onto) (?:the )?viewer|meets? (?:the )?viewer['’]s (?:eyes|gaze))\b/i;
 const averted = /\b(?:(?:look(?:s|ing)?|glanc(?:es|ing)|gaz(?:es|ing)|eyes|gaze) (?:turned |directed |fixed |cast )?(?:away|aside|down(?:ward)?|up(?:ward)?|sideways|off[- ]screen|into the distance|to (?:the )?(?:side|left|right)|past (?:the )?viewer)|averted (?:gaze|eyes)|(?:eyes|gaze) (?:fixed |focused )?on (?!the viewer)|(?:looking|gazing|glancing|looks|gazes) (?:directly )?at (?!the viewer|the lens|viewer|you|us)|(?:eyes|gaze) (?:averted|lowered)|sideways gaze)\b/i;
 const closed = /закры\p{L}* глаз|глаза закры|зажмур|eyes (?:gently )?(?:closed|shut)|closed eyes/iu;
@@ -91,9 +121,8 @@ export function resolveDefaults(base: SceneDefaults, local: Record<number, Scene
 
 export function sceneViolations(text: string, d: SceneDefaults) {
   const errors: string[] = [];
-  const short = tight.some(k => crops[k].test(text));
-  const long = lower.test(text) || crops.head_to_mid_thigh.test(text) || crops.knee_up.test(text) || crops.full_body.test(text);
-  const wrongCrop = d.crop ? !crops[d.crop].test(text) || short !== tight.includes(d.crop) : !long || short;
+  const { short, long, matches } = cropEvidence(text);
+  const wrongCrop = d.crop ? !matches(d.crop) || short !== tight.includes(d.crop) : !long || short;
   if (wrongCrop || (short && long))
     errors.push(d.crop ? "respect requested crop: " + d.crop : "show lower abdomen or lower, avoid tight crops");
   const g = gazeEvidence(text);
@@ -107,7 +136,7 @@ export function sceneViolations(text: string, d: SceneDefaults) {
   const held = prop.test(text.replace(clothing, ""));
   if (!d.garment && fabric) errors.push("avoid manipulating clothing");
   if (!d.prop && held) errors.push("leave hands empty, move props into the setting");
-  if (!d.hidden && (!short || crops.waist_up.test(text)) && !limbPosition.test(text) && !positionedLimb.test(text) && !held && !fabric)
+  if (!d.hidden && (!short || matches("waist_up")) && !limbPosition.test(text) && !positionedLimb.test(text) && !held && !fabric)
     errors.push("describe a natural arm or hand position");
   if (!d.wings && /\b(?:light|glow|lighting|rays?) (?:coming |spilling |shining )?from (?:the )?wings\b/i.test(text))
     errors.push("describe the light source literally, e.g. light spilling between backstage curtains");

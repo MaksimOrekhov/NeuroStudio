@@ -56,3 +56,37 @@ test("R2 explicit gaze and local exceptions override only the intended scenes", 
   check("Без улыбки — взгляд в сторону",[away]);
   assert.throws(() => check("Взгляд в сторону",[gaze("not looking away")]),/requested gaze/);
 });
+
+test("R2 hand, garment and object locations are independent of crop evidence", () => {
+  const waist = {global:{framing:"waist_up"}};
+  for (const where of ["hands at her hips", "hands on her hips", "hands at her waist", "hands at her thighs",
+    "hands resting at her knees", "hands at her chest", "hands on her shoulders", "skirt to her knees",
+    "satchel at her thighs", "pendant to her chest level", "jacket cropped at her waist", "shawl at her shoulders",
+    "belt at the hips", "scarf down to her lower abdomen", "three-quarter length sleeves", "full-length silk gloves"]) {
+    const body = "direct eye contact, " + (where.startsWith("hands") ? "" : "arms relaxed, ") + where;
+    check("",["waist-up, " + body],waist);
+    check("",["head to upper hips, " + body]);
+    assert.throws(() => check("",[body]), /show lower abdomen/, where);
+    assert.throws(() => check("",[body],waist), /requested crop: waist_up/, where);
+  }
+  for (const [framing, detail] of [["head_to_mid_thigh","bag at her thighs"],["knee_up","coat down to her knees"],
+    ["chest_up","pendant to her chest level"],["head_and_shoulders","scarf at her shoulders"]]) {
+    assert.throws(() => check("",["direct eye contact, arms relaxed, " + detail],{global:{framing}}),/requested crop/);
+  }
+});
+
+test("R2 concrete manual framing, explicit boundaries, inheritance and auto", () => {
+  for (const [framing, view] of [["face_close_up","face close-up"],["head_and_shoulders","head and shoulders"],
+    ["chest_up","framed to the chest"],["waist_up","from the waist up"],["head_to_mid_thigh","head-to-mid-thigh"],
+    ["knee_up","shot ending at her knees"],["full_body","head to toe"],["wide_environmental_composition","full-length side view"]]) {
+    const setting = {global:{framing}};
+    check("",[view + ", hands at her hips, direct eye contact"],setting);
+    assert.throws(() => check("",[framing === "full_body" ? "waist-up, arms relaxed, direct eye contact" : "arms relaxed, direct eye contact"],setting),/crop/);
+  }
+  const waist = "waist-up, direct eye contact, hands at her hips";
+  const config = {global:{framing:"waist_up"},scenes:[{framing:"inherit"},{framing:"auto"},{framing:"knee_up"}]};
+  const plan = check("",[waist,"framed to upper hips, direct eye contact, hands at her waist",direct],config);
+  validatePlan(JSON.parse(JSON.stringify(plan)), {models:plan.frames.map(f=>f.model)});
+  assert.throws(() => check("",[waist,waist,direct],config),/frames\[1\] show lower abdomen/);
+  assert.throws(() => check("",[waist + ", framed to her thighs"],config),/requested crop: waist_up/);
+});
