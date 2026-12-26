@@ -1,3 +1,4 @@
+import { advisory, type Requirements } from "./artContract.ts";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { writeAtomic } from "./persistence.ts";
@@ -20,6 +21,11 @@ function brief(value: unknown, limit: number): string {
 // Suppress historical cues only. The current theme is never passed through this filter.
 export function cleanHints(text: string): string {
   return text.split("\n").filter(line => !/\b(?:moles?|beauty (?:marks?|spots?)|(?:face|facial|under[- ]eye|cheek) (?:marks?|markings?|dots?|tattoos?|symbols?)|dots? under|artificial freckles)\b|родинк|мушк[аиу]|точк.{0,12}глаз|тату.{0,10}лиц/i.test(line)).join("\n");
+}
+
+/** Shared final filter for planner input and run snapshots. */
+export function plannerHints(text: string, rules: Requirements) {
+  return advisory(cleanHints(text), rules);
 }
 
 // Preserve co-occurrence and order within a frame without pasting whole positives.

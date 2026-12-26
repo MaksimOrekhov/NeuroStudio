@@ -36,9 +36,9 @@ const legacyReasons: Partial<Record<string, TasteReason>> = {
 
 export function libraryRatings(collections: CollectionView[]): TasteObservation[] {
   return collections.flatMap(c => {
+    if (c.privateSource || c.generation?.customCollection) return [];
     if (c.imageFeedbackError) throw new Error(c.imageFeedbackError);
     const rows: TasteObservation[] = [];
-    if (c.generation?.customCollection) return rows;
     if (c.feedback && (c.feedback.rating !== null || c.feedback.note || c.feedback.tags.length)) {
       rows.push({ source: c.id, scene: "collection", date: c.feedback.updatedAt,
         rating: c.feedback.rating ?? undefined, note: c.feedback.note, local: { collection: c.id }, reasons: [] });

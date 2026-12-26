@@ -1,5 +1,5 @@
 import type { Composition } from "./composition.ts";
-import { gazeWish, resolveDefaults, wishes, sceneViolations, type SceneDefaults } from "./sceneDefaults.ts";
+import { affirmativeCrops, gazeWish, resolveDefaults, wishes, sceneViolations, type SceneDefaults } from "./sceneDefaults.ts";
 import { clauses, scopeBrief, validIntent, type Intent } from "./sceneIntent.ts";
 import type { CollectionFormat } from "./collectionFormat.ts";
 
@@ -50,7 +50,18 @@ function detected(text: string) {
 }
 
 const pair = /(?:двое|пара) (?:взрослых )?(?:девушек|женщин|героинь)|(?:две|двух|двумя|2)(?:[\s-]+\p{L}+){0,5}\s+(?:девуш|женщин|героин|красавиц|подруг|сест[её]р)|\b(?:two|2|both)(?:[ -]+\w+){0,5} (?:women|heroines|ladies|girls|sisters|friends)\b|обе (?:вместе|в кадре)|вдво[её]м/iu;
-const separate = /по очереди|по одной|в разных кадрах|в отдельных кадрах|не вместе|one (?:per|in each) (?:image|frame)|separate frames|different frames|one at a time|alternat(?:e|ing)/i;
+const separate = /по очереди|по одной|в разных кадрах|в отдельных кадрах|не вместе|one (?:per|in each) (?:image|frame)|separate frames|different frames|one at a time/i;
+
+// Match an action and its subject or object. A modifier of another noun
+// (lighting, worlds, etc.) supplies no evidence about the order of the cast.
+function alternates(text: string) {
+  const people = String.raw`(?:heroines?|women|girls|ladies|characters?|blondes?|brunettes?|героин\p{L}*|девуш\p{L}*|женщин\p{L}*|персонаж\p{L}*|блондин\p{L}*|брюнет\p{L}*)`;
+  const verb = String.raw`(?:\balternat(?:e|ing)\b|череду\p{L}*|чередова\p{L}*)`;
+  const object = new RegExp(verb + " (?:between |the |two |adult |different |двух |две |взрослых |разных )*" + people, "iu");
+  const subject = new RegExp(people + " (?:alternat(?:e|ing)(?: in| across|$|[.,])|take turns|чередуются|по очереди|попеременно)", "iu");
+  return object.test(text) || subject.test(text) ||
+    (pair.test(text) && /по очереди|попеременно|take turns|in alternat(?:e|ing) (?:frames|shots)/i.test(text));
+}
 const cues = {
   profile: [/строг\p{L}* (?:в )?профил|строго в профиль|strict (?:side )?profile/iu, /\bprofile\b/i, /front(?:al)? view|three.quarter|direct eye contact|looking at (?:the )?viewer/i],
   unsmiling: [/без\s+(?:\p{L}+\s+)?улыб\p{L}*|не\s+улыба\p{L}*|\b(?:no|without|not|never)\s+(?:a\s+)?smil(?:e|es|ing)\b|\bunsmiling\b/iu, null, /\b(?:smil(?:e|es|ing)|grin(?:s|ning)?|smirk(?:s|ing)?)\b/i],
@@ -159,16 +170,17 @@ function explicit(text: string, defaults?: SceneDefaults): Requirements {
   const no = parts.filter(c => c.negative).map(c => c.part).join(". ");
   const gaze = gazeWish(rest);
   if (defaults) Object.assign(defaults, wishes(text, yes, gaze));
-  const alternating = /по очереди|череду|попеременно|alternat(?:e|ing)|take turns/i.test(yes);
+  const alternating = alternates(yes);
   // Negating co-presence changes grouping, not the requested cast or order.
   const excludedTogether = /вместе|в (?:одном|общем) (?:кадре|снимке)|\btogether\b|in (?:one|the same|a single) (?:frame|shot|image|picture)/iu.test(no);
   const apart = alternating || separate.test(yes) || excludedTogether;
-  const together = !apart && (pair.test(yes) ||
+  const together = !apart && (pair.test(yes) || gaze === "mutual" ||
     identities.every(k => cues[k][0].test(yes)) && /вместе|у одного|за одним|together/i.test(yes));
   const solo = pair.test(no) || /одна (?:взрослая )?(?:героин|девуш|женщин)|\b(?:solo|one (?:adult )?woman|alone)\b/i.test(yes);
   const continuous = /одн[ау] и т[ау] же|одной и той же|same (?:woman|heroine)|трансформац|transformation/i.test(yes);
   const required = (Object.keys(cues) as Cue[]).filter(k =>
     // v4 resolves gaze once per scene, including local overrides. Keep the older cue for legacy callers.
+    k === "exchange" && defaults ? false :
     k === "away" ? !defaults && cues.away[0].test(text) && (gaze === "away" || gaze === "no-contact") :
     (together || sizes.includes(k) || ["profile","unsmiling","throne"].includes(k))
     && cues[k][0].test(k === "unsmiling" ? text : yes));
@@ -202,7 +214,7 @@ export function requirements(brief: string, automatic?: { count: number; composi
   const scenes: Record<number, Requirements> = {};
   for (const [key, body] of Object.entries(local)) {
     const own = explicit(body, automatic && (overrides[+key] = {}));
-    const resize = own.required.some(k => sizes.includes(k));
+    const resize = !!overrides[+key]?.crop || own.required.some(k => sizes.includes(k));
     const recast = own.castSpecified;
     const localGaze = !automatic && gazeWish(body);
     const keep = (k: Cue) => !(k === "away" && localGaze)
@@ -230,6 +242,24 @@ export function requirements(brief: string, automatic?: { count: number; composi
   return Object.keys(scenes).length ? { ...base, scenes } : base;
 }
 
+// Feed the same inherited endpoint to the prompt, pose sampler and Depth.
+// Other settings, including an explicit scene Auto, remain untouched.
+export function effectiveComposition(brief: string, c: Composition | undefined, count: number) {
+  if (!c?.global?.framing || c.global.framing === "auto") return c;
+  const defaults = requirements(brief, { count, composition:c }).defaults!;
+  const scenes = [...(c.scenes ?? [])];
+  let changed = false;
+  defaults.forEach((d,i) => {
+    const scene = scenes[i];
+    if (d.crop && d.crop !== c.global?.framing && (!scene?.framing || scene.framing === "inherit")) {
+      while (scenes.length <= i) scenes.push({});
+      scenes[i] = { ...scene, framing: d.crop };
+      changed = true;
+    }
+  });
+  return changed ? { ...c, scenes } : c;
+}
+
 // Freeze the resolved scene in its sidecar. A replay uses the original scene
 // number and identity even if it runs alone or the job queue is model-sorted.
 export function sceneRules(r: Requirements, frame: number, intent?: Intent, frames?: { intent?: Intent }[]): Requirements {
@@ -238,6 +268,9 @@ export function sceneRules(r: Requirements, frame: number, intent?: Intent, fram
   if (r.version === 4) {
     result.version = 4;
     result.sceneDefault = r.defaults?.[frame-1] ?? r.sceneDefault;
+    // A precise endpoint is stricter than a generic full/portrait/waist
+    // keyword. Never require both vocabularies to match the same wording.
+    if (result.sceneDefault?.crop) result.required = base.required.filter(k => !sizes.includes(k));
   }
   if (!intent) return result;
   result.anchors = intent.cast.map(x => x.trim().toLowerCase());
@@ -246,7 +279,12 @@ export function sceneRules(r: Requirements, frame: number, intent?: Intent, fram
       validIntent(f?.intent) ? f.intent.cast.map(x => x.trim().toLowerCase()) : []);
   }
   if (r.scenes && !base.castSpecified) result.together = intent.cast.length === 2;
-  if (intent.shot !== "free") {
+  const crop = result.sceneDefault?.crop;
+  if (crop && intent.shot !== "free") {
+    const expected = crop === "full_body" ? "full" : crop === "waist_up" ? "waist" :
+      ["face_close_up","head_and_shoulders","chest_up"].includes(crop) ? "portrait" : "free";
+    if (expected !== intent.shot) result.conflict = true;
+  } else if (intent.shot !== "free") {
     if (base.required.some(k => sizes.includes(k) && k !== intent.shot)) result.conflict = true;
     result.required = unique([...base.required, intent.shot]);
   }
@@ -259,8 +297,8 @@ export function sceneRules(r: Requirements, frame: number, intent?: Intent, fram
   return result;
 }
 
-export function castDirection(r: Requirements, format?: CollectionFormat) {
-  if (r.scenes) return "Follow the cast and shot specified for each individual scene. Retain all other global requirements.";
+export function castDirection(r: Requirements, format?: CollectionFormat): string {
+  if (r.scenes) return castDirection({ ...r, scenes: undefined }, format) + " Apply each local override only to its specified scene and trait. Retain other global requirements and the collection format.";
   if (r.separate && !r.alternating) return "Show the requested heroines separately. Follow any specified order.";
   if (r.together) return "Show two adult women together in every frame. Describe each adult woman separately with her own age, features, clothes and position, and show their interaction. Omit solo tags. Keep the requested pair across the series." +
     (format === "transformation" ? " Show the requested progression while preserving both identities." : "");
@@ -281,7 +319,8 @@ export function violations(text: string, r: Requirements): string[] {
   if (r.version === 2 && amplifier.test(text)) errors.push("omit voluptuous without substituting size boosters");
   if (r.conflict) errors.push("conflicting scene requirements");
   if (r.anchors && (r.anchors.length !== (r.together ? 2 : 1) || r.anchors.some(a => !text.toLowerCase().includes(a)))) errors.push("cast evidence missing from positive");
-  for (const k of r.forbidden ?? []) if (cues[k][1]?.test(text)) errors.push("forbidden shot: " + k);
+  const cropText = r.version === 4 ? affirmativeCrops(text) : text;
+  for (const k of r.forbidden ?? []) if (cues[k][1]?.test(sizes.includes(k) ? cropText : text)) errors.push("forbidden shot: " + k);
   if (!new RegExp("\\b" + adult + "\\b").test(text)) errors.push('must say "' + adult + '"');
   if (r.version === 4) errors.push(...sceneViolations(text, r.sceneDefault ?? r.defaults?.[0] ?? {}));
   if (r.version === 3 || r.version === 4) {
@@ -298,7 +337,7 @@ export function violations(text: string, r: Requirements): string[] {
   if (ages.length < (r.together ? 2 : 1) || ages.some(m => +m[1] < 21 || (m[2] && +m[2] < 21)) ||
     /\b(?:aged?[: ]+|age of )(?:[0-9]|1\d|20)\b|\b(?:teen(?:age|ager)?|underage|child)\b/i.test(text))
     errors.push("state an adult age (21+) for each heroine as N years old");
-  if (/\b(?:no|without|avoid|not) (?:a |an )?(?:long |elongated |short |exaggerated |narrow )?(?:neck|waist|proportions)\b/i.test(text)) errors.push("omit anatomical negations");
+  if (/\b(?:no|without|avoid|not) (?:a |an )?(?:long |elongated |short |exaggerated |narrow )?(?:neck|waist(?![- ]up\b)|proportions)\b/i.test(text)) errors.push("omit anatomical negations");
   if (excluded.some(term => text.toLowerCase().includes(term.toLowerCase())) || /\bND-P\d+|neuro[- ](?:dreams|studio)/i.test(text))
     errors.push("remove branding, excluded words or planner terminology");
   for (const k of detected(text)) if (!r.allowed.includes(k)) errors.push("unrequested feature: " + k);
@@ -320,9 +359,29 @@ export function violations(text: string, r: Requirements): string[] {
   }
   for (const k of r.required) {
     const [,must,conflict] = cues[k];
-    if ((must && !must.test(text)) || conflict?.test(text)) errors.push("respect brief: " + k);
+    const evidence = sizes.includes(k) ? cropText : text;
+    if ((must && !must.test(evidence)) || conflict?.test(evidence)) errors.push("respect brief: " + k);
   }
   return errors;
+}
+
+// Only compare the planner's verbatim anchors on new plans. Historical plans
+// did not guarantee stable anchors. Explicit casting takes precedence.
+export function identityViolations(frames: { intent?: Intent }[], r: Requirements, format?: CollectionFormat) {
+  if (r.together || r.separate || r.alternating) return [];
+  // A numbered weather or shot detail is not itself a cast change.
+  if (frames.some(({ intent },i) => validIntent(intent) && intent.cast.length > 1 && !r.scenes?.[i+1]?.together))
+    return ["unexpected cast evidence for one heroine"];
+  const anchors = frames.flatMap(({ intent }, i) => {
+    const scene = r.scenes?.[i+1];
+    if (scene?.together || scene?.separate || !validIntent(intent)) return [];
+    return [intent.cast.map(k => k.trim().toLowerCase()).sort().join("\n")];
+  });
+  const distinct = new Set(anchors).size;
+  if (r.continuous || format === "same-heroine" || format === "transformation")
+    return distinct > 1 ? ["keep the same identity across frames (stable cast anchor)"] : [];
+  return format === "thematic" && distinct !== anchors.length
+    ? ["give each thematic frame a distinct identity and cast anchor"] : [];
 }
 
 export function seriesViolations(frames: { positive: string }[], r: Requirements) {

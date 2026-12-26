@@ -167,25 +167,25 @@ export function buildApp(d: AppDeps) {
   type TasteQuery = { Querystring: { format?: string } };
   app.get<TasteQuery>("/api/taste", async (req, reply) => {
     try {
-      return await tasteView(d.collectionsDir, resolveCollectionFormat(req.query.format, directorMode()));
+      return await tasteView(d.collectionsDir, resolveCollectionFormat(req.query.format, directorMode()), batchesDir);
     } catch (e) {
       return fail(reply, 500, "PREFERENCE_MEMORY_FAILED", (e as Error).message);
     }
   });
   app.post<TasteQuery>("/api/taste", async (req, reply) => {
     try {
-      return await updateTaste(d.collectionsDir, req.body as TasteAction, undefined, resolveCollectionFormat(req.query.format, directorMode()));
+      return await updateTaste(d.collectionsDir, req.body as TasteAction, undefined, resolveCollectionFormat(req.query.format, directorMode()), batchesDir);
     } catch (e) {
       return fail(reply, 400, "PREFERENCE_MEMORY_FAILED", (e as Error).message);
     }
   });
 
   app.get("/api/taste/analysis", async (_req, reply) => {
-    try { return await tasteRefresh(d.collectionsDir, undefined, d.tasteAnalysis); }
+    try { return await tasteRefresh(d.collectionsDir, undefined, { ...d.tasteAnalysis, batchesDir }); }
     catch (e) { return fail(reply, 500, "PREFERENCE_MEMORY_FAILED", (e as Error).message); }
   });
   app.post("/api/taste/analysis", async (req, reply) => {
-    try { return await tasteRefresh(d.collectionsDir, req.body ?? null, d.tasteAnalysis); }
+    try { return await tasteRefresh(d.collectionsDir, req.body ?? null, { ...d.tasteAnalysis, batchesDir }); }
     catch (e) { return fail(reply, 400, "PREFERENCE_MEMORY_FAILED", (e as Error).message); }
   });
   app.get("/api/taste/experiments", async (_req, reply) => {
@@ -200,7 +200,7 @@ export function buildApp(d: AppDeps) {
   /** NS-020: what Prompt Evolution would send to Codex right now. Read-only, local analysis; Codex is never called. Same algorithm as a run. */
   app.get<{ Querystring: { planningMode?: string } }>("/api/prompt-evolution/preview", async (req, reply) => {
     try {
-      const { memory, text } = await buildPreferenceContext(d.collectionsDir, undefined, req.query.planningMode === "enhanced" && directorMode() === "freedom");
+      const { memory, text } = await buildPreferenceContext(d.collectionsDir, undefined, req.query.planningMode === "enhanced" && directorMode() === "freedom", batchesDir);
       return { memory, text, chars: text.length, applied: text.length > 0 };
     } catch (e) {
       return fail(reply, 500, "PREFERENCE_MEMORY_FAILED", (e as Error).message);
