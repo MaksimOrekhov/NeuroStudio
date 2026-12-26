@@ -1,7 +1,7 @@
 import { resolveCollectionFormat } from "../src/collectionFormat.ts";
 import { tasteContext, tasteView, updateTaste } from "../server/taste.ts";
 import { writeAtomic } from "../src/persistence.ts";
-import { listCollections } from "../server/collections.ts";
+import { planningHistory } from "../server/collections.ts";
 import { creativeMemory, MEMORY_LIMIT, saveCreativeMemory } from "../src/creativeMemory.ts";
 import { mkdir, mkdtemp, readFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
@@ -78,7 +78,7 @@ async function main() {
     let history = "";
     const memoryEnabled = director === "freedom" && (!enhanced || argv.includes("--memory"));
     if (memoryEnabled) {
-      const recent = theme && !enhanced && collectionFormat !== "thematic" ? [] : await listCollections(collectionsDir, MEMORY_LIMIT);
+      const recent = theme && !enhanced && collectionFormat !== "thematic" ? [] : (await planningHistory(collectionsDir, MEMORY_LIMIT)).collections;
       const memory = await creativeMemory(collectionsDir, recent, theme, enhanced, collectionFormat === "thematic");
       await saveCreativeMemory(trace, memory);
       console.log("Creative memory:", trace);

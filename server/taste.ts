@@ -1,3 +1,4 @@
+import { usableFindings } from "./history.ts";
 import { acceptedTaste, acceptedTasteContext } from "./tasteRefresh.ts";
 import type { TasteVersion } from "../src/tasteAnalysis.ts";
 import { randomUUID } from "node:crypto";
@@ -95,6 +96,8 @@ async function upgrade(dir: string, state: State, h: History) {
 }
 
 function describe(state: State, h: History, format: CollectionFormat, approved?: TasteVersion) {
+  if (approved) approved = { ...approved, findings: usableFindings(approved.findings,
+    new Set(h.collections.map(c => c.id)), h.blocked) };
   const p = state.profile;
   const old = p?.baseline;
   const { reviews, choices } = h.snapshot;
@@ -175,18 +178,18 @@ function describe(state: State, h: History, format: CollectionFormat, approved?:
   return { ...context, context, unmatched, preview, profile, findings, sources: h.reasons };
 }
 
-export async function tasteView(dir: string, format: CollectionFormat = "free") {
+export async function tasteView(dir: string, format: CollectionFormat = "free", batches?: string) {
   const state = await load(dir);
-  const history = await tasteEvidence(dir);
+  const history = await tasteEvidence(dir, batches);
   await upgrade(dir, state, history);
   return describe(state, history, format, await acceptedTaste(dir));
 }
 
-export async function tasteContext(dir: string, format: CollectionFormat = "free") {
+export async function tasteContext(dir: string, format: CollectionFormat = "free", batches?: string) {
   try {
     const state = await load(dir);
     if (!state.enabled) return { enabled: false, built: !!state.profile, reason: "disabled", format, selected: [], text: "", error: state.error };
-    const h = await tasteEvidence(dir);
+    const h = await tasteEvidence(dir, batches);
     await upgrade(dir, state, h);
     return describe(state, h, format, await acceptedTaste(dir)).context;
   } catch (e) {
@@ -204,14 +207,14 @@ export async function analyzeTaste(prompt: string) {
   return (await runCodex(prompt, tasteSchema, 300_000, undefined, {}, { isolated: true })).json;
 }
 
-export async function updateTaste(dir: string, input: TasteAction, analyze = analyzeTaste, format: CollectionFormat = "free") {
+export async function updateTaste(dir: string, input: TasteAction, analyze = analyzeTaste, format: CollectionFormat = "free", batches?: string) {
   if (busy.has(dir)) throw new Error("Профиль обновляется");
   busy.add(dir);
   try {
     const state = await load(dir);
     await mkdir(dir, { recursive: true });
     const save = () => writeAtomic(file(dir), JSON.stringify(state, null, 2));
-    if (state.profile && !state.profile.baseline) await upgrade(dir, state, await tasteEvidence(dir));
+    if (state.profile && !state.profile.baseline) await upgrade(dir, state, await tasteEvidence(dir, batches));
     if (input?.action === "toggle" && typeof input.enabled === "boolean") {
       state.enabled = input.enabled;
     } else if (input?.action === "signal" && isTasteReason(input.id) && typeof input.excluded === "boolean") {
@@ -230,20 +233,20 @@ export async function updateTaste(dir: string, input: TasteAction, analyze = ana
       state.explicit = next;
     } else if (input?.action === "edit" && typeof input.excluded === "boolean" && validKey(input.key)) {
       if (!state.profile || input.hash !== state.profile.hash
-        || !describe(state, await tasteEvidence(dir), format).findings.some(f => f.key === input.key)) throw new Error("Обновите профиль перед изменением");
+        || !describe(state, await tasteEvidence(dir, batches), format).findings.some(f => f.key === input.key)) throw new Error("Обновите профиль перед изменением");
       const text = input.text === "" ? "" : clean(input.text);
       if (!text && !input.excluded) delete state.edits[input.key];
       else state.edits[input.key] = { text, excluded: input.excluded };
     } else if (input?.action === "rebuild" || input?.action === "local") {
       try {
-        const history = await tasteEvidence(dir);
+        const history = await tasteEvidence(dir, batches);
         const { hash, reasons } = history;
-        const keys = [...new Set([...Object.keys(state.edits), ...(state.profile?.findings.map(f => f.key) ?? [])])]
+        const keys = describe(state, history, format).findings.map(f => f.key)
           .filter(key => !key.startsWith("note-") && !key.startsWith("tag-"));
         const raw = input.action === "local" ? { findings: localFindings(reasons) }
           : reasons.length ? await analyze(analysisRequest(reasons, keys)) : { findings: [] };
         const findings = validated(raw, reasons);
-        if (hash !== (await tasteEvidence(dir)).hash) throw new Error("Отзывы изменились во время анализа");
+        if (hash !== (await tasteEvidence(dir, batches)).hash) throw new Error("Отзывы изменились во время анализа");
         // CLI and server can run concurrently. Preserve any edits made during inference.
         const current = await load(dir);
         state.enabled = current.enabled;
@@ -258,7 +261,7 @@ export async function updateTaste(dir: string, input: TasteAction, analyze = ana
       }
     } else throw new Error("Неизвестная операция с профилем");
     await save();
-    return await tasteView(dir, format);
+    return await tasteView(dir, format, batches);
   } finally {
     busy.delete(dir);
   }

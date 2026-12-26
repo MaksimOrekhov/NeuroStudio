@@ -1,3 +1,4 @@
+import { privateSource as privateMarker } from "./history.ts";
 import { createHash } from "node:crypto";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -11,11 +12,6 @@ export const validId = (id: unknown): id is string =>
 
 export class DraftError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
-}
-
-function privateMarker(data: Record<string,unknown> | undefined) {
-  return data && (data.releasePrivacy === "private" || data.private || data.customCollection ||
-    data.hasReference || data.reference);
 }
 
 // Only an explicit origin or a complete, linked historical run can enable preselection.

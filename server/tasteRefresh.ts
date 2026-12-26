@@ -7,7 +7,8 @@ import { writeAtomic } from "../src/persistence.ts";
 import { findingTrack, type TasteAnalysisView, type TasteFinding, type TasteProposal, type TasteVersion } from "../src/tasteAnalysis.ts";
 import { cleanHints } from "../src/creativeMemory.ts";
 import type { ReleaseDraft } from "../src/releaseDraft.ts";
-import { listCollections, safeImagePath } from "./collections.ts";
+import { usableFindings } from "./history.ts";
+import { planningHistory, type CollectionView, safeImagePath } from "./collections.ts";
 import { compareTaste, preferenceCopy, tasteAnalysisSchema, validateTasteResult } from "./tasteAnalysisResult.ts";
 import { prepareTasteAnalysis, safeTasteText, sharedAnalysisFields } from "./tasteAnalysisInput.ts";
 import { libraryTaste, type TasteObservation } from "./tasteProfile.ts";
@@ -50,7 +51,7 @@ async function save(dir: string, state: State) {
 }
 
 type Opinion = { body: string; checksum: string };
-async function previousVision(dir: string, collections: Awaited<ReturnType<typeof listCollections>>) {
+async function previousVision(dir: string, collections: CollectionView[]) {
   const result = new Map<string, string[]>();
   const dbPath = join(dirname(dir), "release-drafts.sqlite");
   if (basename(dir) !== "collections" || !existsSync(dbPath)) return result;
@@ -81,12 +82,13 @@ async function previousVision(dir: string, collections: Awaited<ReturnType<typeo
   } finally { db.close(); }
   return result;
 }
-async function libraryInput(dir: string) {
-  const collections = await listCollections(dir, Infinity);
+async function libraryInput(dir: string, batches?:string) {
+  const { collections } = await planningHistory(dir, Infinity, batches);
   return libraryTaste(collections, dir, await previousVision(dir, collections).catch(() => new Map()));
 }
 
 export interface TasteRefreshDeps {
+  batchesDir?: string;
   evidence?: () => Promise<TasteObservation[]>;
   analyze?: (prompt: string, schema: object, signal: AbortSignal) => Promise<{
     json: unknown; ms: number; tokens: { input: number; output: number; total: number } | null;
@@ -103,8 +105,15 @@ function canRetry(state: State, prepared: ReturnType<typeof prepareTasteAnalysis
   return state.retryableFailure ?? /отменён пользователем|timed out|not valid JSON|wrote no final message|output[-_]schema|response_format|JSON schema|Некорректный ответ анализа|рекомендация Codex|ссылается на работу вне набора/i.test(state.error ?? "");
 }
 
+function prepare(rows: TasteObservation[], version?: TasteVersion) {
+  const sources = new Set(rows.map(r => r.source));
+  const previous = usableFindings(version?.findings ?? [], sources)
+    .filter(f => [...f.support,...f.counter,...(f.otherEvidence ?? [])].every(c => sources.has(c.source)));
+  return prepareTasteAnalysis(rows, previous);
+}
+
 function view(state: State, rows: TasteObservation[], running: boolean): TasteAnalysisView {
-  const prepared = prepareTasteAnalysis(rows, state.accepted?.findings ?? []);
+  const prepared = prepare(rows, state.accepted);
   const previous = state.latest?.hashes ?? {};
   const newCount = Object.entries(prepared.hashes).filter(([id, hash]) => previous[id] !== hash).length;
   const removedCount = Object.keys(previous).filter(k => !(k in prepared.hashes)).length;
@@ -170,7 +179,7 @@ function decide(state: State, ids: string[], reject: boolean, allowExperiment: b
 
 export async function tasteRefresh(directory: string, input?: unknown, deps: TasteRefreshDeps = {}): Promise<TasteAnalysisView> {
   const dir = resolve(directory);
-  const evidence = deps.evidence ?? (() => libraryInput(dir));
+  const evidence = deps.evidence ?? (() => libraryInput(dir, deps.batchesDir));
   if (input === undefined) return view(await load(dir), await evidence(), phases.get(dir)?.running ?? false);
   if (!input || typeof input !== "object") throw new Error("Неизвестная операция профиля");
   const action = input as Record<string, unknown>;
@@ -186,7 +195,7 @@ export async function tasteRefresh(directory: string, input?: unknown, deps: Tas
   try {
     const state = await load(dir);
     const rows = await evidence();
-    const prepared = prepareTasteAnalysis(rows, state.accepted?.findings ?? []);
+    const prepared = prepare(rows, state.accepted);
     const retry = action.action === "retry" || action.action === "preview-retry";
     const ticket = checksum(prepared.prompt + "/" + state.revision + (retry ? "/retry" : "/analyze"));
     if (action.action === "preview" || action.action === "preview-retry") {

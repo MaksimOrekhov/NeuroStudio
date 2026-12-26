@@ -15,7 +15,7 @@ import { DEPTH_DIR, MapIdentityError, adapterInstructions, appliedRecord, decide
 import type { PromptPlan } from "../src/promptPlan.ts";
 import { MAX_FRAMES, autoMix, type ImageModelAssignment, type ImageModelId } from "../src/imageModels.ts";
 import { RunCancelled, runErrorCode, type ErrorCode } from "../src/errors.ts";
-import { listCollections } from "./collections.ts";
+import { planningHistory } from "./collections.ts";
 import type { ArtDirection } from "../src/artDirection.ts";
 import { libraryVersion } from "../src/referenceLibrary.ts";
 import { tasteContext } from "./taste.ts";
@@ -472,7 +472,7 @@ export class AutopilotRunner {
       // NS-020: Preference Memory is built by local code only (no Codex). If that fails the run goes on WITHOUT it and says so
       // (state.evolution + the snapshot); it never pretends to have been applied.
       const evo: { enabled: boolean; applied: boolean; reason?: string; error?: string } = { enabled: promptEvolution, applied: false };
-      const taste = await tasteContext(collectionsDir, collectionFormat);
+      const taste = await tasteContext(collectionsDir, collectionFormat, batchesDir);
       await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: false }, null, 2));
       batch.personalization.tasteApplied = !!taste.text;
       let preferences = taste.text;
@@ -482,7 +482,7 @@ export class AutopilotRunner {
       let ctx: Awaited<ReturnType<typeof buildPreferenceContext>> | null = null;
       if (promptEvolution && taste.enabled === false) {
         try {
-          ctx = await (this.deps.preferenceContext ?? buildPreferenceContext)(collectionsDir, undefined, enhanced);
+          ctx = await (this.deps.preferenceContext ?? buildPreferenceContext)(collectionsDir, undefined, enhanced, batchesDir);
           preferences = ctx.text;
           evo.applied = preferences.length > 0;
           if (!evo.applied) evo.reason = ctx.memory.status === "empty" ? "no ratings yet" : "not enough consistent data yet";
@@ -500,7 +500,7 @@ export class AutopilotRunner {
       );
       await saveBatch();
 
-      const recent = order && !cfg.creativeMemory ? [] : await listCollections(collectionsDir, 20);
+      const recent = order && !cfg.creativeMemory ? [] : (await planningHistory(collectionsDir, 20, batchesDir)).collections;
       const avoid = director === "classic" ? recent.map((c) => c.title) : [];
       let history: string;
       if (director === "freedom") {
