@@ -75,12 +75,17 @@ function cropEvidence(text: string) {
 
 const eye = /\b(?:direct eye contact|(?:looks?|looking|gazes?|gazing|eyes|gaze|staring|glancing|stares?) (?:straight |directly )?(?:back )?(?:over (?:her |the )?shoulder )?(?:at|into|towards?) (?:the )?(?:viewer|lens|us|you)|(?:eyes|gaze) (?:meet|meets|meeting|locked on|fixed on|lock onto) (?:the )?viewer|meets? (?:the )?viewer['’]s (?:eyes|gaze))\b/i;
 const averted = /\b(?:(?:look(?:s|ing)?|glanc(?:es|ing)|gaz(?:es|ing)|eyes|gaze) (?:turned |directed |fixed |cast )?(?:away|aside|down(?:ward)?|up(?:ward)?|sideways|off[- ]screen|into the distance|to (?:the )?(?:side|left|right)|past (?:the )?viewer)|averted (?:gaze|eyes)|(?:eyes|gaze) (?:fixed |focused )?on (?!the viewer)|(?:looking|gazing|glancing|looks|gazes) (?:directly )?at (?!the viewer|the lens|viewer|you|us)|(?:eyes|gaze) (?:averted|lowered)|sideways gaze)\b/i;
-const mutual = /(?:смотр|гляд)\p{L}* (?:прямо )?друг на друга|встречаются взглядами|обменива\p{L}* взглядами|взаимный взгляд|\b(?:(?:look(?:s|ing)?|gaz(?:e|es|ing)|star(?:e|es|ing)|glanc(?:e|es|ing)) (?:directly )?(?:at|into) (?:each other|one another)|eyes meet(?! (?:the )?viewer)|lock(?:ing)? eyes|exchang(?:e|ing) glances|mutual eye contact)\b/iu;
+const mutual = /(?:смотр|гляд)\p{L}* (?:прямо )?друг на друга|встречаются взглядами|обменива\p{L}* взглядами|взаимный взгляд|\b(?:(?:look(?:s|ing)?|gaz(?:e|es|ing)|star(?:e|es|ing)|glanc(?:e|es|ing)) (?:directly )?(?:at|into) (?:each other|one another)|eyes meet|lock(?:s|ed|ing)? eyes(?! (?:directly )?with\b)|exchang(?:e|ing) glances|mutual eye contact)\b/iu;
 const closed = /закры\p{L}* глаз|глаза закры|зажмур|eyes (?:gently )?(?:closed|shut)|closed eyes/iu;
+// Resolve the target before testing for an implicit exchange ("their eyes meet").
+// Only the evidence is normalized. Keep negators in place and the prompt verbatim.
+const targetedContact = /\b(?:lock(?:s|ed|ing)? eyes (?:directly )?with|(?:eyes|gaze) (?:meets?|meeting)|(?:direct )?eye contact with) (?:(each other|one another)|(?:the |a )?(?:viewer|lens)|us|you|yours|your (?:eyes|gaze))\b/gi;
+
 // Use the same signed evidence for the brief and the final positive. A denied
 // direction can constrain a brief, but cannot prove a visible direction.
 function gazeEvidence(text: string) {
   const normalized = text.replace(/\b(?:doesn|isn|don|won|shouldn|wouldn)['’]t\b/gi, "not")
+    .replace(targetedContact, (_, reciprocal?: string) => reciprocal ? "mutual eye contact" : "direct eye contact")
     .replace(/\b(?:avoids?|avoiding)\b/gi, "avoid")
     .replace(/\b(?:and|but)\b|(?<!\p{L})и(?!\p{L})/giu, ",");
   const parts = clauses(normalized, part => eye.test(part) || averted.test(part) || closed.test(part) || mutual.test(part) || directRu.test(part) || awayRu.test(part));
@@ -92,7 +97,7 @@ function gazeEvidence(text: string) {
     denyMutual: mutual.test(no),
     away: parts.some(p => !p.negative && (averted.test(p.part) || awayRu.test(p.part)) && !mutual.test(p.part)),
     shut: closed.test(yes),
-    denyContact: eye.test(no) || directRu.test(no) || /\beye contact\b/i.test(no),
+    denyContact: eye.test(no) || directRu.test(no) || /(?<!mutual )\beye contact\b/i.test(no),
     denyAway: averted.test(no) || awayRu.test(no),
     denyClosed: closed.test(no),
   };
