@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { listCollections, loadFeedback, loadSelections } from "./collections.ts";
+import { planningHistory, loadFeedback, loadSelections } from "./collections.ts";
 import { loadComparisons } from "./comparisons.ts";
 
 export interface Evidence {
@@ -45,8 +45,8 @@ export function intact(before: Stamp, now: Stamp) {
 
 // Separate reason-bearing reviews from unlabelled votes. Variant choices are relative,
 // even when several Arena pairs share the same winner. No inference from prompt text.
-export async function tasteEvidence(dir: string) {
-  const collections = await listCollections(dir, Infinity);
+export async function tasteEvidence(dir: string, batches?: string) {
+  const { collections, blocked } = await planningHistory(dir, Infinity, batches);
   const stats = { collections: collections.length, likes: 0, dislikes: 0, stars: 0, best: 0, arena: 0, notes: 0 };
   const snapshot: Snapshot = { reviews: {}, choices: {} };
   const reasons: Evidence[] = [];
@@ -92,7 +92,7 @@ export async function tasteEvidence(dir: string) {
   const withFeedback = new Set([...Object.keys(snapshot.reviews), ...Object.keys(snapshot.choices)].map(id => id.split("/")[0])).size;
   const withReasons = new Set(reasons.map(e => e.collection)).size;
   // Preserve v1 hash ordering solely for matching legacy profiles.
-  return { collections, stats: { ...stats, withFeedback, withReasons }, reasons, snapshot, hash: digest([votes, choices]) };
+  return { collections, blocked, stats: { ...stats, withFeedback, withReasons }, reasons, snapshot, hash: digest([votes, choices]) };
 }
 
 export const kinds = ["explicit", "pattern", "hypothesis", "defect", "fatigue", "conflict"] as const;

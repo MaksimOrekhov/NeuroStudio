@@ -67,11 +67,12 @@ watch(() => form.collectionFormat, () => load(), { immediate: true });
         Учитывать профиль при планировании
       </label>
       <p class="muted small" aria-live="polite">
-        {{ formats[form.collectionFormat].name }} · {{ view.enabled ? 'В запросе ' + view.stats.applied : 'Профиль выключен' }}
+        {{ formats[form.collectionFormat].name }} · {{ view.enabled ? 'Предварительно · подсказок ' + view.stats.applied : 'Профиль выключен' }}
 
       </p>
       <details>
-        <summary>Текущий профиль и запрос</summary>
+        <summary>Профиль и предварительная сводка</summary>
+        <p class="muted small">Бриф может исключить часть подсказок. Итоговый текст доступен в параметрах запуска.</p>
         <p>Оценено {{ view.profile.counts.rated }} · для X {{ view.profile.counts.publish }} · дефекты {{ view.profile.counts.defects }}</p>
         <template v-if="view.preview">
           <small v-if="!view.enabled">Предпросмотр при включении профиля</small>
@@ -110,7 +111,7 @@ watch(() => form.collectionFormat, () => load(), { immediate: true });
         <p class="muted small">Локальная сборка оставляет заметки для ручной проверки. Каждая сборка заменяет предыдущую. Исправления привязаны к ключам выводов.</p>
         <p v-if="view.unmatched.length" role="alert">Сохранённые правки без совпадений в этой версии. Проверьте новые формулировки перед применением · {{ view.unmatched.join(", ") }}</p>
         <details v-if="view.preview">
-          <summary>{{ view.enabled ? 'Текст для следующего запроса' : 'Текст при включении' }}</summary>
+          <summary>{{ view.enabled ? 'Предварительный текст без учёта брифа' : 'Текст при включении' }}</summary>
           <pre>{{ view.preview }}</pre>
         </details>
         <p v-else>Пока нечего передавать.</p>

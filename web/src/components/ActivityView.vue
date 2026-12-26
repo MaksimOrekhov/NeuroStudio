@@ -89,7 +89,7 @@ const groups = computed(() => {
         <p v-if="r.codex">Codex · {{ r.codex.model || "По умолчанию" }} <template v-if="r.codex.reasoningEffort">· {{ effortRu(r.codex.reasoningEffort) }}</template></p>
         <p v-if="r.depth?.warning">{{ r.depth.warning }}</p>
         <template v-if="r.taste && r.taste.enabled !== false">
-          <p>Профиль вкуса · {{ r.taste.text ? "добавлен в запрос" : "пропущен" }}</p>
+          <p>Профиль вкуса · {{ r.taste.text ? "подсказок в запросе " + r.taste.stats?.applied : "пропущен" }}</p>
           <p>{{ r.taste.error || r.taste.text || tasteReason[r.taste.reason] || r.taste.reason }}</p>
         </template>
         <p v-else-if="r.evolution?.enabled">Prompt Evolution · {{ r.evolution.applied ? "добавлен в запрос" : r.evolution.error || "пропущен" }}</p>

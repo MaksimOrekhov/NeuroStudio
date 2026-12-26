@@ -1,16 +1,17 @@
+import { savedPlan } from "./savedPlan.ts";
 import { resolveCollectionFormat } from "../src/collectionFormat.ts";
 import { tasteContext, tasteView, updateTaste } from "../server/taste.ts";
 import { writeAtomic } from "../src/persistence.ts";
-import { listCollections } from "../server/collections.ts";
+import { planningHistory } from "../server/collections.ts";
 import { creativeMemory, MEMORY_LIMIT, saveCreativeMemory } from "../src/creativeMemory.ts";
-import { mkdir, mkdtemp, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { ComfyClient, loadWorkflow } from "../src/comfy.ts";
 import { skillVersion } from "../src/animaSkill.ts";
 import { CodexError, directorMode, generatePlan } from "../src/codex.ts";
 import { buildJobs, runCollection, slugify } from "../src/collection.ts";
 import { autoMix } from "../src/imageModels.ts";
-import { parseFrames, parseVariations, summarize, validatePlan } from "../src/promptPlan.ts";
+import { parseFrames, parseVariations, summarize } from "../src/promptPlan.ts";
 
 const root = resolve(import.meta.dirname, "..");
 const USAGE = `Usage: npm run autopilot -- [--execute] [--theme "text"] [--plan file.json]
@@ -55,18 +56,17 @@ async function main() {
   const t0 = Date.now();
   let codex: { director: string; seconds: number; tokens: unknown } | undefined;
   let plan;
+  let generation;
   let planningId: string | undefined;
   if (planFile || !execute) {
     const file = resolve(planFile ?? join(root, "docs/examples/prompt-plan.sample.json"));
-    const raw = JSON.parse(await readFile(file, "utf8"));
-    // A Plan v3 (Russian metadata present) is checked against its own model assignment; older plans the old way.
-    plan = validatePlan(raw, raw?.concept?.titleRu ? { models: raw.frames?.map((f: { model: string }) => f.model), lightFreedom: raw.planningStyle === "light-freedom" } : { legacy: true });
+    ({ plan, generation } = await savedPlan(file));
     console.log(`Plan loaded from ${file}`);
   } else {
     console.log("Asking Codex for a plan (1 request)...");
     const director = directorMode();
     const collectionFormat = resolveCollectionFormat(opt("--format"), director);
-    const taste = await tasteContext(collectionsDir, collectionFormat);
+    const taste = await tasteContext(collectionsDir, collectionFormat, undefined, theme);
     const traces = join(root, "output/cli-planning");
     await mkdir(traces, { recursive: true });
     const trace = await mkdtemp(join(traces, Date.now().toString(36) + "-"));
@@ -78,7 +78,7 @@ async function main() {
     let history = "";
     const memoryEnabled = director === "freedom" && (!enhanced || argv.includes("--memory"));
     if (memoryEnabled) {
-      const recent = theme && !enhanced && collectionFormat !== "thematic" ? [] : await listCollections(collectionsDir, MEMORY_LIMIT);
+      const recent = theme && !enhanced && collectionFormat !== "thematic" ? [] : (await planningHistory(collectionsDir, MEMORY_LIMIT)).collections;
       const memory = await creativeMemory(collectionsDir, recent, theme, enhanced, collectionFormat === "thematic");
       await saveCreativeMemory(trace, memory);
       console.log("Creative memory:", trace);
@@ -99,7 +99,7 @@ async function main() {
 
   const base = await loadWorkflow(join(root, "workflows/anima-crimson-oath.api.json"));
   const slug = slugify(plan.concept.title);
-  const jobs = buildJobs(plan, base, slug, variations);
+  const jobs = buildJobs(plan, base, slug, variations, generation?.pose?.catalogVersion);
   console.log("Queue: " + jobs.map((j) => `${j.file}:${j.model}`).join(" -> "));
   if (!execute) {
     console.log(`\nDry run OK (plan valid, ${jobs.length} jobs built). Use --execute for a real run.`);
@@ -109,7 +109,7 @@ async function main() {
   const date = new Date().toISOString().slice(0, 10);
   const dir = join(collectionsDir, `${date}-${slug}-${planningId ?? Date.now().toString(36)}`);
   const client = new ComfyClient(process.env.COMFY_URL ?? "http://127.0.0.1:8188");
-  const m = await runCollection({ plan, jobs, dir, client, codex, log: console.log });
+  const m = await runCollection({ plan, jobs, dir, client, codex, generation, log: console.log });
   const total = (Date.now() - t0) / 1000;
   console.log(`\nCollection ${m.status}: ${dir}`);
   console.log(`Total ${total.toFixed(0)}s (Codex ${codex ? codex.seconds.toFixed(0) : 0}s, ComfyUI ${m.comfySeconds?.toFixed(0)}s)`);

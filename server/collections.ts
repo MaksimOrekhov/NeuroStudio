@@ -1,3 +1,4 @@
+import { privateSource, linkedBatches } from "./history.ts";
 import { isCollectionFormat, type CollectionFormat } from "../src/collectionFormat.ts";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
@@ -41,6 +42,7 @@ export interface FrameView {
 }
 
 export interface CollectionView {
+  privateSource?: true;
   collectionFormat?: CollectionFormat;
   shared?: string;
   id: string;
@@ -317,6 +319,7 @@ export async function readCollection(dir: string, id: string, activeId?: string)
     const selections = await readSelections(dir, id, m.frameCount ?? 4);
     const imageFb = await loadImageFeedback(dir, id, m.frameCount ?? 4);
     const view: CollectionView = {
+      ...(privateSource(m) || privateSource(plan) ? { privateSource: true } : {}),
       id,
       title: m.title,
       collectionFormat: isCollectionFormat(plan?.collectionFormat) ? plan.collectionFormat
@@ -363,6 +366,20 @@ export async function listCollections(dir: string, limit = 20, activeId?: string
     for (const c of group) if (c) all.push(c);
   }
   return all.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit);
+}
+
+/** Selection for automatic reuse only. Library and explicit replay keep every work. */
+export async function planningHistory(dir:string, limit = Infinity, batches?:string) {
+  const blocked = new Set<string>();
+  for await (const batch of linkedBatches(dir, batches)) {
+    const all = privateSource(batch);
+    for (const [i,id] of batch.collectionIds.entries()) {
+      if (all || privateSource(batch.plans?.[i])) blocked.add(id);
+    }
+  }
+  const all = await listCollections(dir,Infinity);
+  for (const c of all) if (c.privateSource) blocked.add(c.id);
+  return { collections: all.filter(c => !blocked.has(c.id)).slice(0,limit), blocked };
 }
 
 /** Resolves an image path strictly inside <dir>/<id>/; returns null for anything else. */

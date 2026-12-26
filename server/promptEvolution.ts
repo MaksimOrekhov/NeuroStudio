@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { FIELDS } from "../src/comfy.ts";
 import { INSTRUCTIVE, flatten } from "../src/untrustedText.ts";
 import { loadComparisons, type Comparisons } from "./comparisons.ts";
-import { listCollections, loadFeedback, type CollectionView, type Feedback } from "./collections.ts";
+import { planningHistory, loadFeedback, type CollectionView, type Feedback } from "./collections.ts";
 import { extractPromptFeatures, type Feature, type PromptFeatures } from "./promptFeatures.ts";
 import { FREE_POSE } from "../src/poses.ts";
 
@@ -496,8 +496,8 @@ function newestReviews(entries: { time: number; review: Review }[]): Review[] {
 }
 
 /** Builds the memory from the latest collections. Never throws for a damaged source (it is skipped and listed in `warnings`). */
-export async function buildMemory(dir: string, limit = COLLECTION_LIMIT): Promise<{ memory: PreferenceMemory; images: Img[] }> {
-  const collections = await listCollections(dir, limit); // newest first
+export async function buildMemory(dir: string, limit = COLLECTION_LIMIT, batches?: string): Promise<{ memory: PreferenceMemory; images: Img[] }> {
+  const { collections } = await planningHistory(dir, limit, batches); // newest first
   const warnings: Warning[] = [];
   const images: Img[] = [];
   const ratedCols: Feedback[] = [];
@@ -780,8 +780,8 @@ function formatPreference(m: PreferenceMemory, enhanced = false): { text: string
 }
 
 /** THE ONE algorithm: used by the preview endpoint and by the run, so the user sees exactly what Codex gets. */
-export async function buildPreferenceContext(dir: string, limit = COLLECTION_LIMIT, enhanced = false): Promise<PreferenceContext> {
-  const { memory, images } = await buildMemory(dir, limit);
+export async function buildPreferenceContext(dir: string, limit = COLLECTION_LIMIT, enhanced = false, batches?: string): Promise<PreferenceContext> {
+  const { memory, images } = await buildMemory(dir, limit, batches);
   if (memory.status === "ready") memory.examples = await pickExamples(dir, images);
   const { text, recommendations, reviews } = formatPreference(memory, enhanced);
   memory.recommendations = recommendations;

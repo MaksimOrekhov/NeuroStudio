@@ -1,6 +1,6 @@
 import type { Composition } from "./composition.ts";
 import { type Intent, validIntent } from "./sceneIntent.ts";
-import { requirements, sceneRules, seriesViolations, violations, type Requirements } from "./artContract.ts";
+import { identityViolations, requirements, sceneRules, seriesViolations, violations, type Requirements } from "./artContract.ts";
 import { isCollectionFormat, type CollectionFormat } from "./collectionFormat.ts";
 import { CUSTOM_FRAMES } from "./custom.ts";
 import { MAX_FRAMES, isModelId, type ImageModelId } from "./imageModels.ts";
@@ -156,7 +156,11 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
         if (!current && !opts.custom && !opts.lightFreedom && (hb !== 1 || /huge breasts/i.test(pos))) errs.push(`frames[${i}] must contain the exact phrase "huge breast" exactly once (found ${hb})`);
       }
     });
-    if (artRequirements) artErrors.push(...seriesViolations(p.frames, artRequirements));
+    if (artRequirements) {
+      artErrors.push(...seriesViolations(p.frames, artRequirements));
+      if (opts.brief !== undefined && !opts.custom)
+        artErrors.push(...identityViolations(p.frames, artRequirements, opts.collectionFormat));
+    }
     if (!v3) {
       for (const m of ["crimson-oath", "duskrose"]) {
         if (p.frames.filter((f) => f.model === m).length !== 2) errs.push(`expected exactly 2 frames for ${m}`);
