@@ -37,7 +37,10 @@ export function clauses(text: string, complete: (part: string) => boolean) {
     for (const fragment of span.split(/(?:[—–]|\s+-\s+|\r?\n)+/u)) {
       const next = fragment.trim();
       if (!next) continue;
-      if (current && complete(current) && !/^(?:чтобы|что|that|and|or|и|или)\s/u.test(next)) {
+      const dependent = /^(?:чтобы|что|that|or|или)\s/u.test(next)
+        || /^(?:и|and)\s+(?!(?:только|only)\s)/u.test(next)
+        || /(?:^|\s)(?:был[аио]?|быть|be|were|are)$/u.test(current);
+      if (current && complete(current) && !dependent) {
         parts.push(current);
         current = "";
       }

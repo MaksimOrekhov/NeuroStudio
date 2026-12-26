@@ -109,6 +109,10 @@ function explicit(text: string): Requirements {
   // cue, but retain dependent clauses such as "I don't want her to ...".
   const composition = [pair, ...sizes.map(k => cues[k][0]), cues.profile[0]];
   const parts = clauses(rest, part => composition.some(re => re.test(part))).flatMap(c => {
+    // In a negated predicate the grammatical subject still names the cast.
+    const predicate = /(?:чтобы|that)\s+(.+?)\s+(?:был[аио]?|быть|be|were|are)\s+(.+)$/u.exec(c.part);
+    if (c.negative && predicate && pair.test(predicate[1]))
+      return [{ part: predicate[1], negative: false }, { part: predicate[2], negative: true }];
     const prefix = /^(?:без|without|no)\s+(?:an?\s+)?/u.exec(c.part);
     if (!prefix) return [c];
     const object = c.part.slice(prefix[0].length);
