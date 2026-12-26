@@ -1,5 +1,5 @@
 import type { Composition } from "./composition.ts";
-import { affirmativeCrops, gazeWish, resolveDefaults, wishes, sceneViolations, type SceneDefaults } from "./sceneDefaults.ts";
+import { affirmativeCrops, fullExtent, fullShot, waistShot, gazeWish, resolveDefaults, wishes, sceneViolations, type SceneDefaults } from "./sceneDefaults.ts";
 import { clauses, scopeBrief, validIntent, type Intent } from "./sceneIntent.ts";
 import type { CollectionFormat } from "./collectionFormat.ts";
 
@@ -65,9 +65,9 @@ function alternates(text: string) {
 const cues = {
   profile: [/строг\p{L}* (?:в )?профил|строго в профиль|strict (?:side )?profile/iu, /\bprofile\b/i, /front(?:al)? view|three.quarter|direct eye contact|looking at (?:the )?viewer/i],
   unsmiling: [/без\s+(?:\p{L}+\s+)?улыб\p{L}*|не\s+улыба\p{L}*|\b(?:no|without|not|never)\s+(?:a\s+)?smil(?:e|es|ing)\b|\bunsmiling\b/iu, null, /\b(?:smil(?:e|es|ing)|grin(?:s|ning)?|smirk(?:s|ing)?)\b/i],
-  waist: [/по пояс|waist[- ]up/i, /waist[- ]up|from (?:the )?waist up/i, /full[- ](?:body|length)/i],
-  portrait: [/портрет|portrait/i, /portrait|close[- ]?up|(?:waist|chest)[- ]up|headshot/i, /full[- ](?:body|length)|head.to.toe/i],
-  full: [/(?:в полный рост|полного роста)|full[- ](?:body|length)|head.to.toe/i, /full[- ](?:body|length|figure)|head.to.(?:toe|foot|feet)|from head to (?:her )?(?:feet|toes)/i, /(?:waist|chest)[- ]up|close[- ]?up|bust shot/i],
+  waist: [waistShot, /waist[- ]up|from (?:the )?waist up/i, fullExtent],
+  portrait: [/портрет|portrait/i, /portrait|close[- ]?up|(?:waist|chest)[- ]up|headshot/i, fullExtent],
+  full: [fullShot, fullExtent, /(?:waist|chest)[- ]up|close[- ]?up|bust shot/i],
   away: [/смотрит в сторону|взгляд в сторону|looking away|не смотрит на зрителя/i, /looking (?:away|aside|to the (?:left|right))|gaze (?:turned|averted|directed|to the side)|eyes (?:turned|averted)/i, /direct eye contact|looking at (?:the )?viewer/i],
   throne: [/на троне|on (?:a |the )?throne/i, /\bthrone\b/i, null],
   casino: [/казино|casino/i, /casino|poker|roulette/i, null],

@@ -25,8 +25,30 @@ const crops = {
   waist_up: /\bwaist up\b/i,
   head_to_mid_thigh: /\b(?:(?:mid )?thigh up|mid thigh (?:crop|view|shot|composition))\b/i,
   knee_up: /\bknees? up\b/i,
-  full_body: /\b(?:full (?:body|figure)|full length(?=\s*(?:$|[.,;:]|(?:\w+ ){0,3}(?:view|shot|portrait|composition|image|illustration|depiction|photo|crop)\b))|head to (?:her )?(?:toes?|foot|feet))\b/i,
+  full_body: /\b(?:full[- ](?:body|figure)|full[- ]length(?=\s*(?:$|[.,;:]|(?:\w+ ){0,3}(?:view|shot|portrait|composition|image|illustration|depiction|photo|crop)\b))|head[- ]to[- ](?:her )?(?:toes?|foot|feet))\b/i,
 };
+
+// A standalone endpoint can be a whole scene instruction after scopeBrief.
+// Inside a phrase it must describe a shot or its subject, not a nearby object.
+function russianExtent(endpoint: string) {
+  const subject = String.raw`(?<!\p{L})(?:кадр(?:а|е|ы|ирование)?|сцен[аеу]|портрет|план|снимок|фото|героин[яюи]|(?:девушк|женщин)[ауи]|покажи(?:те)?|показать|видн[аоы])`;
+  const start = String.raw`(?:(?:^|\.)\s*:?\s*(?:и )?(?:(?:не|без) )?|${subject}:?\s+)`;
+  return new RegExp(start + "(?:только |строго |именно )?(?:" + endpoint + ")(?!\\p{L})", "iu");
+}
+
+const endpoints = {
+  head_and_shoulders: russianExtent("по плечи"),
+  chest_up: russianExtent("по грудь|до груди"),
+  waist_up: russianExtent("по пояс|до талии"),
+  knee_up: russianExtent("по колен[ои]|до колен(?:а|ей)?"),
+  head_to_mid_thigh: russianExtent("до середины бедра"),
+};
+
+// Legacy size cues also participate in inheritance and negation.
+export const waistShot = new RegExp(endpoints.waist_up.source + "|\\bwaist[- ]up\\b", "iu");
+export const fullShot = new RegExp("в полный рост|полного роста|" + crops.full_body.source, "i");
+export const fullExtent = crops.full_body;
+
 type Crop = keyof typeof crops;
 const tight: Crop[] = ["face_close_up","head_and_shoulders","chest_up","waist_up"];
 const lower = /\b(?:hips? up|(?:(?:upper )?hips|lower (?:abdomen|belly)) (?:visible|in (?:the )?frame)|three quarter length(?=\s*(?:$|[.,;:]|view|shot|portrait|composition)))\b/i;
@@ -107,13 +129,14 @@ export interface SceneDefaults {
 // Exceptions come from author input, never from the generated positive or intent.
 export function wishes(text: string, yes: string, gaze: SceneDefaults["gaze"]): SceneDefaults {
   const result: SceneDefaults = {};
-  if (/по пояс|до талии|waist[- ]up/i.test(yes)) result.crop = "waist_up";
-  else if (/по грудь|до груди|chest[- ]up|bust portrait/i.test(yes)) result.crop = "chest_up";
-  else if (/по плечи|head[ -]and[ -]shoulders/i.test(yes)) result.crop = "head_and_shoulders";
-  else if (/крупн\p{L}* (?:план|портрет)|только лицо|close[- ]?up|headshot|tight portrait/iu.test(yes)) result.crop = "face_close_up";
-  else if (/полный рост|полного роста|full[- ](?:body|length)|head.to.toe/i.test(yes)) result.crop = "full_body";
-  else if (/по колен[ои]|(?:кадр|портрет|план) до колен|knee[- ]up/i.test(yes)) result.crop = "knee_up";
-  else if (/до середины бедра|head[- ]to[- ]mid[- ]thigh|mid[- ]thigh[- ]up/i.test(yes)) result.crop = "head_to_mid_thigh";
+  const { matches } = cropEvidence(yes);
+  if (endpoints.waist_up.test(yes) || matches("waist_up")) result.crop = "waist_up";
+  else if (endpoints.chest_up.test(yes) || matches("chest_up")) result.crop = "chest_up";
+  else if (endpoints.head_and_shoulders.test(yes) || matches("head_and_shoulders")) result.crop = "head_and_shoulders";
+  else if (/крупн\p{L}* (?:план|портрет)|только лицо/iu.test(yes) || matches("face_close_up")) result.crop = "face_close_up";
+  else if (/полный рост|полного роста/i.test(yes) || matches("full_body")) result.crop = "full_body";
+  else if (endpoints.knee_up.test(yes) || matches("knee_up")) result.crop = "knee_up";
+  else if (endpoints.head_to_mid_thigh.test(yes) || matches("head_to_mid_thigh")) result.crop = "head_to_mid_thigh";
   if (/крыл|\bwings?\b/i.test(yes)) result.wings = true;
   if (gaze) result.gaze = gaze;
   else if (/профил|со спины|вид сзади|side profile|strict profile|rear view|back view/i.test(yes)) result.gaze = "free";
