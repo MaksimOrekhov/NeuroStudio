@@ -1,7 +1,9 @@
+import { PlanError } from "./promptPlan.ts";
+import type { Requirements } from "./artContract.ts";
 // NS-017: targeted regeneration of ONE image of an existing collection (no Codex, no new plan).
 // The source of every setting is the ComfyUI graph that was saved next to the source variant (<scene-name>.json):
 // only positive prompt (when edited), seed and filename prefix change. Existing images, sidecars and prompts are never touched.
-import { executablePrompt } from "./negativePrompt.ts";
+import { ANIMA_NEGATIVE, executablePrompt } from "./negativePrompt.ts";
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
@@ -10,7 +12,7 @@ import type { Settings } from "./composition.ts";
 import { promptMismatch, readConditioning, type Conditioning, type DepthChoice, type Mismatch } from "./depth.ts";
 import { MapIdentityError, adapterInstructions, comfyName, ensureMap, loadDepthLibrary, localMap, remoteInput } from "./depthLibrary.ts";
 import { loadPoseCatalog } from "./poses.ts";
-import type { FrameRecord, Manifest } from "./collection.ts";
+import { checkArtwork, type FrameRecord, type Manifest } from "./collection.ts";
 import type { ErrorCode } from "./errors.ts";
 import { io, writeAtomic } from "./persistence.ts";
 import { readFramePose, type FramePose } from "./poses.ts";
@@ -40,6 +42,8 @@ export interface RegenSource {
   variant: number;
   model: string;
   /** The positive prompt that variant was actually generated with (read from its own saved graph). */
+  negativeOverride?: string;
+  artRequirements?: Requirements;
   positive: string;
   graph: Graph;
   /** True when this variant is itself a regeneration with an edited prompt. */
@@ -91,8 +95,8 @@ export function parseVariant(v: unknown, what = "variant"): number {
 export function parsePositive(v: unknown): string | undefined {
   if (v === undefined || v === null) return undefined;
   if (typeof v !== "string") throw new RegenError("INVALID_REQUEST", "positive must be a string", 400);
-  const t = v.trim();
-  if (!t) throw new RegenError("INVALID_REQUEST", "positive must not be empty", 400);
+  const t = v;
+  if (!t.trim()) throw new RegenError("INVALID_REQUEST", "positive must not be empty", 400);
   if (t.length > POSITIVE_MAX) throw new RegenError("INVALID_REQUEST", `positive is too long (max ${POSITIVE_MAX} characters)`, 400);
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(t)) throw new RegenError("INVALID_REQUEST", "positive contains control characters", 400);
@@ -118,7 +122,7 @@ export async function loadSource(dir: string, id: string, frame: number, variant
     throw unavailable(`frame ${frame} variant ${variant}: image file ${rec.png} is missing on disk`);
   }
   const sidecarName = rec.png.replace(/\.png$/, ".json");
-  let side: { graph?: unknown; promptEdited?: unknown; pose?: unknown; conditioning?: unknown; repair?: unknown };
+  let side: { negativeOverride?: unknown; artRequirements?: Requirements; graph?: unknown; promptEdited?: unknown; pose?: unknown; conditioning?: unknown; repair?: unknown };
   try {
     side = JSON.parse(await readFile(join(cdir, sidecarName), "utf8"));
   } catch {
@@ -143,7 +147,7 @@ export async function loadSource(dir: string, id: string, frame: number, variant
   const pose = readFramePose(side.pose) ?? readFramePose(rec.pose);
   const conditioning = readConditioning(side.conditioning) ?? readConditioning(rec.conditioning);
   const requirements = { ...(m.generation?.composition?.[frame - 1] ?? {}) };
-  return { frame, variant, model: rec.model, positive: text, graph, promptEdited: side.promptEdited === true, ...(pose ? { pose } : {}), ...(conditioning ? { conditioning } : {}), requirements };
+  return { negativeOverride: typeof side.negativeOverride === "string" ? side.negativeOverride : undefined, artRequirements: side.artRequirements, frame, variant, model: rec.model, positive: text, graph, promptEdited: side.promptEdited === true, ...(pose ? { pose } : {}), ...(conditioning ? { conditioning } : {}), requirements };
 }
 
 export interface Reservation {
@@ -151,6 +155,8 @@ export interface Reservation {
   variant: number;
   seed: number;
   graph: Graph;
+  negativeOverride?: string;
+  artRequirements?: Requirements;
   positive: string;
   promptEdited: boolean;
   pose?: FramePose;
@@ -200,7 +206,7 @@ export function freshSeed(m: Manifest): number {
   return seed;
 }
 
-export async function reserve(dir: string, id: string, src: RegenSource, positive: string | undefined, depth?: RegenDepth): Promise<Reservation> {
+export async function reserve(dir: string, id: string, src: RegenSource, positive: string | undefined, depth?: RegenDepth, negativeOverride = src.negativeOverride): Promise<Reservation> {
   const cdir = collectionDir(dir, id);
   const m = await readManifest(dir, id);
   const { variant, name } = await nextVariant(cdir, m, src.frame);
@@ -210,13 +216,21 @@ export async function reserve(dir: string, id: string, src: RegenSource, positiv
   const text = positive ?? src.positive;
   // Preserve model, sampler and size. Historical negative text is never an opt-in.
   // NS-027: the Depth nodes of the saved graph stay as they are unless the user dropped them (prepareRegenDepth).
-  const graph = applyParams(depth?.graph ?? src.graph, { positive: text, seed, filenamePrefix: `${folder}/${name}` });
+  const negative = negativeOverride ?? (src.artRequirements?.negativePolicy === "anima-034e" ? ANIMA_NEGATIVE : "");
+  const graph = applyParams(depth?.graph ?? src.graph, { positive: text, negative, seed, filenamePrefix: `${folder}/${name}` });
   const conditioning = depth ? depth.conditioning : src.conditioning;
+  const artRequirements = text === src.positive ? src.artRequirements : undefined;
+  try {
+    checkArtwork(graph, artRequirements);
+  } catch (error) {
+    if (error instanceof PlanError) throw new RegenError("INVALID_REQUEST", error.message, 400);
+    throw error;
+  }
   const promptEdited = positive !== undefined && positive !== src.positive;
   // NS-026: an unchanged prompt keeps the source's planned pose. After an edit the provenance stays, but the prompt is no longer the planned one.
   const pose: FramePose | undefined = src.pose && (promptEdited ? { ...src.pose, promptAsPlanned: false } : src.pose);
   const record: FrameRecord = { frame: src.frame, variant, model: src.model, seed, status: "pending", sourceVariant: src.variant, ...(promptEdited ? { promptEdited: true } : {}), ...(pose ? { pose } : {}), ...(conditioning ? { conditioning } : {}) };
-  await writeSidecar(cdir, name, { frame: src.frame, variant, model: src.model, seed, sourceVariant: src.variant, promptEdited, ...(pose ? { pose } : {}), ...(conditioning ? { conditioning } : {}), positive: text, status: "pending", graph });
+  await writeSidecar(cdir, name, { artRequirements, negativeOverride: negative, frame: src.frame, variant, model: src.model, seed, sourceVariant: src.variant, promptEdited, ...(pose ? { pose } : {}), ...(conditioning ? { conditioning } : {}), positive: text, status: "pending", graph });
   m.frames.push(record);
   try {
     await saveManifest(cdir, m);
@@ -225,7 +239,7 @@ export async function reserve(dir: string, id: string, src: RegenSource, positiv
     await io.unlink(join(cdir, `${name}.json`)).catch(() => {});
     throw e;
   }
-  return { name, variant, seed, graph, positive: text, promptEdited, ...(pose ? { pose } : {}), ...(conditioning ? { conditioning } : {}), record, manifest: m, collectionDir: cdir };
+  return { artRequirements, negativeOverride: negative, name, variant, seed, graph, positive: text, promptEdited, ...(pose ? { pose } : {}), ...(conditioning ? { conditioning } : {}), record, manifest: m, collectionDir: cdir };
 }
 
 type Client = Pick<ComfyClient, "systemStats" | "checkDependencies" | "submit" | "waitForImages" | "download">;
@@ -328,7 +342,7 @@ export async function runRegeneration(opts: { r: Reservation; client: Client; fr
   const { r, client } = opts;
   const rec = r.record;
   const cdir = r.collectionDir;
-  const base = { frame: rec.frame, variant: r.variant, model: rec.model, seed: r.seed, sourceVariant: rec.sourceVariant, promptEdited: r.promptEdited, ...(r.pose ? { pose: r.pose } : {}), ...(r.conditioning ? { conditioning: r.conditioning } : {}), positive: r.positive, graph: r.graph };
+  const base = { negativeOverride: r.negativeOverride, artRequirements: r.artRequirements, frame: rec.frame, variant: r.variant, model: rec.model, seed: r.seed, sourceVariant: rec.sourceVariant, promptEdited: r.promptEdited, ...(r.pose ? { pose: r.pose } : {}), ...(r.conditioning ? { conditioning: r.conditioning } : {}), positive: r.positive, graph: r.graph };
   const t0 = Date.now();
   /** Persistence problems after ComfyUI accepted the job: never fatal for the job itself, never a reason to resubmit. */
   const problems: string[] = [];
@@ -362,8 +376,10 @@ export async function runRegeneration(opts: { r: Reservation; client: Client; fr
     throw e;
   }
   try {
-    rec.negativePrompt = executablePrompt(r.graph).state;
-    rec.promptId = await client.submit(r.graph, randomUUID());
+    checkArtwork(r.graph, r.artRequirements);
+    const negative = r.negativeOverride ?? (r.artRequirements?.negativePolicy === "anima-034e" ? ANIMA_NEGATIVE : "");
+    rec.negativePrompt = executablePrompt(r.graph, negative).state;
+    rec.promptId = await client.submit(r.graph, randomUUID(), negative);
   } catch (e) {
     await fail("failed", e as Error); // rejected: nothing was accepted
     throw e;

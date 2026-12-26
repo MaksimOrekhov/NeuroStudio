@@ -13,7 +13,7 @@ const root = resolve(import.meta.dirname, "..");
 const legacy = async () => JSON.parse(await readFile(join(root, "tests/fixtures/prompt-plan.legacy.json"), "utf8"));
 
 test("instructions load from prompts/CREATIVE_DIRECTOR.md; a missing file is an error, not a silent fallback", async () => {
-  const text = await loadInstructions();
+  const text = planPrompt(await loadInstructions());
   for (const part of ["## A. Hard constraints", "## B. Artistic preferences", "## C. Creative freedom", "huge breast"]) assert.ok(text.includes(part), part);
   await assert.rejects(loadInstructions(join(tmpdir(), "no-such-dir", "CREATIVE_DIRECTOR.md")), CodexError);
   const empty = join(await mkdtemp(join(tmpdir(), "ns-instr-")), "x.md");

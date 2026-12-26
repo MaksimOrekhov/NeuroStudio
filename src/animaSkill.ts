@@ -24,9 +24,15 @@ export async function prepareSkill(dir: string, source = root): Promise<string[]
     const local = join(dir, ".agents/skills", skillVersion.name);
     await mkdir(local, { recursive: true });
     await copyFile(join(source, "SKILL.md"), join(local, "SKILL.md"));
+    const privateScript = join(dir, "skills/anima/reference.mjs");
+    await mkdir(join(dir, "skills/anima"), { recursive: true });
+    await mkdir(join(dir, "prompts"), { recursive: true });
+    await copyFile(script, privateScript);
+    await copyFile(join(source, "reference.json"), join(dir, "skills/anima/reference.json"));
+    await copyFile(resolve(source, "../../prompts/pose-catalog.json"), join(dir, "prompts/pose-catalog.json"));
     // This server is scoped to one CLI process. No changes to the user's Codex config.
     return ["-c", "mcp_servers.anima.command=" + JSON.stringify(process.execPath),
-      "-c", "mcp_servers.anima.args=" + JSON.stringify([script]), "-c", "mcp_servers.anima.required=true"];
+      "-c", "mcp_servers.anima.args=" + JSON.stringify([privateScript]), "-c", "mcp_servers.anima.required=true"];
   } catch {
     throw new Error(skillError);
   }

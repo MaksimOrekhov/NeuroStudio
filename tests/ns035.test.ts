@@ -30,7 +30,9 @@ test("CLI and batch launchers default to freedom; classic stays available for co
   const dir = await mkdtemp(join(tmpdir(), "ns035-"));
   const file = join(dir, "stdin");
   const plan = planV3("Tide", models);
-  plan.frames[0].positive = positive;
+  const generated = positive.replace("watches the tide turn","stands on shore").replace("huge breast", "large breasts, natural proportions") + ", 29 years old, knee-up, arms relaxed, direct eye contact";
+  plan.frames[0].positive = generated;
+  plan.frames[0].intent!.cast = ["linen suit"];
   const script = [
     'const fs = require("node:fs"), args = process.argv;',
     'fs.writeFileSync(args[1], fs.readFileSync(0));',
@@ -43,7 +45,7 @@ test("CLI and batch launchers default to freedom; classic stays available for co
   try {
     delete process.env.NS_DIRECTOR;
     const one = await generatePlan(opts);
-    assert.equal(one.plan.frames[0].positive, positive);
+    assert.equal(one.plan.frames[0].positive, generated);
     const single = await readFile(file, "utf8");
     assert.ok(single.includes("The heroine is the artwork."));
     assert.ok(!single.includes("User composition requirements"));
@@ -53,7 +55,7 @@ test("CLI and batch launchers default to freedom; classic stays available for co
       theme: "Moon tide on a crowded pier",
       composition: { global: { viewpoint: "directly_overhead" } },
     });
-    assert.equal(batch.plans[0].frames[0].positive, positive);
+    assert.equal(batch.plans[0].frames[0].positive, generated);
     const sent = await readFile(file, "utf8");
     for (const fragment of [
       "Creative Freedom", "The heroine is the artwork.", "theme, setting and composition take priority",
@@ -62,7 +64,7 @@ test("CLI and batch launchers default to freedom; classic stays available for co
     ]) assert.ok(sent.includes(fragment), fragment);
     assert.doesNotMatch(sent, /do NOT repeat|90-150|chiaroscuro|house format/i);
     process.env.NS_DIRECTOR = "classic";
-    await assert.rejects(generatePlan(opts), /adult age/);
+    await assert.rejects(generatePlan({ ...opts, launcher: { ...launcher, args: [...launcher.args.slice(0, -1), JSON.stringify(plan).replace(generated, positive)] } }), /adult age/);
     const classic = await readFile(file, "utf8");
     assert.match(classic, /strong chiaroscuro/);
     assert.ok(!classic.includes("The heroine is the artwork."));

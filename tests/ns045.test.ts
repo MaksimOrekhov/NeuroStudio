@@ -1,3 +1,4 @@
+import { requirements } from "../src/artContract.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -223,7 +224,7 @@ test("orders reuse directions, library and Vision without imposing the standard 
       assert.match(input,/relative proportions.*every standalone/);
       assert.match(input,/Clean Face overrides/);
       assert.ok(input.includes(memory.text)&&input.includes("soft light")&&input.includes(JSON.stringify(theme??"")));
-      assert.doesNotMatch(input,/PRIVATE|huge breast|consistent look across/);
+      assert.doesNotMatch(input,/PRIVATE|consistent look across/);
       assert.ok(args.includes("--ignore-user-config")&&args.includes("shell_tool")&&args.includes("read-only"));
       assert.deepEqual(result.deliveredTopics,enhanced?["view"]:undefined);
       assert.deepEqual(result.plans[0].frames,plan.frames);
@@ -263,7 +264,6 @@ test("real subprocess boundary: distinct attachments, isolated instructions, fai
   `);
   const models = autoMix(20);
   const plan = dressed([4,4,4,4,4], "12345".repeat(4));
-  for (const f of plan.frames) f.positive = f.positive.replace("huge breast", "slender build");
   const response = join(dir, "response.json");
   const output = { status: "ok", requestedFrames: 20, collections: [plan] };
   await writeFile(response, JSON.stringify(output));
@@ -280,14 +280,15 @@ test("real subprocess boundary: distinct attachments, isolated instructions, fai
       assert.ok(log.args.includes("--ignore-user-config") && log.args.includes("shell_tool"));
       assert.match(log.prompt, /Silver hair/);
       assert.match(log.prompt, /21 or older/);
-      assert.doesNotMatch(log.prompt, /PRIVATE|huge breast|adult woman|brushing|Exclude these phrases/);
+      assert.doesNotMatch(log.prompt, /PRIVATE/);
+      assert.match(log.prompt, /adult woman.*large breasts/);
       assert.ok(log.schema.required.includes("outfits"));
       assert.ok(log.schema.properties.frames.items.required.includes("outfitId"));
       await assert.rejects(readFile(log.file), { code: "ENOENT" });
     }
   };
   const pair = await Promise.all([run(1), run(2)]);
-  assert.deepEqual(pair[0].plans[0], { ...plan, collectionFormat: "same-heroine" });
+  assert.deepEqual(pair[0].plans[0], { ...plan, artRequirements: { ...requirements("Silver hair"), version: 4, defaults: models.map(() => ({})) }, collectionFormat: "same-heroine" });
   await assert.rejects(run(3, "fail"), { code: "CODEX_VISION_FAILED" });
   await writeFile(response, JSON.stringify({ ...output, requestedFrames: 19 }));
   await assert.rejects(run(4), { code: "CODEX_COUNT_CONFLICT" });

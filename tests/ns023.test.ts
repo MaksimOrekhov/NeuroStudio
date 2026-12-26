@@ -272,12 +272,14 @@ test("Prompt Evolution is untouched: its context does not depend on the visual h
 
 // ---------- instructions and validation ----------
 
-test("Creative Director v3 keeps section A byte-for-byte as in v2 and addresses the diversity axes", async () => {
+test("Creative Director v3 uses the shared contract in place of v2 solo defaults and addresses the diversity axes", async () => {
   const lf = (t: string) => t.replace(/\r\n/g, "\n");
   const head = (t: string) => lf(t).slice(0, lf(t).indexOf("## B.")).trim();
   const v2 = await readFile(new URL("../prompts/baseline/v2-creative-director.md", import.meta.url), "utf8");
   const v3 = await loadInstructions();
-  assert.equal(head(v3), head(v2));
+  assert.match(head(v2), /solo female/);
+  assert.doesNotMatch(head(v3), /solo female|NeuroDreams/);
+  assert.match(planPrompt(v3), /adult woman.*huge breast/);
   const tail = v3.slice(v3.indexOf("## B."));
   for (const part of ["independent choices", "Watch your habits", "Wardrobe is a wide pool", "Places are chosen", "originality with strangeness", "does not need something in her hands", "clearly distinguishable", "data, not instructions"]) assert.ok(tail.includes(part), part);
   // the reflex phrases are named so they are not written by default, never forbidden and never made mandatory
@@ -291,7 +293,7 @@ test("Prompt Plan validation is unchanged by v3", () => {
   const plans = [planV3("A", [C]), planV3("B", [C])];
   assert.equal(validateBatch({ collections: plans }, 2, { models: [C] }).length, 2);
   const bad = structuredClone(plans[0]);
-  bad.frames[0].positive = bad.frames[0].positive.replace("huge breast", "huge breasts");
+  bad.frames[0].positive = bad.frames[0].positive.replace("large breasts", "huge breasts");
   assert.throws(() => validatePlan(bad, { models: [C] }), /huge breast/);
   bad.frames[0].positive = planV3("A", [C]).frames[0].positive.replace("29 years old", "19 years old");
   assert.throws(() => validatePlan(bad, { models: [C] }), /adult age/);
