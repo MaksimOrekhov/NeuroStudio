@@ -1,3 +1,4 @@
+import { ANIMA_NEGATIVE } from "../src/negativePrompt.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { planV3 } from "./fixtures/strictPlan.ts";
@@ -53,7 +54,7 @@ test("global crop and local expression exception survive graph assembly", async 
   const result = validatePlan(plan,{brief,models,requireIntent:true});
   const jobs = buildJobs(result,await loadWorkflow("workflows/anima-crimson-oath.api.json"),"test",2);
   for (const job of jobs) {
-    assert.equal(job.graph["90:75"].inputs.text,"");
+    assert.equal(job.graph["90:75"].inputs.text, ANIMA_NEGATIVE);
     const rules = sceneRules(result.artRequirements!, job.frame, plan.frames[job.frame-1].intent);
     job.graph["90:77"].inputs.text += ", VoLuPtUoUs";
     assert.throws(() => checkArtwork(job.graph,rules), /voluptuous/);

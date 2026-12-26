@@ -1,5 +1,5 @@
 import { sceneRules, violations, type Requirements } from "./artContract.ts";
-import { executablePrompt, type NegativeState } from "./negativePrompt.ts";
+import { ANIMA_NEGATIVE, executablePrompt, type NegativeState } from "./negativePrompt.ts";
 import { randomInt, randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -31,6 +31,7 @@ export interface Job {
   seed: number;
   summary: string;
   graph: Graph;
+  negativeOverride?: string;
   /** NS-026: catalog pose of the plan frame (auto pose mode); every seed variant of the frame inherits it. */
   pose?: FramePose;
   /** NS-027: what was actually put into this job's graph when Depth was requested (absent when Depth is off). */
@@ -47,7 +48,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
  * the same prompts and settings; only the seed differs, and all seeds are unique. Execution order groups
  * frames by model (fewer checkpoint reloads); frame numbers stay those of the plan.
  */
-export function buildJobs(plan: PromptPlan, base: Graph, slug: string, variations = 1, poseCatalogVersion?: number, depth?: FrameDepth, replaySeeds?: readonly number[]): Job[] {
+export function buildJobs(plan: PromptPlan, base: Graph, slug: string, variations = 1, poseCatalogVersion?: number, depth?: FrameDepth, replaySeeds?: readonly number[], negativeOverride?: string): Job[] {
   if (replaySeeds && (replaySeeds.length!==plan.frames.length || variations!==1 ||
     replaySeeds.some(n=>!Number.isSafeInteger(n)||n<0) || new Set(replaySeeds).size!==replaySeeds.length))
     throw new Error("Expected one unique replay seed per frame");
@@ -61,7 +62,7 @@ export function buildJobs(plan: PromptPlan, base: Graph, slug: string, variation
       const file = variations === 1 ? `scene-${pad(f.frame)}` : `scene-${pad(f.frame)}-v${pad(variant)}`;
       const params = applyParams(base, {
         positive: f.positive,
-        // Legacy plan text is historical data, not an explicit user override.
+        negative: negativeOverride ?? (plan.artRequirements?.negativePolicy === "anima-034e" ? ANIMA_NEGATIVE : ""),
         seed,
         unet: MODELS[f.model],
         filenamePrefix: `NeuroStudio/${slug}/${file}`,
@@ -71,7 +72,7 @@ export function buildJobs(plan: PromptPlan, base: Graph, slug: string, variation
       const graph = d?.params ? applyDepth(params, d.params) : params;
       if (plan.artRequirements) checkArtwork(graph, sceneRules(plan.artRequirements, f.frame, f.intent, plan.frames));
       const pose = framePose(f.poseId, poseCatalogVersion);
-      jobs.push({ frame: f.frame, variant, file, model: f.model, seed, summary: f.summary, graph, ...(pose ? { pose } : {}), ...(d ? { conditioning: structuredClone(d.conditioning) } : {}) });
+      jobs.push({ ...(negativeOverride !== undefined ? { negativeOverride } : {}), frame: f.frame, variant, file, model: f.model, seed, summary: f.summary, graph, ...(pose ? { pose } : {}), ...(d ? { conditioning: structuredClone(d.conditioning) } : {}) });
     }
   }
   return jobs.sort((a, b) => (a.model === b.model ? a.frame - b.frame || a.variant - b.variant : modelIndex(a.model) - modelIndex(b.model)));
@@ -225,11 +226,14 @@ export async function runCollection(opts: {
       const name = job.file;
       const tj = Date.now();
       log(`[${i + 1}/${jobs.length}] ${name} ${job.model}: submitting`);
-      const checkedPrompt = executablePrompt(job.graph);
+      const negative = job.negativeOverride ?? (plan.artRequirements?.negativePolicy === "anima-034e" ? ANIMA_NEGATIVE : "");
+      const checkedPrompt = executablePrompt(job.graph, negative);
+      if (negative && (!checkedPrompt.state.encoders || checkedPrompt.graph[FIELDS.negative.node]?.inputs.text !== negative))
+        throw new PlanError("Negative Prompt mismatch before submission");
       const artRequirements = plan.artRequirements && sceneRules(plan.artRequirements, job.frame, plan.frames[job.frame - 1].intent, plan.frames);
       checkArtwork(checkedPrompt.graph, artRequirements);
       rec.negativePrompt = checkedPrompt.state;
-      rec.promptId = await client.submit(checkedPrompt.graph, randomUUID()); // failure here: nothing was accepted
+      rec.promptId = await client.submit(checkedPrompt.graph, randomUUID(), negative); // failure here: nothing was accepted
       rec.status = "submitted";
       await save();
       let images: ImageRef[];
@@ -246,7 +250,7 @@ export async function runCollection(opts: {
       await writeAtomic(join(dir, `${name}.png`), png);
       await writeAtomic(
         join(dir, `${name}.json`),
-        JSON.stringify({ artRequirements, frame: job.frame, model: job.model, summary: job.summary, variant: job.variant, seed: job.seed, ...(job.pose ? { pose: job.pose } : {}), ...(job.conditioning ? { conditioning: job.conditioning } : {}), promptId: rec.promptId, seconds, image: images[0], graph: checkedPrompt.graph, negativePrompt: rec.negativePrompt, history }, null, 2),
+        JSON.stringify({ artRequirements, negativeOverride: job.negativeOverride, frame: job.frame, model: job.model, summary: job.summary, variant: job.variant, seed: job.seed, ...(job.pose ? { pose: job.pose } : {}), ...(job.conditioning ? { conditioning: job.conditioning } : {}), promptId: rec.promptId, seconds, image: images[0], graph: checkedPrompt.graph, negativePrompt: rec.negativePrompt, history }, null, 2),
       );
       rec.png = `${name}.png`;
       rec.seconds = seconds;

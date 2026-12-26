@@ -1,3 +1,4 @@
+import { ANIMA_NEGATIVE } from "../src/negativePrompt.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
@@ -93,7 +94,7 @@ test("new graphs, saved plans, old plans and verbatim edited repeats", async t =
     const saved = validatePlan(plan, { models: [model], brief: casino });
     const [job] = buildJobs(saved, withResolution(e.graph, size), "test");
     assert.equal(job.graph["90:77"].inputs.text, dual);
-    assert.equal(job.graph["90:75"].inputs.text, "");
+    assert.equal(job.graph["90:75"].inputs.text, ANIMA_NEGATIVE);
     assert.deepEqual(graphImageSize(job.graph), [1440, size === "standard" ? 2176 : 2560]);
     job.graph["90:77"].inputs.text = single;
     assert.throws(() => checkArtwork(job.graph, saved.artRequirements));

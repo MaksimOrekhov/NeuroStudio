@@ -89,6 +89,7 @@ type Cue = keyof typeof cues;
 type Role = ReturnType<typeof assignments>[number];
 export interface Requirements {
   version: 1 | 2 | 3;
+  negativePolicy?: "anima-034e";
   customBust?: boolean;
   customProportions?: boolean;
   extras?: Extra[];
@@ -162,7 +163,7 @@ function explicit(text: string): Requirements {
   const start = first && alternating ? identities.find(k => cues[k][0].test(first)) : undefined;
   const denied = detected(no);
   const allowed = detected(yes).filter(k => !denied.includes(k));
-  return { version: 3,
+  return { version: 3, negativePolicy: "anima-034e",
     customBust: /\b(?:breasts?|bust size|flat chest)\b|(?<!по )груд[ьи]|размер бюста/iu.test(text),
     customProportions: /(?:необычн|неестествен|утрирован|преувеличен)\p{L}* пропорци|\b(?:exaggerated|unnatural|unusual) proportions\b/iu.test(text),
     extras: extraKeys.filter(k => extras[k].test(yes)),

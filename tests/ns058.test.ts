@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { ANIMA_NEGATIVE } from "../src/negativePrompt.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { requirements, sceneRules } from "../src/artContract.ts";
@@ -60,10 +62,29 @@ test("automatic figure defaults, explicit requests and v2 graph replay", async (
   assert.equal(validate("Небольшая грудь, плоский живот").frames[0].positive, frame.positive);
   assert.throws(() => validate("По грудь"));
   plan.artRequirements!.version = 2;
+  delete plan.artRequirements!.negativePolicy;
   frame.positive = original.replace("large breasts, natural proportions", "huge breast");
   delete frame.intent!.expression;
   const old = validatePlan(plan, { models: [frame.model] });
   assert.equal(buildJobs(old,graph,"saved")[0].graph["90:77"].inputs.text, frame.positive);
   frame.positive += ", voluptuous";
   assert.throws(() => buildJobs(old,graph,"invalid"), /voluptuous/);
+});
+
+test("Anima default is app-owned, explicit empty and historic graphs remain possible", async () => {
+  assert.equal(createHash("sha256").update(ANIMA_NEGATIVE).digest("hex"), "4e9e8f8d4785786bd74a30d9d37d6bef633e9f5a63c47b8dd299ec684579ed19");
+  const graph = await loadWorkflow("workflows/anima-crimson-oath.api.json");
+  for (const model of ["crimson-oath-v03", "duskrose"]) for (const lightFreedom of [true,false]) {
+    const models = [model];
+    const raw = planV3("Owned", models);
+    const plan = validatePlan(raw,{models,brief:"",lightFreedom,requireIntent:true});
+    for (const override of [undefined, "", "custom"]) {
+      const [job] = buildJobs(plan,graph,"test",1,undefined,undefined,undefined,override);
+      assert.equal(job.graph["90:75"].inputs.text,override ?? ANIMA_NEGATIVE);
+    }
+    delete plan.artRequirements!.negativePolicy;
+    assert.equal(buildJobs(plan,graph,"legacy")[0].graph["90:75"].inputs.text,"");
+    raw.frames[0].negative = "model override";
+    assert.throws(() => validatePlan(raw,{models,brief:"",lightFreedom,requireIntent:true}), /Negative Prompt/);
+  }
 });
