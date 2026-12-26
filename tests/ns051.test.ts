@@ -143,6 +143,12 @@ test("one fake CLI call per format, no skills in light mode, no mechanical word 
     const plan = planV3("Idea", models);
     plan.frames[0].intent!.cast = ["brunette"];
     plan.frames[0].positive = "An adult woman, 28 years old, large breasts, natural proportions, brunette in a fitted satin dress, head to upper hips, direct eye contact, arms relaxed, coastal light.";
+    if (format === "same-heroine" || format === "transformation") {
+      assert.throws(() => validatePlan(plan,{ models, brief:"", collectionFormat:format }), /same identity/);
+      // A repeated heroine has the same verbatim visual anchor in both frames.
+      plan.frames[1].intent!.cast = ["brunette"];
+      plan.frames[1].positive = plan.frames[1].positive.replace("chestnut bob","brunette");
+    }
     await writeFile(output, JSON.stringify({ collections: [plan] }));
     const theme = "A billiard player with a cue, photographed from above";
     const result = await generateBatch({ models, count: 1, theme, director: "freedom", artDirection: "character", collectionFormat: format,

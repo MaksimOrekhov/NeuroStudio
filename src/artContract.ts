@@ -50,7 +50,18 @@ function detected(text: string) {
 }
 
 const pair = /(?:двое|пара) (?:взрослых )?(?:девушек|женщин|героинь)|(?:две|двух|двумя|2)(?:[\s-]+\p{L}+){0,5}\s+(?:девуш|женщин|героин|красавиц|подруг|сест[её]р)|\b(?:two|2|both)(?:[ -]+\w+){0,5} (?:women|heroines|ladies|girls|sisters|friends)\b|обе (?:вместе|в кадре)|вдво[её]м/iu;
-const separate = /по очереди|по одной|в разных кадрах|в отдельных кадрах|не вместе|one (?:per|in each) (?:image|frame)|separate frames|different frames|one at a time|alternat(?:e|ing)/i;
+const separate = /по очереди|по одной|в разных кадрах|в отдельных кадрах|не вместе|one (?:per|in each) (?:image|frame)|separate frames|different frames|one at a time/i;
+
+// Match an action and its subject or object. A modifier of another noun
+// (lighting, worlds, etc.) supplies no evidence about the order of the cast.
+function alternates(text: string) {
+  const people = String.raw`(?:heroines?|women|girls|ladies|characters?|blondes?|brunettes?|героин\p{L}*|девуш\p{L}*|женщин\p{L}*|персонаж\p{L}*|блондин\p{L}*|брюнет\p{L}*)`;
+  const verb = String.raw`(?:\balternat(?:e|ing)\b|череду\p{L}*|чередова\p{L}*)`;
+  const object = new RegExp(verb + " (?:between |the |two |adult |different |двух |две |взрослых |разных )*" + people, "iu");
+  const subject = new RegExp(people + " (?:alternate(?: in| across|$|[.,])|take turns|чередуются|по очереди|попеременно)", "iu");
+  return object.test(text) || subject.test(text) ||
+    (pair.test(text) && /по очереди|попеременно|take turns|in alternat(?:e|ing) (?:frames|shots)/i.test(text));
+}
 const cues = {
   profile: [/строг\p{L}* (?:в )?профил|строго в профиль|strict (?:side )?profile/iu, /\bprofile\b/i, /front(?:al)? view|three.quarter|direct eye contact|looking at (?:the )?viewer/i],
   unsmiling: [/без\s+(?:\p{L}+\s+)?улыб\p{L}*|не\s+улыба\p{L}*|\b(?:no|without|not|never)\s+(?:a\s+)?smil(?:e|es|ing)\b|\bunsmiling\b/iu, null, /\b(?:smil(?:e|es|ing)|grin(?:s|ning)?|smirk(?:s|ing)?)\b/i],
@@ -159,7 +170,7 @@ function explicit(text: string, defaults?: SceneDefaults): Requirements {
   const no = parts.filter(c => c.negative).map(c => c.part).join(". ");
   const gaze = gazeWish(rest);
   if (defaults) Object.assign(defaults, wishes(text, yes, gaze));
-  const alternating = /по очереди|череду|попеременно|alternat(?:e|ing)|take turns/i.test(yes);
+  const alternating = alternates(yes);
   // Negating co-presence changes grouping, not the requested cast or order.
   const excludedTogether = /вместе|в (?:одном|общем) (?:кадре|снимке)|\btogether\b|in (?:one|the same|a single) (?:frame|shot|image|picture)/iu.test(no);
   const apart = alternating || separate.test(yes) || excludedTogether;
@@ -260,7 +271,7 @@ export function sceneRules(r: Requirements, frame: number, intent?: Intent, fram
 }
 
 export function castDirection(r: Requirements, format?: CollectionFormat) {
-  if (r.scenes) return "Follow the cast and shot specified for each individual scene. Retain all other global requirements.";
+  if (r.scenes) return castDirection({ ...r, scenes: undefined }, format) + " Apply each local override only to its specified scene and trait. Retain other global requirements and the collection format.";
   if (r.separate && !r.alternating) return "Show the requested heroines separately. Follow any specified order.";
   if (r.together) return "Show two adult women together in every frame. Describe each adult woman separately with her own age, features, clothes and position, and show their interaction. Omit solo tags. Keep the requested pair across the series." +
     (format === "transformation" ? " Show the requested progression while preserving both identities." : "");
@@ -323,6 +334,22 @@ export function violations(text: string, r: Requirements): string[] {
     if ((must && !must.test(text)) || conflict?.test(text)) errors.push("respect brief: " + k);
   }
   return errors;
+}
+
+// Only compare the planner's verbatim anchors on new plans. Historical plans
+// did not guarantee stable anchors. Explicit casting takes precedence.
+export function identityViolations(frames: { intent?: Intent }[], r: Requirements, format?: CollectionFormat) {
+  if (r.together || r.separate || r.alternating) return [];
+  const anchors = frames.flatMap(({ intent }, i) => {
+    const scene = r.scenes?.[i+1];
+    if (scene?.together || scene?.separate || !validIntent(intent)) return [];
+    return [intent.cast.map(k => k.trim().toLowerCase()).sort().join("\n")];
+  });
+  const distinct = new Set(anchors).size;
+  if (r.continuous || format === "same-heroine" || format === "transformation")
+    return distinct > 1 ? ["keep the same identity across frames (stable cast anchor)"] : [];
+  return format === "thematic" && distinct !== anchors.length
+    ? ["give each thematic frame a distinct identity and cast anchor"] : [];
 }
 
 export function seriesViolations(frames: { positive: string }[], r: Requirements) {

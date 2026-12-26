@@ -31,6 +31,16 @@ for (const collectionFormat of COLLECTION_FORMATS) {
     assert.deepEqual(one.plan, { ...single, artRequirements: { ...requirements(""), version: 4, defaults: [{}] }, collectionFormat, planningStyle: "light-freedom" });
     const collections = [planV3("First"), planV3("Second")];
     collections[0].frames[2].heroine = "Индивидуальный образ";
+    if (collectionFormat === "thematic") {
+      // The old shared fixture repeats one anchor. Keep it as a negative control.
+      await assert.rejects(generateBatch({ collectionFormat, count: 2, launcher: launcher({ collections }) }), /distinct identity/);
+      for (const plan of collections) plan.frames.forEach((frame,i) => {
+        const anchor = ["chestnut bob","silver waves","amber curls","indigo pixie"][i];
+        frame.intent!.cast = [anchor];
+        frame.positive = frame.positive.replace("chestnut bob",anchor);
+        frame.heroine = frame.heroine!.replace("chestnut bob",anchor);
+      });
+    }
     const batch = await generateBatch({ collectionFormat, count: 2, launcher: launcher({ collections }) });
     assert.deepEqual(batch.plans, collections.map(p => ({ ...p, artRequirements: { ...requirements(""), version: 4, defaults: [{},{},{},{}] }, collectionFormat, planningStyle: "light-freedom" })));
   });
