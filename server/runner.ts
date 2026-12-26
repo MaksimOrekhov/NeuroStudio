@@ -8,14 +8,14 @@ import { MODELS, applyParams, graphImageSize, withResolution, type ComfyClient, 
 import type { ResolutionProfile } from "../src/resolution.ts";
 import { skillVersion } from "../src/animaSkill.ts";
 import { CodexError, directorMode, type BatchOptions, type BatchResult } from "../src/codex.ts";
-import { resolveComposition, type Composition } from "../src/composition.ts";
+import type { Resolved, Composition } from "../src/composition.ts";
 import { buildJobs, runCollection, slugify, type FrameDepth, type Generation, type Manifest } from "../src/collection.ts";
 import { parseDepthChoice, type DepthChoice, type DepthMode } from "../src/depth.ts";
 import { DEPTH_DIR, MapIdentityError, adapterInstructions, appliedRecord, decideFrame, depthEnvironment, loadDepthLibrary, textRecord, uploadMap, type DepthEnvironment, type LibraryResult } from "../src/depthLibrary.ts";
 import type { PromptPlan } from "../src/promptPlan.ts";
 import { MAX_FRAMES, autoMix, type ImageModelAssignment, type ImageModelId } from "../src/imageModels.ts";
 import { RunCancelled, runErrorCode, type ErrorCode } from "../src/errors.ts";
-import { effectiveComposition, requirements } from "../src/artContract.ts";
+import { compileScenes } from "../src/sceneRules.ts";
 import { planningHistory } from "./collections.ts";
 import type { ArtDirection } from "../src/artDirection.ts";
 import { libraryVersion } from "../src/referenceLibrary.ts";
@@ -26,7 +26,7 @@ import { loadVisualHistory } from "../src/visualHistory.ts";
 import { writeAtomic } from "../src/persistence.ts";
 import { RegenError, loadSource, parseFrame, parsePositive, parseVariant, frameCountOf, prepareRegenDepth, reserve, runRegeneration } from "../src/regenerate.ts";
 import { buildMasks, decodeMask, loadRepairSource, parseRepairRequest, planCrop, repairEnvironment, repairInstructions, reserveRepair, runRepair } from "../src/repair.ts";
-import { anatomyCaution, countPoseUses, framePoseIds, listedIds, loadPoseCatalog, selectPoses, type PoseMode, type PoseSelection } from "../src/poses.ts";
+import { anatomyCaution, countPoseUses, poseOffer, loadPoseCatalog, selectPoses, type PoseMode, type PoseSelection } from "../src/poses.ts";
 import { VIEW_HISTORY_COLLECTIONS, viewHistory, viewNote } from "./poseHistory.ts";
 
 /** NS-026: newest collections whose saved poseIds lower a pose's priority in the next sample. */
@@ -379,8 +379,7 @@ export class AutopilotRunner {
    * NS-027: one decision per plan frame (shared by its seed variants). A map is uploaded once per run, before any job that uses it is
    * submitted; any problem up to that point means text-only generation for that frame, with the reason recorded.
    */
-  private async decideDepth(plan: PromptPlan, composition: Composition | undefined, frames: number, run: DepthRun, baseGraph: Graph): Promise<FrameDepth> {
-    const req = resolveComposition(composition, frames);
+  private async decideDepth(plan: PromptPlan, req: Resolved, run: DepthRun, baseGraph: Graph): Promise<FrameDepth> {
     const out: FrameDepth = new Map();
     for (const f of plan.frames) {
       const probe = applyParams(baseGraph, { positive: f.positive, seed: 0, unet: MODELS[f.model] });
@@ -417,8 +416,8 @@ export class AutopilotRunner {
     const director = order ? "freedom" : directorMode();
     const enhanced = director === "freedom" && cfg.enhanced === true;
     const requireReference = enhanced && cfg.requireReference === true;
-    const composition = effectiveComposition(theme ?? "", cfg.composition, frames);
-    const resolved = composition ? resolveComposition(composition, frames) : null;
+    const scenes = compileScenes(theme ?? "", { count:frames, composition:cfg.composition, collectionFormat:order ? "same-heroine" : collectionFormat });
+    const resolved = cfg.composition || scenes.resolved.some(s => Object.keys(s).length) ? scenes.resolved : null;
     const baseGraph = withResolution(this.deps.baseGraph, cfg.resolutionProfile);
     const [width, height] = graphImageSize(baseGraph) ?? [];
     const resolution = { resolutionProfile: cfg.resolutionProfile, width, height };
@@ -474,7 +473,7 @@ export class AutopilotRunner {
       // NS-020: Preference Memory is built by local code only (no Codex). If that fails the run goes on WITHOUT it and says so
       // (state.evolution + the snapshot); it never pretends to have been applied.
       const evo: { enabled: boolean; applied: boolean; reason?: string; error?: string } = { enabled: promptEvolution, applied: false };
-      const taste = await tasteContext(collectionsDir, collectionFormat, batchesDir, theme);
+      const taste = await tasteContext(collectionsDir, collectionFormat, batchesDir, scenes.guidance);
       await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: false }, null, 2));
       batch.personalization.tasteApplied = !!taste.text;
       let preferences = taste.text;
@@ -485,7 +484,7 @@ export class AutopilotRunner {
       if (promptEvolution && taste.enabled === false) {
         try {
           ctx = await (this.deps.preferenceContext ?? buildPreferenceContext)(collectionsDir, undefined, enhanced, batchesDir);
-          preferences = plannerHints(ctx.text, requirements(theme ?? ""));
+          preferences = plannerHints(ctx.text, scenes.guidance);
           evo.applied = preferences.length > 0;
           if (!evo.applied) evo.reason = ctx.memory.status === "empty" ? "no ratings yet" : "not enough consistent data yet";
         } catch (e) {
@@ -515,7 +514,7 @@ export class AutopilotRunner {
       }
 
       // NS-026: the pose sample is chosen locally and goes into the SAME single Codex request. Free mode skips all of this.
-      let poses: { catalogVersion: number; sample: ReturnType<typeof selectPoses>; note?: string } | undefined;
+      let poses: BatchOptions["poses"];
       if (poseSelection === "auto") {
         const catalog = loadPoseCatalog(this.deps.poseCatalogPath);
         const plans: unknown[] = [];
@@ -529,17 +528,16 @@ export class AutopilotRunner {
         const seed = this.deps.poseSeed?.() ?? randomInt(0, 2 ** 31);
         const used = countPoseUses(plans);
         const cautious = !enhanced && anatomyCaution(ctx?.memory);
-        const req = resolveComposition(composition, frames);
+        const req = scenes.resolved;
         const sample = selectPoses({ catalog, resolved: req, frames, collections: count, seed, recent: used, cautious });
-        const ids = listedIds(sample, catalog.version, enhanced);
-        const listed = sample.filter((p) => ids.includes(p.id));
+        const offer = poseOffer(sample,catalog.version,enhanced,req);
         // View order of recent collections (catalog AND free frames) -> a soft hint; an explicit last-frame view requirement wins.
         const views = viewHistory(plans, VIEW_HISTORY_COLLECTIONS);
-        const note = enhanced ? { text: "", finalSuggestions: [] } : viewNote(views, listed, req[frames - 1]);
-        poses = { catalogVersion: catalog.version, sample, ...(note.text ? { note: note.text } : {}) };
+        const note = enhanced ? { text: "", finalSuggestions: [] } : viewNote(views, offer.listed, req[frames - 1]);
+        poses = { catalogVersion: catalog.version, sample, offer, ...(note.text ? { note: note.text } : {}) };
         batch.poseSelection = {
-          mode: "auto", catalogVersion: catalog.version, seed, sample: ids, recent: used, cautious,
-          frames: framePoseIds(listed, req, frames),
+          mode: "auto", catalogVersion: catalog.version, seed, sample: offer.ids, recent: used, cautious,
+          frames: offer.frames,
           views: { ...views, finalSuggestions: note.finalSuggestions },
         };
         generation.pose = { mode: "auto", catalogVersion: catalog.version };
@@ -571,7 +569,7 @@ export class AutopilotRunner {
             await writeAtomic(join(batchDir, "planning-context.json"), JSON.stringify(context, null, 2));
             await saveBatch();
           },
-          collectionFormat, theme, avoid, count, composition, models: imageModels.models,
+          collectionFormat, theme, avoid, count, scenes, composition:cfg.composition, models: imageModels.models,
           model: sel.model, reasoningEffort: sel.reasoningEffort,
           ...(!order && preferences ? { preferences } : {}), ...(!order && history ? { history } : {}), ...(poses ? { poses } : {}),
         }); // all plans are validated before any GPU work
@@ -605,7 +603,7 @@ export class AutopilotRunner {
         this.state = { ...this.state, status: "generating", collectionId: id, manifestReady: false, title: titleOf(plan.concept), collection: i + 1, currentFrame: undefined };
         batch.collectionIds.push(id);
         await saveBatch();
-        const frameDepth = depthRun ? await this.decideDepth(plan, composition, frames, depthRun, baseGraph) : undefined;
+        const frameDepth = depthRun ? await this.decideDepth(plan, scenes.resolved, depthRun, baseGraph) : undefined;
         if (frameDepth) {
           (batch.depth as { collections: unknown[] }).collections.push({ collectionId: id, frames: [...frameDepth].map(([frame, d]) => ({ frame, ...d.conditioning })) });
           await saveBatch(); // the decisions are on disk before the first job of this collection is submitted

@@ -1,5 +1,4 @@
 import { clauses } from "./sceneIntent.ts";
-import { resolveComposition, type Composition } from "./composition.ts";
 
 // A body landmark only gives a crop when it is the endpoint of an
 // image extent. Bare prepositions also describe gestures and clothing.
@@ -49,24 +48,36 @@ export const waistShot = new RegExp(endpoints.waist_up.source + "|\\bwaist[- ]up
 export const fullShot = new RegExp("в полный рост|полного роста|" + crops.full_body.source, "i");
 export const fullExtent = crops.full_body;
 
-type Crop = keyof typeof crops;
-const tight: Crop[] = ["face_close_up","head_and_shoulders","chest_up","waist_up"];
+export type Crop = keyof typeof crops;
+const cropKeys = Object.keys(crops) as Crop[];
+export const isCrop = (id: string): id is Crop => Object.hasOwn(crops, id);
+export const tight: Crop[] = ["face_close_up","head_and_shoulders","chest_up","waist_up"];
 const lower = /\b(?:hips? up|(?:(?:upper )?hips|lower (?:abdomen|belly)) (?:visible|in (?:the )?frame)|three quarter length(?=\s*(?:$|[.,;:]|view|shot|portrait|composition)))\b/i;
 
 // The same signed evidence drives both concrete endpoints and legacy size cues.
-export function affirmativeCrops(text: string) {
-  const parts = clauses(text.replace(/\b(?:isn|doesn|don|shouldn)['’]t\b/gi, "not")
-    .replace(/\b(?:rather than|instead of)\b/gi, ", not "),
+export function normalizeShotNegation(text: string) {
+  return text.replace(/\b(?:isn|doesn|don|shouldn)['’]t\b/gi, "not")
+    .replace(/\b(?:rather than|instead of)\b/gi, ", not ");
+}
+
+function affirmativeCrops(text: string) {
+  const parts = clauses(normalizeShotNegation(text),
     part => Object.values(crops).some(c => c.test(part.replace(/-/g," "))) || lower.test(part));
   return parts.filter(p => !p.negative).map(p => p.part).join(". ");
 }
 
+function cropMatches(normalized: string) {
+  return cropKeys.filter(key => crops[key].test(normalized)
+    || (key !== "face_close_up" && key !== "full_body" && boundary[key].test(normalized)));
+}
+
 function cropEvidence(text: string) {
-  const normalized = affirmativeCrops(text).replace(/[\s–-]+/g, " ");
-  const matches = (key: Crop) => crops[key].test(normalized)
-    || (key !== "face_close_up" && key !== "full_body" && boundary[key].test(normalized));
+  const affirmative = affirmativeCrops(text);
+  const normalized = affirmative.replace(/[\s–-]+/g, " ");
+  const found = cropMatches(normalized);
+  const matches = (key: Crop) => found.includes(key);
   return {
-    matches,
+    affirmative, found, matches,
     short: tight.some(matches),
     long: lower.test(normalized) || boundary.lower.test(normalized)
       || matches("head_to_mid_thigh") || matches("knee_up") || matches("full_body"),
@@ -88,18 +99,26 @@ function gazeEvidence(text: string) {
     .replace(targetedContact, (_, reciprocal?: string) => reciprocal ? "mutual eye contact" : "direct eye contact")
     .replace(/\b(?:avoids?|avoiding)\b/gi, "avoid")
     .replace(/\b(?:and|but)\b|(?<!\p{L})и(?!\p{L})/giu, ",");
-  const parts = clauses(normalized, part => eye.test(part) || averted.test(part) || closed.test(part) || mutual.test(part) || directRu.test(part) || awayRu.test(part));
-  const yes = parts.filter(c => !c.negative).map(c => c.part).join(". ");
-  const no = parts.filter(c => c.negative).map(c => c.part).join(". ");
+  const read = (part: string) => {
+    const mutualGaze = mutual.test(part);
+    return {
+      contact: eye.test(part) || directRu.test(part),
+      mutual: mutualGaze,
+      away: !mutualGaze && (averted.test(part) || awayRu.test(part)),
+      closed: closed.test(part),
+      contactMention: /(?<!mutual )\beye contact\b/i.test(part),
+    };
+  };
+  const parts = clauses(normalized, part => {
+    const p = read(part);
+    return p.contact || p.mutual || p.away || p.closed;
+  }).map(({part,negative}) => ({...read(part),negative}));
+  const has = (key: keyof ReturnType<typeof read>, negative = false) =>
+    parts.some(p => p.negative === negative && p[key]);
   return {
-    contact: eye.test(yes) || directRu.test(yes),
-    mutual: mutual.test(yes),
-    denyMutual: mutual.test(no),
-    away: parts.some(p => !p.negative && (averted.test(p.part) || awayRu.test(p.part)) && !mutual.test(p.part)),
-    shut: closed.test(yes),
-    denyContact: eye.test(no) || directRu.test(no) || /(?<!mutual )\beye contact\b/i.test(no),
-    denyAway: averted.test(no) || awayRu.test(no),
-    denyClosed: closed.test(no),
+    contact: has("contact"), mutual: has("mutual"), away: has("away"), shut: has("closed"),
+    denyContact: has("contact",true) || has("contactMention",true),
+    denyMutual: has("mutual",true), denyAway: has("away",true), denyClosed: has("closed",true),
   };
 }
 
@@ -131,17 +150,20 @@ export interface SceneDefaults {
   wings?: boolean;
 }
 
+// Input already split by polarity. Use the same endpoints for both signs.
+const briefOrder: Crop[] = ["waist_up","chest_up","head_and_shoulders","face_close_up","full_body","knee_up","head_to_mid_thigh"];
+export function briefCrops(part: string) {
+  const found = cropMatches(part.replace(/[\s–-]+/g, " "));
+  return briefOrder.filter(key => found.includes(key) || (key === "face_close_up"
+    ? /крупн\p{L}* (?:план|портрет)|только лицо/iu.test(part)
+    : key === "full_body" ? /полный рост|полного роста/i.test(part) : endpoints[key].test(part)));
+}
+
 // Exceptions come from author input, never from the generated positive or intent.
 export function wishes(text: string, yes: string, gaze: SceneDefaults["gaze"]): SceneDefaults {
   const result: SceneDefaults = {};
-  const { matches } = cropEvidence(yes);
-  if (endpoints.waist_up.test(yes) || matches("waist_up")) result.crop = "waist_up";
-  else if (endpoints.chest_up.test(yes) || matches("chest_up")) result.crop = "chest_up";
-  else if (endpoints.head_and_shoulders.test(yes) || matches("head_and_shoulders")) result.crop = "head_and_shoulders";
-  else if (/крупн\p{L}* (?:план|портрет)|только лицо/iu.test(yes) || matches("face_close_up")) result.crop = "face_close_up";
-  else if (/полный рост|полного роста/i.test(yes) || matches("full_body")) result.crop = "full_body";
-  else if (endpoints.knee_up.test(yes) || matches("knee_up")) result.crop = "knee_up";
-  else if (endpoints.head_to_mid_thigh.test(yes) || matches("head_to_mid_thigh")) result.crop = "head_to_mid_thigh";
+  const [crop] = briefCrops(yes);
+  if (crop) result.crop = crop;
   if (/крыл|\bwings?\b/i.test(yes)) result.wings = true;
   if (gaze) result.gaze = gaze;
   else if (/профил|со спины|вид сзади|side profile|strict profile|rear view|back view/i.test(yes)) result.gaze = "free";
@@ -152,44 +174,15 @@ export function wishes(text: string, yes: string, gaze: SceneDefaults["gaze"]): 
   return result;
 }
 
-export function resolveDefaults(base: SceneDefaults, local: Record<number, SceneDefaults>, composition: Composition | undefined, count: number) {
-  return resolveComposition(composition, count).map(({framing,orientation}, i) => {
-    const d = {...base, ...local[i+1]};
-    const manual = composition?.scenes?.[i]?.framing;
-    // More specific scope first, then an explicit form value at that scope.
-    if (framing && Object.hasOwn(crops, framing) && (!local[i+1]?.crop || manual === framing))
-      d.crop = framing as Crop;
-    if (orientation && /side_profile|direct_rear_view/.test(orientation)) d.gaze ??= "free";
-    return d;
-  });
-}
-
-export function sceneViolations(text: string, d: SceneDefaults) {
-  const errors: string[] = [];
-  const { short, long, matches } = cropEvidence(text);
-  const wrongCrop = d.crop ? !matches(d.crop) || short !== tight.includes(d.crop) : !long || short;
-  const conflicting = d.crop && (Object.keys(crops) as Crop[]).some(k => k !== d.crop && matches(k));
-  if (wrongCrop || (short && long) || conflicting) {
-    // Preserve the established diagnostics for the two exact intent sizes.
-    if (d.crop === "full_body") errors.push("respect brief: full");
-    if (d.crop === "waist_up") errors.push("respect brief: waist");
-    errors.push(d.crop ? "respect requested crop: " + d.crop : "show lower abdomen or lower, avoid tight crops");
-  }
-  const g = gazeEvidence(text);
-  if ((!d.gaze || d.gaze === "direct") && (!g.contact || g.mutual || g.away || g.shut || g.denyContact))
-    errors.push("give direct eye contact without contradictory gaze");
-  if ((d.gaze === "mutual" && (!g.mutual || g.denyMutual || g.contact || g.shut || g.away)) ||
-      (d.gaze === "closed" && (!g.shut || g.contact || g.mutual || g.denyClosed)) ||
-      (d.gaze === "away" && (g.contact || !g.away || g.shut)) ||
-      (d.gaze === "no-contact" && (g.contact || !(g.away || g.mutual || g.shut || g.denyContact))))
-    errors.push("respect requested gaze");
+/** Visible evidence only. No brief, intent, or policy enters the reader. */
+export function visualEvidence(text: string) {
   const fabric = clothing.test(text);
-  const held = prop.test(text.replace(clothing, ""));
-  if (!d.garment && fabric) errors.push("avoid manipulating clothing");
-  if (!d.prop && held) errors.push("leave hands empty, move props into the setting");
-  if (!d.hidden && (!short || matches("waist_up")) && !limbPosition.test(text) && !positionedLimb.test(text) && !held && !fabric)
-    errors.push("describe a natural arm or hand position");
-  if (!d.wings && /\b(?:light|glow|lighting|rays?) (?:coming |spilling |shining )?from (?:the )?wings\b/i.test(text))
-    errors.push("describe the light source literally, e.g. light spilling between backstage curtains");
-  return errors;
+  return {
+    crop: cropEvidence(text),
+    gaze: gazeEvidence(text),
+    fabric,
+    held: prop.test(fabric ? text.replace(clothing, "") : text),
+    positioned: limbPosition.test(text) || positionedLimb.test(text),
+    wingLight: /\b(?:light|glow|lighting|rays?) (?:coming |spilling |shining )?from (?:the )?wings\b/i.test(text),
+  };
 }

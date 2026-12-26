@@ -71,7 +71,15 @@ export interface Composition {
   scenes?: Settings[];
 }
 /** Final per-scene requirements after inheritance: only concrete option ids; Auto fields are absent. */
-export type Resolved = Settings[];
+export type ResolvedSettings = Settings & { excludedCrops?: string[] };
+export type Resolved = ResolvedSettings[];
+
+/** A multi-crop entry remains available if any of its endpoints is still allowed. */
+export function fitsCrops(crops: readonly string[], req: ResolvedSettings) {
+  if (req.framing) return crops.includes(req.framing);
+  const excluded = req.excludedCrops;
+  return !excluded?.length || crops.some(c => !excluded.includes(c));
+}
 
 export class CompositionError extends Error {}
 
@@ -106,14 +114,20 @@ export function parseComposition(input: unknown, frames = SCENES): Composition |
   return out;
 }
 
+export function fieldChoice(c: Composition | undefined, index: number, field: CompositionField) {
+  const local = c?.scenes?.[index]?.[field] ?? INHERIT;
+  return local === INHERIT
+    ? { value: c?.global?.[field] ?? AUTO, source: "global.field" as const }
+    : { value: local, source: "scene.field" as const };
+}
+
 /** Scene value > scene Auto > Inherit Global > global Auto. Auto resolves to "no requirement". */
 export function resolveComposition(c?: Composition, frames = SCENES): Resolved {
   return Array.from({ length: frames }, (_, i) => {
     const out: Settings = {};
     for (const f of COMPOSITION_FIELDS) {
-      const own = c?.scenes?.[i]?.[f] ?? INHERIT;
-      const v = own === INHERIT ? (c?.global?.[f] ?? AUTO) : own;
-      if (v !== AUTO) out[f] = v;
+      const { value } = fieldChoice(c, i, f);
+      if (value !== AUTO) out[f] = value;
     }
     return out;
   });
@@ -123,10 +137,17 @@ const labelOf = (f: CompositionField, id: string) => (COMPOSITION_OPTIONS[f].fin
 
 /** Text block appended to the Codex request, or "" when nothing is constrained (the request is then exactly as before). */
 export function compositionPrompt(c?: Composition, frames = SCENES): string {
-  const resolved = resolveComposition(c, frames);
-  if (!resolved.some((s) => COMPOSITION_FIELDS.some((f) => s[f]))) return "";
+  return renderComposition(resolveComposition(c, frames));
+}
+
+export function renderComposition(resolved: Resolved): string {
+  if (!resolved.some((s) => s.excludedCrops?.length || COMPOSITION_FIELDS.some((f) => s[f]))) return "";
   const scenes = resolved.map((s, i) => {
     const lines = COMPOSITION_FIELDS.filter((f) => s[f]).map((f) => `- ${FIELD_ASK[f]}: ${labelOf(f, s[f]!)}`);
+    if (s.excludedCrops?.length) {
+      const names = s.excludedCrops.map(id => labelOf("framing",id));
+      lines.push("- Excluded shot sizes: " + names.join(", ") + ". Keep all other requirements and choose a permitted shot size.");
+    }
     return `Scene ${String(i + 1).padStart(2, "0")}:\n${lines.length ? lines.join("\n") : "- Artistic direction is up to you."}`;
   });
   return `

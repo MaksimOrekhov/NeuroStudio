@@ -376,7 +376,7 @@ export async function runRegeneration(opts: { r: Reservation; client: Client; fr
     throw e;
   }
   try {
-    checkArtwork(r.graph, r.artRequirements);
+    checkArtwork(r.graph, r.artRequirements, { positive:r.positive, frame:rec.frame });
     const negative = r.negativeOverride ?? (r.artRequirements?.negativePolicy === "anima-034e" ? ANIMA_NEGATIVE : "");
     rec.negativePrompt = executablePrompt(r.graph, negative).state;
     rec.promptId = await client.submit(r.graph, randomUUID(), negative);

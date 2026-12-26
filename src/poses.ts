@@ -2,7 +2,7 @@
 // Codex planning request, and the per-image pose record. Local and deterministic: no extra Codex call, no network.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { COMPOSITION_OPTIONS, type Resolved, type Settings } from "./composition.ts";
+import { COMPOSITION_OPTIONS, fitsCrops, type Resolved, type ResolvedSettings } from "./composition.ts";
 import { BANNED, FREE_POSE } from "./promptPlan.ts";
 
 export { FREE_POSE };
@@ -147,11 +147,11 @@ export function parsePoseMode(x: unknown): PoseMode {
 }
 
 /** Does the pose fit one frame's explicit composition requirements (pose, orientation, shot size)? View height is not constrained. */
-export function compatible(p: PoseEntry, req: Settings = {}): boolean {
-  return (!req.pose || p.poses.includes(req.pose)) && (!req.orientation || p.views.includes(req.orientation)) && (!req.framing || p.crops.includes(req.framing));
+export function compatible(p: PoseEntry, req: ResolvedSettings = {}): boolean {
+  return (!req.pose || p.poses.includes(req.pose)) && (!req.orientation || p.views.includes(req.orientation)) && fitsCrops(p.crops,req);
 }
 
-const constrained = (s: Settings) => Boolean(s.pose || s.orientation || s.framing);
+const constrained = (s: ResolvedSettings) => Boolean(s.pose || s.orientation || s.framing || s.excludedCrops?.length);
 
 /** Deterministic pseudo-random number in [0, 1) from the seed and a key (FNV-1a + a final avalanche). */
 function rand(seed: number, key: string): number {
@@ -281,7 +281,12 @@ export const POSE_PROMPT_MAX = 8000;
  * has explicit requirements, listing only ids; `note` is the soft view-history hint (server/poseHistory.ts). Both go after the list.
  */
 export function posePrompt(sample: readonly PoseEntry[], version: number, frames: readonly (readonly string[] | null)[] = [], note = "", enhanced = false): string {
-  if (!sample.length) return "";
+  return renderPoseOffer({ ...poseListing(sample,version,enhanced), frames },note);
+}
+
+function poseListing(sample: readonly PoseEntry[], version: number, enhanced: boolean) {
+  const listed: PoseEntry[] = [];
+  if (!sample.length) return { text:"", listed };
   const head = `Pose library (NeuroStudio catalog v${version}; an optional helper, not a template). For EVERY frame set "poseId": the id of the ONE listed pose you build that frame on, or "${FREE_POSE}" when none of them fits the frame naturally (then invent a simple pose yourself). Never use an id that is not listed below.
 Priorities: the hard constraints, then the user's theme and composition requirements, then relevant feedback from the preference notes (if any), then this library, then your own taste. Never change the concept, the place or the outfit just to use a listed pose.
 - Describe the chosen pose in the positive prompt in your own plain English words, adapted to the place, the outfit and the shot size; never write the id or the word "library" in any prompt or summary.
@@ -289,18 +294,26 @@ Priorities: the hard constraints, then the user's theme and composition requirem
 - Describe only what is visible at the chosen shot size, and keep the view consistent with the pose.
 - Inside a collection do not repeat the same pose or nearly the same gesture unless the request asks for it. Views and poses are not tied to frame numbers: any frame may be front, side, three-quarter or rear, standing or seated, and the last frame does not need a rear view.
 - Beauty and expression matter as much as simplicity: pick the pose that makes the strongest picture of the idea.`;
-  const lines = sample.map((p) => `- ${p.id}: ${codexText(p)}`);
   let text = enhanced
     ? `Optional ideas. Set poseId to "${FREE_POSE}" for your own pose of any complexity or to the matching listed id. Keep IDs out of prompts and summaries.`
     : head;
-  for (const l of lines) {
+  for (const entry of sample) {
+    const l = `- ${entry.id}: ${codexText(entry)}`;
     if (text.length + l.length + 1 > POSE_PROMPT_MAX) break;
+    listed.push(entry);
     text += `\n${l}`;
   }
-  const listed = new Set(sample.filter((p) => text.includes(`\n- ${p.id}: `)).map((p) => p.id));
+  return { text, listed };
+}
+
+export function renderPoseOffer({ text, listed, frames }: ReturnType<typeof poseListing> & {
+  frames: readonly (readonly string[] | null)[];
+}, note = "") {
+  if (!text) return "";
+  const available = new Set(listed.map(p=>p.id));
   const perFrame = frames.flatMap((ids, i) => {
     if (ids === null) return [];
-    const fit = ids.filter((id) => listed.has(id));
+    const fit = ids.filter((id) => available.has(id));
     return [`- Frame ${i + 1}: ${fit.length ? `${fit.join(", ")} or "${FREE_POSE}"` : `"${FREE_POSE}" only (no listed pose fits its requirements; keep the requested composition)`}.`];
   });
   if (perFrame.length) text += `\nFrames with composition requirements accept only these ids (any listed id fits the other frames):\n${perFrame.join("\n")}`;
@@ -310,8 +323,13 @@ Priorities: the hard constraints, then the user's theme and composition requirem
 
 /** Ids actually listed by posePrompt (it stops before the cap). */
 export function listedIds(sample: readonly PoseEntry[], version: number, enhanced = false): string[] {
-  const text = posePrompt(sample, version, [], "", enhanced);
-  return sample.filter((p) => text.includes(`\n- ${p.id}: `)).map((p) => p.id);
+  return poseListing(sample,version,enhanced).listed.map(p=>p.id);
+}
+
+/** One offer for the batch record, the planner's schema and the frame validator. */
+export function poseOffer(sample: readonly PoseEntry[], version: number, enhanced: boolean, resolved: Resolved) {
+  const { text, listed } = poseListing(sample,version,enhanced);
+  return { text, ids:listed.map(p=>p.id), listed, frames: framePoseIds(listed, resolved, resolved.length) };
 }
 
 /** Catalog pose uses in saved Prompt Plans (newest collections). Unreadable plans or plans without poseId count for nothing. */

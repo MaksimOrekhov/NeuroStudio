@@ -1,7 +1,7 @@
 // NS-027: Adaptive Depth Conditioning — the pure part (no Node imports: the web UI uses it too).
 // Conditioning records, the reasons Depth was not applied, and a strict, fail-closed reading of a frame prompt
 // (view, shot size, viewpoint, posture, side of the hand on the hip) against what one depth map supports.
-import type { Settings } from "./composition.ts";
+import { fitsCrops, type ResolvedSettings } from "./composition";
 
 /** "off": the run is exactly as before NS-027 (default). "auto": apply a verified map when the planned pose and the frame fit it. */
 export const DEPTH_MODES = ["off", "auto"] as const;
@@ -366,20 +366,20 @@ export interface Mismatch {
  * Does this frame (its explicit composition requirements and its prompt) fit the map? null = it fits.
  * Order: what the user required, then what the prompt says, then whether the two agree, then the hand side.
  */
-export function promptMismatch(spec: DepthSpec, positive: string, req: Settings = {}): Mismatch | null {
+export function promptMismatch(spec: DepthSpec, positive: string | PromptReading, req: ResolvedSettings = {}): Mismatch | null {
   if (req.pose && !spec.poses.includes(req.pose)) return { reason: "pose-mismatch", detail: `required pose ${req.pose}` };
   if (req.orientation && !spec.views.includes(req.orientation)) return { reason: "view-mismatch", detail: `required view ${req.orientation}` };
-  if (req.framing && !spec.crops.includes(req.framing)) return { reason: "crop-mismatch", detail: `required shot size ${req.framing}` };
+  if (!fitsCrops(spec.crops,req)) return { reason: "crop-mismatch", detail: req.framing ? `required shot size ${req.framing}` : "excluded shot size" };
   if (req.viewpoint && !spec.viewpoints.includes(req.viewpoint)) return { reason: "viewpoint-mismatch", detail: `required viewpoint ${req.viewpoint}` };
 
-  const r = readPrompt(positive);
+  const r = typeof positive === "string" ? readPrompt(positive) : positive;
   if (!r.structured) return { reason: "prompt-unstructured" };
   if (r.posture === null) return { reason: "pose-unclear", detail: "no posture stated" };
   if (r.posture !== spec.posture) return { reason: "pose-mismatch", detail: `the prompt does not describe a ${spec.posture} pose only` };
   if (!r.view) return { reason: "view-unclear", detail: r.viewNote };
   if (!spec.views.includes(r.view)) return { reason: "view-mismatch", detail: `prompt view ${r.view}` };
   if (!r.crop) return { reason: "crop-unclear", detail: r.cropNote };
-  if (!spec.crops.includes(r.crop)) return { reason: "crop-mismatch", detail: `prompt shot size ${r.crop}` };
+  if (req.excludedCrops?.includes(r.crop) || !spec.crops.includes(r.crop)) return { reason: "crop-mismatch", detail: `prompt shot size ${r.crop}` };
   if (r.viewpoint === "other") return { reason: "viewpoint-mismatch", detail: "the prompt states a raised or lowered viewpoint" };
   if (!spec.viewpoints.includes("eye_level")) return { reason: "viewpoint-mismatch", detail: "the map is not approved for eye level" };
 

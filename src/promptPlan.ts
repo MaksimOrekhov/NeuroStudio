@@ -1,6 +1,8 @@
 import type { Composition } from "./composition.ts";
 import { type Intent, validIntent } from "./sceneIntent.ts";
-import { identityViolations, requirements, sceneRules, seriesViolations, violations, type Requirements } from "./artContract.ts";
+import { bindIntent, compileScenes, savedFrame, type FrameRules, type ScenePlan } from "./sceneRules.ts";
+import { readPositive, type Requirements } from "./sceneLanguage.ts";
+import { checkFrame, checkSeries, diagnostic, unversionedErrors, type CheckedScene } from "./sceneValidation.ts";
 import { isCollectionFormat, type CollectionFormat } from "./collectionFormat.ts";
 import { CUSTOM_FRAMES } from "./custom.ts";
 import { MAX_FRAMES, isModelId, type ImageModelId } from "./imageModels.ts";
@@ -36,7 +38,7 @@ export interface PromptPlan {
   frames: Frame[];
 }
 
-export const BANNED = ["brushing", "camera", "framing", "twisted", "parted lips", "wide hips"];
+export { BANNED } from "./sceneLanguage.ts";
 
 /** NS-026: poseId value meaning "no catalog pose fits this frame; Codex invented one". */
 export const FREE_POSE = "free";
@@ -47,6 +49,7 @@ export class PlanError extends Error {}
 export class ArtworkError extends PlanError {}
 
 export interface ValidateOptions {
+  scenes?: ScenePlan;
   /** Present only for newly composed plans, including an empty brief. */
   brief?: string;
   requireIntent?: boolean;
@@ -81,24 +84,44 @@ export interface ValidateOptions {
   framePoseIds?: ReadonlyArray<readonly string[] | null>;
 }
 
-// Adult ages stated as "29 years old" or "25-35 years old"; every stated age must be >= 21.
-function ages(text: string): number[] {
-  return [...text.matchAll(/\b(\d+)(?:\s*[-–]\s*(\d+))?[ -]*years?[ -]old\b/gi)].flatMap((m) => [Number(m[1])].concat(m[2] ? [Number(m[2])] : []));
+// Per-plan, in-memory only. A JSON roundtrip deliberately goes through the v1–v4 adapter.
+interface Snapshot { scene: FrameRules; positive: string }
+const validated = new WeakMap<PromptPlan, Snapshot[]>();
+export function frameSnapshot(plan: PromptPlan, frame: number): Snapshot | undefined {
+  const snapshot = validated.get(plan)?.[frame-1];
+  if (snapshot) return snapshot;
+  const r = plan.artRequirements;
+  if (!r) return;
+  const f = plan.frames[frame-1];
+  return { scene: bindIntent(savedFrame(r,frame),f.intent,plan.frames,!!r.scenes), positive:f.positive };
 }
 
-/**
- * Validates structure and the hard NeuroDreams rules that can be checked reliably.
- * Taste (beauty, originality, light, coherence) is deliberately not checked here.
- */
-export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan {
+function requestScenes(opts: ValidateOptions) {
+  return opts.scenes ?? (opts.brief === undefined ? undefined : compileScenes(opts.brief,{
+    count:opts.models?.length ?? 4, composition:opts.composition, collectionFormat:opts.collectionFormat,
+  }));
+}
+
+function checkPose(f: Frame, i: number, opts: ValidateOptions) {
+  const {poseId} = f;
+  const fail = (why: string, expected: string, observed: string) =>
+    `frames[${i}].poseId ${why} [frame=${i+1} trait=pose source=catalog expected=${expected} observed=${observed}]`;
+  if (opts.poseIds) {
+    if (typeof poseId !== "string" || (poseId !== FREE_POSE && !opts.poseIds.includes(poseId)))
+      return fail(`must be one of the offered poses or "${FREE_POSE}"`,"offered",poseId === undefined ? "missing" : "unknown");
+    const own = opts.framePoseIds?.[i];
+    if (own && poseId !== FREE_POSE && !own.includes(poseId))
+      return fail("does not fit this frame's composition requirements","compatible","incompatible");
+  } else if (poseId !== undefined && poseId !== FREE_POSE) {
+    return fail("was not requested","free","assigned");
+  }
+}
+
+function checkStructure(p: PromptPlan, opts: ValidateOptions) {
   const errs: string[] = [];
-  const artErrors: string[] = [];
-  const p = x as PromptPlan;
   const str = (v: unknown) => typeof v === "string" && v.trim().length > 0;
   const v3 = opts.models !== undefined;
   const n = v3 ? opts.models!.length : 4;
-  const artRequirements = opts.brief !== undefined
-    ? requirements(opts.brief, { count: n, composition: opts.composition }) : p?.artRequirements;
   if (!p || typeof p !== "object") throw new PlanError("plan is not an object");
   if (v3 && (n < 1 || n > (opts.custom ? CUSTOM_FRAMES : MAX_FRAMES) || !opts.models!.every(isModelId))) throw new PlanError(`invalid model assignment: ${JSON.stringify(opts.models)}`);
   if (p.collectionFormat !== undefined && !isCollectionFormat(p.collectionFormat)) errs.push("invalid collectionFormat");
@@ -129,38 +152,10 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
       if (profiles && !str(f.heroine)) errs.push(`frames[${i}].heroine missing`);
       ru(f.summaryRu, `frames[${i}].summaryRu`);
       if (f.negative !== undefined && typeof f.negative !== "string") errs.push(`frames[${i}].negative must be a string`);
-      const text = `${f.positive} ${f.negative ?? ""}`.toLowerCase();
-      if (!artRequirements && opts.lightFreedom && /\b(?:brushing|camera)\b/i.test(f.positive)) errs.push(`frames[${i}] contains brushing or camera`);
-      if (!artRequirements && !opts.custom && !opts.lightFreedom) for (const w of BANNED) if (text.includes(w)) errs.push(`frames[${i}] contains banned phrase "${w}"`);
-      if (opts.poseIds) {
-        const own = opts.framePoseIds?.[i];
-        if (typeof f.poseId !== "string" || (f.poseId !== FREE_POSE && !opts.poseIds.includes(f.poseId))) errs.push(`frames[${i}].poseId must be one of the offered poses or "${FREE_POSE}", got ${JSON.stringify(f.poseId)}`);
-        else if (own && f.poseId !== FREE_POSE && !own.includes(f.poseId)) errs.push(`frames[${i}].poseId ${f.poseId} does not fit this frame's composition requirements (allowed: ${[...own, FREE_POSE].join(", ")})`);
-      } else if (f.poseId !== undefined && f.poseId !== FREE_POSE) errs.push(`frames[${i}].poseId ${JSON.stringify(f.poseId)} was not requested`);
+      const poseError = checkPose(f,i,opts);
+      if (poseError) errs.push(poseError);
       if (POSE_ID_TEXT.test(`${f.positive} ${f.summary} ${f.summaryRu ?? ""}`)) errs.push(`frames[${i}] must not mention a pose id in its prompt or summary`);
-      if (artRequirements && str(f.positive)) {
-        if (f.negative) artErrors.push("Negative Prompt must be empty");
-        if ((opts.requireIntent && !f.intent?.expression) || ((opts.requireIntent || f.intent !== undefined) && !validIntent(f.intent))) artErrors.push("missing or malformed scene intent");
-        const rules = sceneRules(artRequirements, f.frame, validIntent(f.intent) ? f.intent : undefined, p.frames);
-        for (const reason of violations(f.positive, rules)) artErrors.push(`frames[${i}] ${reason}`);
-      } else if (!opts.legacy && str(f.positive)) {
-        const pos = f.positive;
-        if (!opts.custom && !(opts.lightFreedom ? /\badult\b/i : /\badult woman\b/i).test(pos)) errs.push(opts.lightFreedom ? `frames[${i}] must explicitly mark the heroine adult` : `frames[${i}] must say "adult woman"`);
-        const a = ages(pos);
-        if (opts.requireAge && !a.length) errs.push(`frames[${i}] must state a concrete adult age (21+)`);
-        if (a.some((n) => n < 21)) errs.push(`frames[${i}] any stated adult age must be 21+`);
-        const hb = (pos.match(/\bhuge breast\b/gi) ?? []).length;
-        // Unversioned imports may contain either complete marker set.
-        const current = !hb && /\blarge breasts\b/.test(pos) && /\bnatural proportions\b/.test(pos)
-          && (pos.match(/\blarge breasts?\b/gi) ?? []).length === 1;
-        if (!current && !opts.custom && !opts.lightFreedom && (hb !== 1 || /huge breasts/i.test(pos))) errs.push(`frames[${i}] must contain the exact phrase "huge breast" exactly once (found ${hb})`);
-      }
     });
-    if (artRequirements) {
-      artErrors.push(...seriesViolations(p.frames, artRequirements));
-      if (opts.brief !== undefined && !opts.custom)
-        artErrors.push(...identityViolations(p.frames, artRequirements, opts.collectionFormat));
-    }
     if (!v3) {
       for (const m of ["crimson-oath", "duskrose"]) {
         if (p.frames.filter((f) => f.model === m).length !== 2) errs.push(`expected exactly 2 frames for ${m}`);
@@ -172,9 +167,44 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
     if (new Set(p.frames.map((f) => f.positive)).size !== n) errs.push("frame prompts must be distinct");
   }
   if (errs.length) throw new PlanError("Invalid prompt plan:\n  " + errs.join("\n  "));
+}
+
+function inspectScenes(p: PromptPlan, opts: ValidateOptions, artRequirements: Requirements, scenes?: ScenePlan) {
+  if (scenes && scenes.frames.length !== p.frames.length) throw new PlanError("scene count must match assigned models");
+  const artErrors: string[] = [];
+  const rows: CheckedScene[] = [];
+  p.frames.forEach((f,i) => {
+    const intent = validIntent(f.intent) ? f.intent : undefined;
+    const frame = scenes?.frames[i] ?? savedFrame(artRequirements,i+1);
+    const scene = bindIntent(frame,intent,p.frames,!!artRequirements.scenes);
+    if (f.negative) artErrors.push(diagnostic(scene,"negative","empty","present","Negative Prompt must be empty"));
+    if ((opts.requireIntent && !intent?.expression) || (f.intent !== undefined && !intent))
+      artErrors.push(diagnostic(scene,"intent","valid","invalid","missing or malformed scene intent"));
+    const positive = readPositive(f.positive,scene.contract.version);
+    rows.push({ scene, positive, intent });
+    for (const reason of checkFrame(scene,positive)) artErrors.push(`frames[${i}] ${reason}`);
+  });
+  artErrors.push(...checkSeries(rows,artRequirements,!!scenes && !opts.custom));
   if (artErrors.length) throw new ArtworkError("Invalid artwork:\n  " + artErrors.join("\n  "));
-  return { ...p, ...(artRequirements ? { artRequirements } : {}), ...(opts.collectionFormat ? { collectionFormat: opts.collectionFormat } : {}),
+  return rows.map(({scene},i) => ({scene,positive:p.frames[i].positive}));
+}
+
+/** Structure errors are terminal. Only artwork errors allow one correction. */
+export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan {
+  const p = x as PromptPlan;
+  checkStructure(p,opts);
+  const scenes = requestScenes(opts);
+  const artRequirements = scenes?.contract ?? p.artRequirements;
+  if (!artRequirements) {
+    const errors = p.frames.flatMap((f,i) => unversionedErrors(f.positive,f.negative ?? "",opts)
+      .map(reason => `frames[${i}] ${reason}`));
+    if (errors.length) throw new PlanError("Invalid prompt plan:\n  " + errors.join("\n  "));
+  }
+  const collectionFormat = scenes?.format ?? opts.collectionFormat;
+  const result = { ...p, ...(artRequirements ? { artRequirements } : {}), ...(collectionFormat ? { collectionFormat } : {}),
     ...(opts.lightFreedom ? { planningStyle: "light-freedom" as const } : {}) };
+  if (artRequirements) validated.set(result,inspectScenes(p,opts,artRequirements,scenes));
+  return result;
 }
 
 export function summarize(p: PromptPlan): string {
@@ -200,9 +230,10 @@ export function validateBatch(x: unknown, count: number, opts: ValidateOptions =
   if (!Array.isArray(list) || list.length !== count) {
     throw new PlanError(`Batch plan must contain exactly ${count} collections, got ${Array.isArray(list) ? list.length : "none"}`);
   }
+  const options = { ...opts, scenes:requestScenes(opts) };
   const plans = list.map((p, i) => {
     try {
-      return validatePlan(p, opts);
+      return validatePlan(p, options);
     } catch (e) {
       const Failure = e instanceof ArtworkError ? ArtworkError : PlanError;
       throw new Failure(`Collection ${i + 1}: ${(e as Error).message}`);

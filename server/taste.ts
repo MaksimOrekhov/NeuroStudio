@@ -1,4 +1,4 @@
-import { requirements } from "../src/artContract.ts";
+import { requirements, type Requirements } from "../src/artContract.ts";
 import { plannerHints } from "../src/creativeMemory.ts";
 import { usableFindings } from "./history.ts";
 import { acceptedTaste, acceptedTasteContext } from "./tasteRefresh.ts";
@@ -97,7 +97,7 @@ async function upgrade(dir: string, state: State, h: History) {
   }
 }
 
-function describe(state: State, h: History, format: CollectionFormat, approved?: TasteVersion, theme = "") {
+function describe(state: State, h: History, format: CollectionFormat, approved?: TasteVersion, theme: string | Requirements = "") {
   if (approved) approved = { ...approved, findings: usableFindings(approved.findings,
     new Set(h.collections.map(c => c.id)), h.blocked) };
   const p = state.profile;
@@ -167,7 +167,7 @@ function describe(state: State, h: History, format: CollectionFormat, approved?:
   const current = approved || profile.explicit.length;
   const [header, ...lines] = (current ? acceptedContext.text : legacy.preview).split("\n");
   const ids = current ? acceptedContext.ids : legacy.selected;
-  const rules = requirements(theme);
+  const rules = typeof theme === "string" ? requirements(theme) : theme;
   const selected: string[] = [];
   const kept = lines.filter((line,i) => {
     if (!plannerHints(line, rules)) return false;
@@ -198,7 +198,7 @@ export async function tasteView(dir: string, format: CollectionFormat = "free", 
   return describe(state, history, format, await acceptedTaste(dir));
 }
 
-export async function tasteContext(dir: string, format: CollectionFormat = "free", batches?: string, theme?: string) {
+export async function tasteContext(dir: string, format: CollectionFormat = "free", batches?: string, theme?: string | Requirements) {
   try {
     const state = await load(dir);
     if (!state.enabled) return { enabled: false, built: !!state.profile, reason: "disabled", format, selected: [], text: "", error: state.error };
