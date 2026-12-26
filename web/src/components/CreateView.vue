@@ -4,22 +4,17 @@ import { CUSTOM_FRAMES, REFERENCE_BYTES } from "../../../src/custom";
 import { AUTO_MIX_MODELS } from "../../../src/imageModels";
 import { modelName } from "../models";
 import { order } from "../store";
-import { compositionGuided } from "../request";
 import { describeRunError } from "../errors";
 import { formats } from "../formats";
-import { COLLECTION_CHOICES } from "../models";
+import GenerationSummary from "./GenerationSummary.vue";
+import { COLLECTION_CHOICES, FRAME_CHOICES, VARIATION_CHOICES } from "../models";
 import { nPlural, W } from "../ru";
 import {
   app, cancelGeneration, canStart, comfyOk, form, go, loadCodex, missingCodexModel,
-  resetConstraints, run, running, startGeneration, total, unverifiedEffort,
+  run, running, startGeneration, total, unverifiedEffort,
 } from "../store";
 import ErrorNote from "./ErrorNote.vue";
 
-const constraints = computed(() => [
-  form.poseMode === "auto" && "Позы из библиотеки",
-  form.poseMode === "auto" && form.depthMode === "auto" && "Depth",
-  compositionGuided(form) && "Задана композиция",
-].filter(Boolean).join(" · "));
 const codexWarning = computed(() => {
   if (app.codex?.available === false) return "Не удалось проверить Codex CLI. Проверьте установку и путь к программе.";
   if (missingCodexModel.value) return `Модель ${form.codexModel} недоступна. Проверьте выбор в настройках Codex.`;
@@ -63,11 +58,11 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
     <form @submit.prevent="canStart && startGeneration()">
       <div class="modes">
         <button type="button" class="link" :aria-pressed="!order.active" @click="order.active = false">Autopilot</button>
-        <button type="button" class="link" :aria-pressed="order.active" @click="order.active = true">Custom Collection</button>
+        <button type="button" class="link" :aria-pressed="order.active" @click="order.active = true">Custom Collection · заказ</button>
       </div>
       <template v-if="order.active">
         <label for="brief">Сообщение заказчика</label>
-        <textarea id="brief" v-model="order.text" rows="4" placeholder="Вставьте описание на русском или английском или прикрепите референс." />
+        <textarea id="brief" v-model="order.text" rows="3" placeholder="Вставьте описание на русском или английском или прикрепите референс." />
         <div class="row attachment">
           <input ref="picker" hidden type="file" accept="image/png,image/jpeg,image/webp" @change="attach" />
           <img v-if="order.reference" :src="order.reference" alt="Референс" />
@@ -77,20 +72,19 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
         </div>
         <p v-if="order.error" role="alert" class="note bad">{{ order.error }}</p>
         <div class="grid">
-          <label>Модели
+          <label>Модели заказа
             <select v-model="order.mode">
               <option value="auto">Обе модели</option>
               <option v-for="id in AUTO_MIX_MODELS" :key="id" :value="'only:' + id">{{ modelName(id) }}</option>
             </select>
           </label>
-          <label>Кадров
+          <label>Кадров в заказе
             <select v-model="order.frames">
               <option v-for="n in CUSTOM_FRAMES" :key="n" :value="n">{{ n }}</option>
             </select>
           </label>
         </div>
-        <p v-if="form.variations > 1" class="small muted">{{ nPlural(order.frames, W.frame) }} × {{ nPlural(form.variations, W.variant) }} = {{ nPlural(total, W.image) }}</p>
-        <p class="small muted">Текст и референс получит Codex. Точное сходство лица не гарантируется.</p>
+        <small>Одна серия по брифу. Текст и референс получит Codex при запуске. Точное сходство не гарантируется.</small>
       </template>
       <template v-else>
       <div class="row">
@@ -117,12 +111,28 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
         </fieldset>
       </div>
 
-      <div v-if="constraints" class="row restriction">
-        <span>{{ constraints }}</span>
-        <button type="button" class="link" @click="resetConstraints">Сбросить ограничения</button>
-      </div>
+      <small>{{ classic ? "В Classic доступна только одна героиня." : formats[form.collectionFormat].hint }}</small>
       </template>
-      <hr />
+      <div class="grid output">
+        <label>Размер
+          <select id="resolution" v-model="form.resolutionProfile">
+            <option value="standard">Стандарт · для X</option>
+            <option value="wallpaper">Обои · 1440 × 2560</option>
+          </select>
+        </label>
+        <label v-if="!order.active">Кадров в серии
+          <select id="frames" v-model="form.frames">
+            <option v-for="n in FRAME_CHOICES" :key="n" :value="n">{{ n }}</option>
+          </select>
+        </label>
+        <label>Вариантов на кадр
+          <select id="variations" v-model="form.variations">
+            <option v-for="n in VARIATION_CHOICES" :key="n" :value="n">{{ n }}</option>
+          </select>
+        </label>
+      </div>
+      <small>{{ order.active ? "Кадры и модель относятся к черновику заказа. Размер и варианты сохраняются и для Autopilot." : "Размер, кадры и варианты сохраняются. Тема, формат и число коллекций — до перезагрузки." }}</small>
+      <GenerationSummary />
       <button class="create-button" type="submit" :disabled="!canStart">
         <span v-if="app.starting || running" class="spinner" />
         <svg v-else width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
@@ -153,16 +163,18 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
 </template>
 
 <style scoped>
-.create { max-width: 720px; margin: auto; color: #f4f3fc; }
-.modes, .attachment { display: flex; justify-content: flex-start; gap: 16px; margin-bottom: 20px; }
-.modes [aria-pressed="true"] { color: #f4f3fc; border-bottom: 2px solid #b4a2ff; }
+.create { max-width: 820px; margin: auto; color: #f4f3fc; }
+.modes, .attachment { display: flex; justify-content: flex-start; gap: 16px; margin-bottom: 16px; }
+.modes { gap:4px; background:#101117; border-radius:11px; padding:4px; width:fit-content; }
+.modes button { text-decoration:none; padding:6px 12px; border-radius:8px; color:#b5b6c8; font-weight:550; }
+.modes [aria-pressed="true"] { color:#e7e0ff; background:#35304c; }
 .attachment img { width: 90px; height: 100px; object-fit: contain; border-radius: 8px; }
 form { background: #161720; border: 1px solid #323440; border-radius: 20px; padding: clamp(16px, 4vw, 30px); box-shadow: 0 20px 70px #0003; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 small { color: #acaec1; font-size: 13px; }
 label, legend { font-weight: 550; }
 textarea, select, .numbers span { font-weight: 400; border: 1px solid #393a49; background: #21222e; border-radius: 10px; padding: 10px 14px; cursor: pointer; }
-textarea { display: block; background: #101117; margin: 9px 0 22px; min-height: 88px; cursor: text; }
+textarea { scroll-margin-top:96px; display: block; background: #101117; margin: 9px 0 22px; min-height: 70px; cursor: text; }
 textarea::placeholder { color: #999bae; }
 .grid { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; }
 select, .numbers { display: flex; height: 45px; gap: 6px; margin-top: 8px; }
@@ -173,14 +185,26 @@ fieldset, legend { border: 0; margin: 0; padding: 0; }
 .numbers input:checked + span { color: #e2d9ff; border-color: #9780f6; background: #393052; }
 .numbers input:focus-visible + span { box-shadow: var(--focus); }
 .numbers label:hover span, select:hover:not(:disabled), textarea:hover { border-color: #a998ff; }
-hr { border: 0; border-top: 1px solid #31323e; margin: 24px 0; }
+.grid + small { display:block; margin-top:7px; line-height:1.4; }
+.output { margin-top:18px; grid-template-columns: 1.4fr 1fr 1fr; }
+.output:has(label:nth-child(2):last-child) { grid-template-columns: 1fr 1fr; }
+@media (max-height:840px) {
+  .create { margin-top:-12px; }
+  .create h1 { margin-bottom:10px; font-size:26px; }
+  form { padding:14px 24px; }
+  #brief { height:70px; }
+  .modes, .attachment { margin-bottom:10px; }
+  .output { margin-top:12px; }
+  select, .numbers { height:40px; margin-top:5px; }
+  textarea { margin:6px 0 12px; min-height:60px; }
+  .attachment img { height:42px; width:50px; }
+}
 .create-button { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; background: #b4a2ff; color: #181229; border: 0; font-size: 16px; font-weight: 650; padding: 14px; border-radius: 11px; }
 .create-button:hover:not(:disabled) { background: #cbbfff; }
 .create-button:disabled { opacity: .6; }
-.restriction, .progress, .create-button ~ * { margin-top: 16px; font-size: 14px; }
-.restriction { color: #ffcd95; }
+.progress, .create-button ~ * { margin-top: 16px; font-size: 14px; }
 @media (max-width: 550px) {
-  .grid { grid-template-columns: 1fr; gap: 16px; }
+  .grid, .grid.output:has(label) { grid-template-columns: 1fr; gap: 16px; }
   .numbers label { flex: 1; }
   .numbers span { width: 100%; }
   .create-button { padding-inline: 5px; font-size: 15px; }

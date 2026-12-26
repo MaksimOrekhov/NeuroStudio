@@ -5,7 +5,7 @@ import { modelById } from "../models";
 import TasteBlock from "./TasteBlock.vue";
 import EvolutionBlock from "./EvolutionBlock.vue";
 import { AUTO_RU, effortRu, FIELD_RU, INHERIT_RU, optionRu } from "../ru";
-import { anyComposition, app, assigned, codexEfforts, codexModels, copySceneToAll, depthActive, depthStatus, depthWarning, form, loadCodex, loadDepthStatus, missingCodexModel, resetComposition, resetScene, resolved, sceneOverrides, ui, unverifiedEffort } from "../store";
+import { anyComposition, app, order, assigned, codexEfforts, codexModels, copySceneToAll, depthActive, depthStatus, depthWarning, form, loadCodex, loadDepthStatus, missingCodexModel, resetComposition, resetScene, resolved, sceneOverrides, ui, unverifiedEffort } from "../store";
 
 defineProps<{ section: "codex" | "personal" | "experimental" }>();
 const personal = ref(false);
@@ -33,6 +33,7 @@ const ownText = (n: number) => (n === 1 ? "1 своя настройка" : `${n
 <template>
   <div class="body">
     <section v-if="section === 'codex'" class="block">
+      <p class="muted small">Codex составляет план серии. Его модель и глубина рассуждений не меняют модель изображения. Оставьте значения по умолчанию, если отдельная настройка не нужна.</p>
       <div v-if="app.codex?.available === false" class="note warn">Codex CLI недоступен. <button class="link" @click="loadCodex">Проверить снова</button></div>
       <div class="row2">
         <label class="field">
@@ -62,12 +63,18 @@ const ownText = (n: number) => (n === 1 ? "1 своя настройка" : `${n
     </section>
 
     <template v-else-if="section === 'personal'">
+      <p class="intro">Профиль вкуса передаёт отобранные предпочтения. Prompt Evolution составляет подсказки из оценок, когда профиль выключен. Creative Memory в разделе «Генерация» учитывает недавние серии независимо от оценок.</p>
+      <p v-if="order.active" class="muted small">В заказе может применяться профиль вкуса. Prompt Evolution пропускается.</p>
+      <p v-if="personal" class="muted small">Профиль заменяет Prompt Evolution даже при отсутствии подходящих данных. Выбор Prompt Evolution сохранён.</p>
       <TasteBlock @enabled="personal = $event" />
       <EvolutionBlock v-if="!personal" />
     </template>
 
     <template v-else>
+      <p v-if="order.active" class="intro">Эти настройки сохраняются для Autopilot. В заказе позы и композиция определяются брифом без Depth.</p>
+      <details open><summary>Позы и Depth · {{ form.poseMode === 'auto' ? 'библиотека' : 'свободно' }}</summary>
       <section class="block">
+        <p class="muted small">Для разнообразия можно предложить Codex позы из каталога. Он вправе выбрать собственную. Depth помогает повторить подходящую позу по карте глубины.</p>
         <div class="bh">
           <h3>Позы</h3>
         </div>
@@ -87,11 +94,13 @@ const ownText = (n: number) => (n === 1 ? "1 своя настройка" : `${n
         <p v-if="depthWarning" class="note warn pre">{{ depthWarning }}</p>
       </section>
 
+      </details>
+      <details :open="ui.openScene !== null || anyComposition"><summary>Композиция · {{ anyComposition ? 'есть настройки' : 'авто' }}</summary>
       <section class="block">
         <div class="bh split">
           <div>
             <h3>Композиция</h3>
-            <p class="muted small">Общие настройки действуют на все кадры со значением «{{ INHERIT_RU }}». «{{ AUTO_RU }}» оставляет выбор за Codex.</p>
+            <p class="muted small">Общие настройки действуют на все кадры со значением «{{ INHERIT_RU }}». «{{ AUTO_RU }}» отменяет общее поле, указание из темы сохраняется. Здесь показаны поля формы. Итог с учётом темы смотрите на экране создания.</p>
           </div>
           <button class="link" :disabled="!anyComposition" @click="resetComposition">Сбросить всё</button>
         </div>
@@ -142,11 +151,14 @@ const ownText = (n: number) => (n === 1 ? "1 своя настройка" : `${n
         </div>
         <p v-if="form.frames < 4" class="muted small">Настройки скрытых кадров сохраняются и вернутся, если увеличить число кадров. Пока кадр скрыт, его настройки не отправляются.</p>
       </section>
+      </details>
     </template>
   </div>
 </template>
 
 <style scoped>
+details, .intro { margin-top:16px; color:var(--text-2); }
+summary { cursor:pointer; color:var(--accent-2); font-weight:600; padding:6px 0; }
 .chev { display: inline-block; color: var(--muted); font-size: 18px; line-height: 1; transition: transform 0.15s; width: 10px; }
 .chev.open { transform: rotate(90deg); }
 .block { padding: 16px 0; display: flex; flex-direction: column; gap: 10px; }

@@ -1,0 +1,124 @@
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import type { GenerationPreview } from "../../../src/generationPreview";
+import { previewRun } from "../api";
+import { compositionGuided } from "../request";
+import { editSettings, form, generationRequest, resetConstraints, running, ui } from "../store";
+import { modelName, modelUsage, formula } from "../models";
+import { formats } from "../formats";
+import { directions, modes, memoryLabels, tasteLabels, evolutionLabels, negativeLabels, sceneText } from "../preview";
+
+const preview = ref<GenerationPreview>();
+const failed = ref(false);
+const revision = ref(0);
+watch([generationRequest, revision, running], ([request], _, cleanup) => {
+  const controller = new AbortController();
+  const { signal } = controller;
+  preview.value = undefined;
+  failed.value = false;
+  const timer = setTimeout(async () => {
+    try {
+      const result = await previewRun(request, signal);
+      if (!signal.aborted) preview.value = result;
+    } catch {
+      if (!signal.aborted) failed.value = true;
+    }
+  }, 220);
+  cleanup(() => {
+    clearTimeout(timer);
+    controller.abort();
+  });
+}, { immediate: true });
+
+const composer = computed(() => !preview.value?.custom && compositionGuided(form));
+const highlights = computed(() => {
+  const p = preview.value;
+  if (!p) return [];
+  return [
+    ...modelUsage(p.frames.map(f => f.model)).map(({model, scenes}) => model.name + " × " + scenes.length),
+    modes[p.mode], p.direction && directions[p.direction],
+    p.mode === "enhanced" && !p.library && "Без библиотеки Anima",
+    p.requireReference && "Skills обязательны",
+    p.memory === "off" && "Без памяти",
+    p.taste !== "off" && "Профиль вкуса · " + tasteLabels[p.taste].toLowerCase(),
+    p.evolution !== "off" && p.evolution !== "custom" && "Evolution · " + evolutionLabels[p.evolution].toLowerCase(),
+    p.poses === "auto" && "Каталог поз",
+    p.depth === "conditional" && "Depth по возможности",
+    p.depth === "unavailable" && "Depth недоступен",
+    composer.value && "Поля композиции",
+    form.codexModel && "Codex · " + form.codexModel, form.codexEffort,
+    p.frames.some(f => f.conflict) && "Есть конфликт в брифе",
+  ].filter(Boolean);
+});
+function editBrief() {
+  document.getElementById(preview.value?.custom ? "brief" : "theme")?.focus();
+}
+function changeFrame(index: number) {
+  if (preview.value?.custom) editBrief();
+  else editSettings("experimental", index);
+}
+</script>
+
+<template>
+  <div v-if="ui.storageError" class="note warn" role="alert">Браузер не смог сохранить настройки.</div>
+  <details class="summary">
+    <summary>
+      <strong>Что будет применено</strong>
+      <span class="highlights" role="status">{{ preview ? highlights.join(" · ") : failed ? "Сводка недоступна" : "Проверяем настройки…" }}</span>
+    </summary>
+    <button v-if="failed" type="button" class="link" @click="revision++">Повторить проверку</button>
+    <template v-if="preview">
+      <p>{{ formula(preview.collections, preview.frames.length, preview.variations) }} · {{ formats[preview.format].name }}
+        <template v-if="preview.size"> · {{ preview.size.join(" × ") }} пикс.</template>
+      </p>
+      <p v-if="preview.explicitCast">Состав героинь из брифа имеет приоритет над форматом серии.</p>
+      <p>Кадр — отдельная сцена. Варианты повторяют её с небольшими случайными различиями. {{ form.resolutionProfile === "wallpaper" ? "В обоях планировщик оставляет место для часов." : "" }}</p>
+      <dl>
+        <dt><button type="button" class="link" @click="editSettings('generation')">Планирование ↗</button></dt>
+        <dd>{{ modes[preview.mode] }}<template v-if="preview.direction"> · Art Direction — {{ directions[preview.direction] }}</template>.
+          <template v-if="preview.mode === 'enhanced'">Примеры Anima {{ preview.library ? "включены" : "выключены" }}. Skills {{ preview.requireReference ? "обязательны" : "на выбор Codex" }}.</template>
+          <template v-else>Настройки материалов Enhanced не применяются.</template>
+        </dd>
+        <dt><button type="button" class="link" @click="editSettings('generation')">Creative Memory ↗</button></dt>
+        <dd>Недавние серии · {{ memoryLabels[preview.memory] }}</dd>
+        <dt><button type="button" class="link" @click="editSettings('personal')">Профиль вкуса ↗</button></dt>
+        <dd>Личные предпочтения · {{ tasteLabels[preview.taste] }}</dd>
+        <dt><button type="button" class="link" @click="editSettings('personal')">Prompt Evolution ↗</button></dt>
+        <dd>Подсказки из оценок · {{ evolutionLabels[preview.evolution] }}</dd>
+        <dt><button type="button" class="link" @click="editSettings('experimental')">Позы и Depth ↗</button></dt>
+        <dd v-if="preview.custom">По брифу. Общие поля композиции, каталог поз и Depth не применяются.</dd>
+        <dd v-else>{{ preview.poses === 'free' ? 'Поза на выбор Codex.' : 'Codex может взять позу из каталога или предложить свою.' }}
+          {{ preview.depth === 'conditional' ? 'Depth возможен при наличии подходящей карты и поддержке ComfyUI.' :
+             preview.depth === 'unavailable' ? 'Depth включён, нет подходящих проверенных карт.' :
+             form.depthMode === 'auto' ? 'Depth сохранён, но требует каталога поз.' : 'Depth выключен.' }}</dd>
+        <dt>Negative Prompt</dt><dd>{{ negativeLabels[preview.negative] }}</dd>
+        <dt><button type="button" class="link" @click="editSettings('codex')">Codex ↗</button></dt>
+        <dd>{{ form.codexModel || 'Модель по умолчанию' }} · {{ form.codexEffort || 'Глубина по умолчанию' }}</dd>
+      </dl>
+      <button v-if="!preview.custom" type="button" class="link" @click="editSettings('models')">Модели изображений ↗</button>
+      <button type="button" class="link brief" @click="editBrief">{{ preview.custom ? "К брифу" : "К теме" }} ↑</button>
+      <p v-if="!preview.custom">«Как в общих» наследует общее поле. «Авто» в кадре его отменяет. Явные указания в теме учитываются отдельно.</p>
+      <div v-for="f in preview.frames" :key="f.frame" class="frame">
+        <button type="button" class="link" @click="changeFrame(f.frame - 1)">Кадр {{ f.frame }} ↗</button>
+        <span>{{ modelName(f.model) }} · {{ sceneText(f) }}<strong v-if="f.conflict"> · Уточните противоречие в брифе</strong></span>
+      </div>
+      <button v-if="preview.poses === 'auto' || composer" type="button" class="link" @click="resetConstraints">Сбросить ограничения</button>
+      <p>Это условия планирования. Вид готового изображения может отличаться.</p>
+    </template>
+  </details>
+</template>
+
+<style scoped>
+.summary { margin:20px 0; border-block:1px solid #343543; padding:14px 0; font-size:14px; line-height:1.5; color:var(--text-2); overflow-wrap:anywhere; }
+summary { scroll-margin-top:82px; cursor:pointer; color:#d5c9ff; }
+.highlights { display:block; color:#cbcbdc; padding-top:4px; }
+dl, .frame { display:grid; grid-template-columns: minmax(140px, 26%) 1fr; gap:9px; margin:14px 0; }
+dd { margin:0; }
+p { margin:8px 0 0; }
+.link { text-align:left; justify-self:start; align-self:start; }
+.link + .brief { margin-left:18px; }
+.frame { border-top:1px solid #343543; padding-top:10px; }
+.frame strong { color:#ffcd95; }
+@media (max-height:840px) { .summary { padding:9px 0; margin:12px 0; } }
+@media (max-width:560px) { dl, .frame { grid-template-columns:1fr; } }
+</style>

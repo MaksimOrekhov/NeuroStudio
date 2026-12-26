@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from "vue";
+import { negativeLabels } from "../preview";
 import { pad2 } from "../lib";
 import { modelById } from "../models";
 import { closeRegen, regen, resetRegenText, running, submitRegen } from "../store";
@@ -35,6 +36,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
             <span class="muted">Модель изображения:</span>
             <span class="dot" :style="{ background: model?.color }" /> <b>{{ model?.name ?? regen.model }}</b>
           </p>
+          <p v-if="regen.negativeSource" class="muted small">Negative Prompt · {{ negativeLabels[regen.negativeSource] }}</p>
           <label class="lab" for="rg-text">Промпт<span v-if="regen.edited" class="tagc">Промпт изменён</span></label>
           <textarea id="rg-text" v-model="regen.text" lang="en" spellcheck="false" rows="9" :disabled="blocked" />
           <template v-if="regen.depth">

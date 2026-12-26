@@ -76,9 +76,13 @@ export interface CreativeMemory {
 }
 
 /** One bounded block per request. Explicit repeat requests can bypass the light memory snapshot. */
+export function themeSkipsMemory(theme?: string, enhanced = false, applyToTheme = false) {
+  return !enhanced && !applyToTheme && !!theme?.trim();
+}
+
 export async function creativeMemory(dir: string, recent: readonly { id: string; title: string }[], theme?: string, enhanced = false, applyToTheme = false): Promise<CreativeMemory> {
   const ids: string[] = [];
-  if (!enhanced && !applyToTheme && theme?.trim()) return { ids, text: "" };
+  if (themeSkipsMemory(theme,enhanced,applyToTheme)) return { ids, text: "" };
   let text = enhanced ? HEADER + " Notice recurring combinations and shot order, not isolated traits. An explicit repeat is welcome." : HEADER;
   for (const c of recent.slice(0, MEMORY_LIMIT)) {
     const title = brief(c.title, 80);
