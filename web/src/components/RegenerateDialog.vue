@@ -36,7 +36,15 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
             <span class="muted">Модель изображения:</span>
             <span class="dot" :style="{ background: model?.color }" /> <b>{{ model?.name ?? regen.model }}</b>
           </p>
-          <p v-if="regen.negativeSource" class="muted small">Negative Prompt · {{ negativeLabels[regen.negativeSource] }}</p>
+          <div v-if="regen.negativeSource" class="muted small">
+            <p>Negative Prompt при повторе · {{ negativeLabels[regen.negativeSource] }}</p>
+            <p v-if="!regen.historicalNegative">В исходном графе · нет данных</p>
+            <details v-else-if="regen.historicalNegative.text !== regen.negativeText" open>
+              <summary>В исходном графе текст отличался · {{ negativeLabels[regen.historicalNegative.source] }}</summary>
+              <p>Было</p><pre>{{ regen.historicalNegative.text || "Пустая строка" }}</pre>
+              <p>При повторе</p><pre>{{ regen.negativeText || "Пустая строка" }}</pre>
+            </details>
+          </div>
           <label class="lab" for="rg-text">Промпт<span v-if="regen.edited" class="tagc">Промпт изменён</span></label>
           <textarea id="rg-text" v-model="regen.text" lang="en" spellcheck="false" rows="9" :disabled="blocked" />
           <template v-if="regen.depth">
@@ -63,6 +71,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 </template>
 
 <style scoped>
+pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 15vh; overflow-y: auto; }
 .back { position: fixed; inset: 0; z-index: 50; background: rgba(5, 6, 9, 0.8); display: flex; align-items: center; justify-content: center; padding: 24px; }
 .box { width: min(640px, 100%); max-height: 100%; overflow: auto; padding: 22px; display: flex; flex-direction: column; gap: 12px; box-shadow: var(--shadow); }
 h2 { font-size: 18px; margin: 0; }

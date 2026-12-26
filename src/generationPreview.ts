@@ -3,7 +3,11 @@ import type { CollectionFormat } from "./collectionFormat";
 import type { ArtDirection } from "./artDirection";
 
 // Display contract. No titles, prompts, examples, profile text or filesystem paths.
-export type NegativeSource = "standard" | "manual" | "empty" | "legacy";
+export type NegativeSource = "standard" | "manual" | "empty" | "legacy" | "unknown";
+export interface NegativeInput {
+  source: NegativeSource;
+  text: string;
+}
 export type PreviewField = {
   field: CompositionField;
   source: "scene.brief" | "global.brief" | "scene.field" | "global.field" | "default";

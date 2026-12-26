@@ -291,7 +291,7 @@ export const saveFeedback = (id: string, fb: { rating: number | null; tags: stri
   json<{ feedback: Feedback | null }>(`/api/collections/${encodeURIComponent(id)}/feedback`, put(fb));
 
 export type VariantPrompt =
-  | { frame: number; variant: number; available: true; model: string; positive: string; negativeSource: import("../../src/generationPreview").NegativeSource; promptEdited: boolean; depth?: { applied: true; mapId?: string; spec?: DepthSpec; requirements: Settings } }
+  | { frame: number; variant: number; available: true; model: string; positive: string; negativeSource: import("../../src/generationPreview").NegativeSource; negativeText: string; historicalNegative?: import("../../src/generationPreview").NegativeInput; promptEdited: boolean; depth?: { applied: true; mapId?: string; spec?: DepthSpec; requirements: Settings } }
   | { frame: number; variant: number; available: false; code: ErrorCode; reason: string };
 const base = (id: string) => `/api/collections/${encodeURIComponent(id)}`;
 export const getVariantPrompt = (id: string, frame: number, variant: number) => json<VariantPrompt>(`${base(id)}/frames/${frame}/variants/${variant}/prompt`);

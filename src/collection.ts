@@ -239,7 +239,7 @@ export async function runCollection(opts: {
       const name = job.file;
       const tj = Date.now();
       log(`[${i + 1}/${jobs.length}] ${name} ${job.model}: submitting`);
-      const negative = resolveNegative(plan.artRequirements?.negativePolicy,job.negativeOverride).text;
+      const { text: negative, source: negativeSource } = resolveNegative(plan.artRequirements?.negativePolicy, job.negativeOverride);
       const checkedPrompt = executablePrompt(job.graph, negative);
       if (negative && (!checkedPrompt.state.encoders || checkedPrompt.graph[FIELDS.negative.node]?.inputs.text !== negative))
         throw new PlanError("Negative Prompt mismatch before submission");
@@ -264,7 +264,7 @@ export async function runCollection(opts: {
       await writeAtomic(join(dir, `${name}.png`), png);
       await writeAtomic(
         join(dir, `${name}.json`),
-        JSON.stringify({ artRequirements, negativeOverride: job.negativeOverride, frame: job.frame, model: job.model, summary: job.summary, variant: job.variant, seed: job.seed, ...(job.pose ? { pose: job.pose } : {}), ...(job.conditioning ? { conditioning: job.conditioning } : {}), promptId: rec.promptId, seconds, image: images[0], graph: checkedPrompt.graph, negativePrompt: rec.negativePrompt, history }, null, 2),
+        JSON.stringify({ artRequirements, negativeSource, negativeOverride: job.negativeOverride, frame: job.frame, model: job.model, summary: job.summary, variant: job.variant, seed: job.seed, ...(job.pose ? { pose: job.pose } : {}), ...(job.conditioning ? { conditioning: job.conditioning } : {}), promptId: rec.promptId, seconds, image: images[0], graph: checkedPrompt.graph, negativePrompt: rec.negativePrompt, history }, null, 2),
       );
       rec.png = `${name}.png`;
       rec.seconds = seconds;

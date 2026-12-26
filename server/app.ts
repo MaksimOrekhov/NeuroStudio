@@ -1,4 +1,4 @@
-import { resolveNegative } from "../src/negativePrompt.ts";
+import { negativeHistory } from "./variantPrompts.ts";
 import { publishing } from "./publishing.ts";
 import { draftRoutes } from "./drafts.ts";
 import { CUSTOM_FRAMES } from "../src/custom.ts";
@@ -284,7 +284,8 @@ export function buildApp(d: AppDeps) {
         const dn = depthOf(s.graph);
         const cond = s.conditioning?.mode === "depth" ? s.conditioning : undefined;
         const depth = dn ? { applied: true, ...(cond ? { mapId: cond.mapId, spec: cond.spec } : {}), requirements: s.requirements } : undefined;
-        return { frame, variant, model: s.model, positive: s.positive, negativeSource:resolveNegative(s.artRequirements?.negativePolicy,s.negativeOverride).source, promptEdited: s.promptEdited, available: true, ...(depth ? { depth } : {}) };
+        return { frame, variant, model: s.model, positive: s.positive, negativeSource: s.negative.source,
+          negativeText: s.negative.text, historicalNegative: negativeHistory(s.graph, s.negative), promptEdited: s.promptEdited, available: true, ...(depth ? { depth } : {}) };
       } catch (e) {
         if (e instanceof RegenError && (e.code === "SOURCE_UNAVAILABLE" || e.code === "REPAIR_NOT_REGENERABLE")) return { frame, variant, available: false, code: e.code, reason: e.message };
         throw e;

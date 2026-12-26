@@ -1,4 +1,5 @@
 import type { Graph } from "./comfy.ts";
+import type { NegativeInput } from "./generationPreview.ts";
 
 export const ANIMA_NEGATIVE = "worst quality, low quality, score_1, score_2, score_3, blurry, jpeg artifacts, sepia,bad hands,bad fingers,glowing eyes,censored, worst quality, low quality, displeasing, ugly, grainy, bad anatomy, jpeg artifacts, poorly drawn, signature, bad hands, mutated hands, missing fingers, fused fingers, too many fingers, fat belly,crossed hips,crossed legs, one leg forward, tilted head";
 
@@ -6,6 +7,33 @@ export function resolveNegative(policy?: "anima-034e", override?: string) {
   const source = override !== undefined ? (override === "" ? "empty" : "manual")
     : policy === "anima-034e" ? "standard" : "legacy";
   return {source, text:override ?? (policy === "anima-034e" ? ANIMA_NEGATIVE : "")} as const;
+}
+
+export type { NegativeInput } from "./generationPreview.ts";
+
+export interface SavedNegative {
+  negativeOverride?: unknown;
+  negativeSource?: unknown;
+  negativeInput?: unknown;
+  artRequirements?: { negativePolicy?: "anima-034e" };
+  sourceVariant?: unknown;
+}
+
+// Before NS-064 repeats stored every resolved value as an override, even
+// when it came from the standard or an absent policy. Its origin is lost.
+export function repeatNegative(side: SavedNegative, repeated = false): NegativeInput {
+  const override = typeof side.negativeOverride === "string" ? side.negativeOverride : undefined;
+  const resolved = resolveNegative(side.artRequirements?.negativePolicy, override);
+  const marker = side.negativeSource;
+  if (marker === undefined) {
+    return override !== undefined && (repeated || side.sourceVariant != null)
+      ? { source: "unknown", text: override } : resolved;
+  }
+  if (override !== undefined) return { text: override, source: marker === resolved.source ? resolved.source : "unknown" };
+  if (typeof side.negativeInput === "string") {
+    return { text: side.negativeInput, source: marker === "standard" || marker === "legacy" ? marker : "unknown" };
+  }
+  return { text: resolved.text, source: marker === resolved.source ? resolved.source : "unknown" };
 }
 
 export interface NegativeState {

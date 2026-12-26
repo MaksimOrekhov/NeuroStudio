@@ -669,6 +669,8 @@ export async function startGeneration(): Promise<boolean> {
 // ---------- Targeted regeneration (NS-017): one new variant of one frame, same server lock as a normal run ----------
 
 export const regen = reactive({
+  historicalNegative: undefined as import("../../src/generationPreview").NegativeInput | undefined,
+  negativeText: "",
   negativeSource: undefined as import("../../src/generationPreview").NegativeSource | undefined,
   /** The variant whose prompt is being edited; null = dialog closed. */
   target: null as { id: string; frame: number; variant: number } | null,
@@ -710,7 +712,7 @@ export async function openRegen(c: Collection, frame: number, variant: number): 
   try {
     const r = await getVariantPrompt(c.id, frame, variant);
     if (seq !== regenSeq || !regen.target) return; // closed or reopened for another variant meanwhile
-    if (r.available) Object.assign(regen, { available: true, negativeSource:r.negativeSource, model: r.model, original: r.positive, text: r.positive, edited: r.promptEdited, depth: r.depth ? { mapId: r.depth.mapId, spec: r.depth.spec, requirements: r.depth.requirements } : null });
+    if (r.available) Object.assign(regen, { available: true, negativeSource:r.negativeSource, negativeText:r.negativeText, historicalNegative:r.historicalNegative, model: r.model, original: r.positive, text: r.positive, edited: r.promptEdited, depth: r.depth ? { mapId: r.depth.mapId, spec: r.depth.spec, requirements: r.depth.requirements } : null });
     else regen.error = describeError(new ApiError(r.reason, r.code, 409));
   } catch (e) {
     if (seq === regenSeq && regen.target) regen.error = describeError(e);
