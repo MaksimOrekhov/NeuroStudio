@@ -123,7 +123,7 @@ function explicit(text: string): Requirements {
   const composition = [pair, ...sizes.map(k => cues[k][0]), cues.profile[0]];
   const parts = clauses(rest, part => composition.some(re => re.test(part))).flatMap(c => {
     // In a negated predicate the grammatical subject still names the cast.
-    const predicate = /(?:чтобы|that)\s+(.+?)\s+(?:был[аио]?|быть|be|were|are)\s+(.+)$/u.exec(c.part);
+    const predicate = /(?:чтобы|that|want)\s+(.+?)\s+(?:был[аио]?|быть|(?:to )?be|were|are)\s+(.+)$/u.exec(c.part);
     if (c.negative && predicate && pair.test(predicate[1]))
       return [{ part: predicate[1], negative: false }, { part: predicate[2], negative: true }];
     const prefix = /^(?:без|without|no)\s+(?:an?\s+)?/u.exec(c.part);
@@ -144,7 +144,9 @@ function explicit(text: string): Requirements {
   const yes = parts.filter(c => !c.negative).map(c => c.part).join(". ");
   const no = parts.filter(c => c.negative).map(c => c.part).join(". ");
   const alternating = /по очереди|череду|попеременно|alternat(?:e|ing)|take turns/i.test(yes);
-  const apart = alternating || separate.test(yes) || /не вместе|not together/i.test(no);
+  // Negating co-presence changes grouping, not the requested cast or order.
+  const excludedTogether = /вместе|в (?:одном|общем) (?:кадре|снимке)|\btogether\b|in (?:one|the same|a single) (?:frame|shot|image|picture)/iu.test(no);
+  const apart = alternating || separate.test(yes) || excludedTogether;
   const together = !apart && (pair.test(yes) ||
     identities.every(k => cues[k][0].test(yes)) && /вместе|у одного|за одним|together/i.test(yes));
   const solo = pair.test(no) || /одна (?:взрослая )?(?:героин|девуш|женщин)|\b(?:solo|one (?:adult )?woman|alone)\b/i.test(yes);
@@ -192,6 +194,7 @@ export function requirements(brief: string): Requirements {
       customProportions: base.customProportions || own.customProportions,
       extras: unique([...(base.extras ?? []), ...(own.extras ?? [])]),
       together: recast ? own.together : base.together,
+      separate: recast ? own.separate : base.separate,
       castSpecified: recast || base.castSpecified, roles: recast ? own.roles : base.roles,
       required: unique([...base.required.filter(keep), ...own.required]),
       forbidden: unique([...(base.forbidden ?? []).filter(k => !own.required.includes(k)), ...own.forbidden ?? []]),

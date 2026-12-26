@@ -38,7 +38,7 @@ export function clauses(text: string, complete: (part: string) => boolean) {
       const next = fragment.trim();
       if (!next) continue;
       const dependent = /^(?:чтобы|что|that|or|или)\s/u.test(next)
-        || /^(?:и|and)\s+(?!(?:только|only)\s)/u.test(next)
+        || (/^(?:и|and)\s+/u.test(next) && !complete(next))
         || /(?:^|\s)(?:был[аио]?|быть|be|were|are)$/u.test(current);
       if (current && complete(current) && !dependent) {
         parts.push(current);
