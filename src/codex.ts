@@ -1,6 +1,6 @@
 import { intentInstructions, intentSchema } from "./sceneIntent.ts";
 import { readFileSync } from "node:fs";
-import { advisory, artContract, castDirection, readContract, requirements } from "./artContract.ts";
+import { effectiveComposition, advisory, artContract, castDirection, readContract, requirements } from "./artContract.ts";
 import { cleanHints } from "./creativeMemory.ts";
 import { guidance, type ArtDirection } from "./artDirection.ts";
 import { libraryVersion, sampleLibrary } from "./referenceLibrary.ts";
@@ -85,6 +85,7 @@ export async function artisticInstructions(director: Director, enhanced = false,
 
 export function planPrompt(instructions: string, theme?: string, avoid: string[] = [], count = 1, composition?: Composition, models?: readonly string[], asBatch = count > 1, preferences = "", visualHistory = "", poseLibrary = "", director: Director = "classic", collectionFormat?: CollectionFormat, orderBrief?: string): string {
   const rules = requirements(theme ?? "");
+  composition = effectiveComposition(theme ?? "", composition, models?.length ?? MAX_FRAMES);
   preferences = advisory(cleanHints(preferences), rules);
   visualHistory = advisory(visualHistory, rules);
   avoid = avoid.filter(title => advisory(title, rules));
@@ -544,7 +545,7 @@ export async function generateBatch(opts: BatchOptions): Promise<BatchResult> {
   const poseIds = lib ? listedIds(lib.sample, lib.catalogVersion, enhanced) : undefined;
   // Each frame may only use ids that fit ITS explicit composition requirements (null = no requirements).
   const listed = lib ? lib.sample.filter((p) => poseIds!.includes(p.id)) : [];
-  const perFrame = lib ? framePoseIds(listed, resolveComposition(opts.composition, models.length), models.length) : undefined;
+  const perFrame = lib ? framePoseIds(listed, resolveComposition(effectiveComposition(opts.theme ?? "",opts.composition,models.length), models.length), models.length) : undefined;
   const poseText = lib ? posePrompt(lib.sample, lib.catalogVersion, perFrame, lib.note, enhanced) : "";
   const collectionFormat = resolveCollectionFormat(opts.collectionFormat, director);
   const prompt = planPrompt(instructions + lookup, opts.theme, opts.avoid, opts.count, opts.composition, models, true, opts.preferences, opts.history, poseText, director, collectionFormat);

@@ -31,8 +31,16 @@ type Crop = keyof typeof crops;
 const tight: Crop[] = ["face_close_up","head_and_shoulders","chest_up","waist_up"];
 const lower = /\b(?:hips? up|(?:(?:upper )?hips|lower (?:abdomen|belly)) (?:visible|in (?:the )?frame)|three quarter length(?=\s*(?:$|[.,;:]|view|shot|portrait|composition)))\b/i;
 
+// The same signed evidence drives both concrete endpoints and legacy size cues.
+export function affirmativeCrops(text: string) {
+  const parts = clauses(text.replace(/\b(?:isn|doesn|don|shouldn)['’]t\b/gi, "not")
+    .replace(/\b(?:rather than|instead of)\b/gi, ", not "),
+    part => Object.values(crops).some(c => c.test(part.replace(/-/g," "))) || lower.test(part));
+  return parts.filter(p => !p.negative).map(p => p.part).join(". ");
+}
+
 function cropEvidence(text: string) {
-  const normalized = text.replace(/[\s–-]+/g, " ");
+  const normalized = affirmativeCrops(text).replace(/[\s–-]+/g, " ");
   const matches = (key: Crop) => crops[key].test(normalized)
     || (key !== "face_close_up" && key !== "full_body" && boundary[key].test(normalized));
   return {
@@ -45,6 +53,7 @@ function cropEvidence(text: string) {
 
 const eye = /\b(?:direct eye contact|(?:looks?|looking|gazes?|gazing|eyes|gaze|staring|glancing|stares?) (?:straight |directly )?(?:back )?(?:over (?:her |the )?shoulder )?(?:at|into|towards?) (?:the )?(?:viewer|lens|us|you)|(?:eyes|gaze) (?:meet|meets|meeting|locked on|fixed on|lock onto) (?:the )?viewer|meets? (?:the )?viewer['’]s (?:eyes|gaze))\b/i;
 const averted = /\b(?:(?:look(?:s|ing)?|glanc(?:es|ing)|gaz(?:es|ing)|eyes|gaze) (?:turned |directed |fixed |cast )?(?:away|aside|down(?:ward)?|up(?:ward)?|sideways|off[- ]screen|into the distance|to (?:the )?(?:side|left|right)|past (?:the )?viewer)|averted (?:gaze|eyes)|(?:eyes|gaze) (?:fixed |focused )?on (?!the viewer)|(?:looking|gazing|glancing|looks|gazes) (?:directly )?at (?!the viewer|the lens|viewer|you|us)|(?:eyes|gaze) (?:averted|lowered)|sideways gaze)\b/i;
+const mutual = /(?:смотр|гляд)\p{L}* (?:прямо )?друг на друга|встречаются взглядами|обменива\p{L}* взглядами|взаимный взгляд|\b(?:(?:look(?:s|ing)?|gaz(?:e|es|ing)|star(?:e|es|ing)|glanc(?:e|es|ing)) (?:directly )?(?:at|into) (?:each other|one another)|eyes meet|lock(?:ing)? eyes|exchang(?:e|ing) glances|mutual eye contact)\b/iu;
 const closed = /закры\p{L}* глаз|глаза закры|зажмур|eyes (?:gently )?(?:closed|shut)|closed eyes/iu;
 // Use the same signed evidence for the brief and the final positive. A denied
 // direction can constrain a brief, but cannot prove a visible direction.
@@ -52,12 +61,14 @@ function gazeEvidence(text: string) {
   const normalized = text.replace(/\b(?:doesn|isn|don|won|shouldn|wouldn)['’]t\b/gi, "not")
     .replace(/\b(?:avoids?|avoiding)\b/gi, "avoid")
     .replace(/\b(?:and|but)\b|(?<!\p{L})и(?!\p{L})/giu, ",");
-  const parts = clauses(normalized, part => eye.test(part) || averted.test(part) || closed.test(part) || directRu.test(part) || awayRu.test(part));
+  const parts = clauses(normalized, part => eye.test(part) || averted.test(part) || closed.test(part) || mutual.test(part) || directRu.test(part) || awayRu.test(part));
   const yes = parts.filter(c => !c.negative).map(c => c.part).join(". ");
   const no = parts.filter(c => c.negative).map(c => c.part).join(". ");
   return {
     contact: eye.test(yes) || directRu.test(yes),
-    away: averted.test(yes) || awayRu.test(yes),
+    mutual: mutual.test(yes),
+    denyMutual: mutual.test(no),
+    away: parts.some(p => !p.negative && (averted.test(p.part) || awayRu.test(p.part)) && !mutual.test(p.part)),
     shut: closed.test(yes),
     denyContact: eye.test(no) || directRu.test(no) || /\beye contact\b/i.test(no),
     denyAway: averted.test(no) || awayRu.test(no),
@@ -71,10 +82,11 @@ const awayRu = /(?:взгляд|смотр\p{L}*|гляд\p{L}*) (?:в стор�
 export function gazeWish(text: string): SceneDefaults["gaze"] {
   const g = gazeEvidence(text);
   if (g.shut) return "closed";
+  if (g.mutual) return "mutual";
   if (g.contact) return "direct";
   if (g.away) return "away";
   if (g.denyContact) return "no-contact";
-  if (g.denyAway || g.denyClosed) return "direct";
+  if (g.denyMutual || g.denyAway || g.denyClosed) return "direct";
   return undefined;
 }
 
@@ -85,7 +97,7 @@ const positionedLimb = /\b(?:resting|rests|leaning|leans|relaxed|loose|bent|fold
 
 export interface SceneDefaults {
   crop?: Crop;
-  gaze?: "direct" | "closed" | "away" | "no-contact" | "free";
+  gaze?: "mutual" | "direct" | "closed" | "away" | "no-contact" | "free";
   prop?: boolean;
   garment?: boolean;
   hidden?: boolean;
@@ -99,7 +111,9 @@ export function wishes(text: string, yes: string, gaze: SceneDefaults["gaze"]): 
   else if (/по грудь|до груди|chest[- ]up|bust portrait/i.test(yes)) result.crop = "chest_up";
   else if (/по плечи|head[ -]and[ -]shoulders/i.test(yes)) result.crop = "head_and_shoulders";
   else if (/крупн\p{L}* (?:план|портрет)|только лицо|close[- ]?up|headshot|tight portrait/iu.test(yes)) result.crop = "face_close_up";
-  else if (/полный рост|full[- ](?:body|length)/i.test(yes)) result.crop = "full_body";
+  else if (/полный рост|полного роста|full[- ](?:body|length)|head.to.toe/i.test(yes)) result.crop = "full_body";
+  else if (/по колен[ои]|до колен|knee[- ]up/i.test(yes)) result.crop = "knee_up";
+  else if (/до середины бедра|head[- ]to[- ]mid[- ]thigh|mid[- ]thigh[- ]up/i.test(yes)) result.crop = "head_to_mid_thigh";
   if (/крыл|\bwings?\b/i.test(yes)) result.wings = true;
   if (gaze) result.gaze = gaze;
   else if (/профил|со спины|вид сзади|side profile|strict profile|rear view|back view/i.test(yes)) result.gaze = "free";
@@ -113,7 +127,10 @@ export function wishes(text: string, yes: string, gaze: SceneDefaults["gaze"]): 
 export function resolveDefaults(base: SceneDefaults, local: Record<number, SceneDefaults>, composition: Composition | undefined, count: number) {
   return resolveComposition(composition, count).map(({framing,orientation}, i) => {
     const d = {...base, ...local[i+1]};
-    if (framing && Object.hasOwn(crops, framing)) d.crop = framing as Crop;
+    const manual = composition?.scenes?.[i]?.framing;
+    // More specific scope first, then an explicit form value at that scope.
+    if (framing && Object.hasOwn(crops, framing) && (!local[i+1]?.crop || manual === framing))
+      d.crop = framing as Crop;
     if (orientation && /side_profile|direct_rear_view/.test(orientation)) d.gaze ??= "free";
     return d;
   });
@@ -123,14 +140,20 @@ export function sceneViolations(text: string, d: SceneDefaults) {
   const errors: string[] = [];
   const { short, long, matches } = cropEvidence(text);
   const wrongCrop = d.crop ? !matches(d.crop) || short !== tight.includes(d.crop) : !long || short;
-  if (wrongCrop || (short && long))
+  const conflicting = d.crop && (Object.keys(crops) as Crop[]).some(k => k !== d.crop && matches(k));
+  if (wrongCrop || (short && long) || conflicting) {
+    // Preserve the established diagnostics for the two exact intent sizes.
+    if (d.crop === "full_body") errors.push("respect brief: full");
+    if (d.crop === "waist_up") errors.push("respect brief: waist");
     errors.push(d.crop ? "respect requested crop: " + d.crop : "show lower abdomen or lower, avoid tight crops");
+  }
   const g = gazeEvidence(text);
-  if ((!d.gaze || d.gaze === "direct") && (!g.contact || g.away || g.shut || g.denyContact))
+  if ((!d.gaze || d.gaze === "direct") && (!g.contact || g.mutual || g.away || g.shut || g.denyContact))
     errors.push("give direct eye contact without contradictory gaze");
-  if ((d.gaze === "closed" && (!g.shut || g.contact || g.denyClosed)) ||
+  if ((d.gaze === "mutual" && (!g.mutual || g.denyMutual || g.contact || g.shut || g.away)) ||
+      (d.gaze === "closed" && (!g.shut || g.contact || g.mutual || g.denyClosed)) ||
       (d.gaze === "away" && (g.contact || !g.away || g.shut)) ||
-      (d.gaze === "no-contact" && (g.contact || !(g.away || g.shut || g.denyContact))))
+      (d.gaze === "no-contact" && (g.contact || !(g.away || g.mutual || g.shut || g.denyContact))))
     errors.push("respect requested gaze");
   const fabric = clothing.test(text);
   const held = prop.test(text.replace(clothing, ""));

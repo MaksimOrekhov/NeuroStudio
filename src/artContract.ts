@@ -1,5 +1,5 @@
 import type { Composition } from "./composition.ts";
-import { gazeWish, resolveDefaults, wishes, sceneViolations, type SceneDefaults } from "./sceneDefaults.ts";
+import { affirmativeCrops, gazeWish, resolveDefaults, wishes, sceneViolations, type SceneDefaults } from "./sceneDefaults.ts";
 import { clauses, scopeBrief, validIntent, type Intent } from "./sceneIntent.ts";
 import type { CollectionFormat } from "./collectionFormat.ts";
 
@@ -180,6 +180,7 @@ function explicit(text: string, defaults?: SceneDefaults): Requirements {
   const continuous = /одн[ау] и т[ау] же|одной и той же|same (?:woman|heroine)|трансформац|transformation/i.test(yes);
   const required = (Object.keys(cues) as Cue[]).filter(k =>
     // v4 resolves gaze once per scene, including local overrides. Keep the older cue for legacy callers.
+    k === "exchange" && defaults ? false :
     k === "away" ? !defaults && cues.away[0].test(text) && (gaze === "away" || gaze === "no-contact") :
     (together || sizes.includes(k) || ["profile","unsmiling","throne"].includes(k))
     && cues[k][0].test(k === "unsmiling" ? text : yes));
@@ -213,7 +214,7 @@ export function requirements(brief: string, automatic?: { count: number; composi
   const scenes: Record<number, Requirements> = {};
   for (const [key, body] of Object.entries(local)) {
     const own = explicit(body, automatic && (overrides[+key] = {}));
-    const resize = own.required.some(k => sizes.includes(k));
+    const resize = !!overrides[+key]?.crop || own.required.some(k => sizes.includes(k));
     const recast = own.castSpecified;
     const localGaze = !automatic && gazeWish(body);
     const keep = (k: Cue) => !(k === "away" && localGaze)
@@ -241,6 +242,19 @@ export function requirements(brief: string, automatic?: { count: number; composi
   return Object.keys(scenes).length ? { ...base, scenes } : base;
 }
 
+// Feed the same inherited endpoint to the prompt, pose sampler and Depth.
+// Other settings, including an explicit scene Auto, remain untouched.
+export function effectiveComposition(brief: string, c: Composition | undefined, count: number) {
+  if (!c?.global?.framing || c.global.framing === "auto") return c;
+  const defaults = requirements(brief, { count, composition:c }).defaults!;
+  const scenes = defaults.map((d,i) => {
+    const scene = c.scenes?.[i];
+    return d.crop && (!scene?.framing || scene.framing === "inherit")
+      ? { ...scene, framing: d.crop } : scene ?? {};
+  });
+  return { ...c, scenes };
+}
+
 // Freeze the resolved scene in its sidecar. A replay uses the original scene
 // number and identity even if it runs alone or the job queue is model-sorted.
 export function sceneRules(r: Requirements, frame: number, intent?: Intent, frames?: { intent?: Intent }[]): Requirements {
@@ -249,6 +263,9 @@ export function sceneRules(r: Requirements, frame: number, intent?: Intent, fram
   if (r.version === 4) {
     result.version = 4;
     result.sceneDefault = r.defaults?.[frame-1] ?? r.sceneDefault;
+    // A precise endpoint is stricter than a generic full/portrait/waist
+    // keyword. Never require both vocabularies to match the same wording.
+    if (result.sceneDefault?.crop) result.required = base.required.filter(k => !sizes.includes(k));
   }
   if (!intent) return result;
   result.anchors = intent.cast.map(x => x.trim().toLowerCase());
@@ -257,7 +274,12 @@ export function sceneRules(r: Requirements, frame: number, intent?: Intent, fram
       validIntent(f?.intent) ? f.intent.cast.map(x => x.trim().toLowerCase()) : []);
   }
   if (r.scenes && !base.castSpecified) result.together = intent.cast.length === 2;
-  if (intent.shot !== "free") {
+  const crop = result.sceneDefault?.crop;
+  if (crop && intent.shot !== "free") {
+    const expected = crop === "full_body" ? "full" : crop === "waist_up" ? "waist" :
+      ["face_close_up","head_and_shoulders","chest_up"].includes(crop) ? "portrait" : "free";
+    if (expected !== intent.shot) result.conflict = true;
+  } else if (intent.shot !== "free") {
     if (base.required.some(k => sizes.includes(k) && k !== intent.shot)) result.conflict = true;
     result.required = unique([...base.required, intent.shot]);
   }
@@ -292,7 +314,8 @@ export function violations(text: string, r: Requirements): string[] {
   if (r.version === 2 && amplifier.test(text)) errors.push("omit voluptuous without substituting size boosters");
   if (r.conflict) errors.push("conflicting scene requirements");
   if (r.anchors && (r.anchors.length !== (r.together ? 2 : 1) || r.anchors.some(a => !text.toLowerCase().includes(a)))) errors.push("cast evidence missing from positive");
-  for (const k of r.forbidden ?? []) if (cues[k][1]?.test(text)) errors.push("forbidden shot: " + k);
+  const cropText = r.version === 4 ? affirmativeCrops(text) : text;
+  for (const k of r.forbidden ?? []) if (cues[k][1]?.test(sizes.includes(k) ? cropText : text)) errors.push("forbidden shot: " + k);
   if (!new RegExp("\\b" + adult + "\\b").test(text)) errors.push('must say "' + adult + '"');
   if (r.version === 4) errors.push(...sceneViolations(text, r.sceneDefault ?? r.defaults?.[0] ?? {}));
   if (r.version === 3 || r.version === 4) {
@@ -309,7 +332,7 @@ export function violations(text: string, r: Requirements): string[] {
   if (ages.length < (r.together ? 2 : 1) || ages.some(m => +m[1] < 21 || (m[2] && +m[2] < 21)) ||
     /\b(?:aged?[: ]+|age of )(?:[0-9]|1\d|20)\b|\b(?:teen(?:age|ager)?|underage|child)\b/i.test(text))
     errors.push("state an adult age (21+) for each heroine as N years old");
-  if (/\b(?:no|without|avoid|not) (?:a |an )?(?:long |elongated |short |exaggerated |narrow )?(?:neck|waist|proportions)\b/i.test(text)) errors.push("omit anatomical negations");
+  if (/\b(?:no|without|avoid|not) (?:a |an )?(?:long |elongated |short |exaggerated |narrow )?(?:neck|waist(?![- ]up\b)|proportions)\b/i.test(text)) errors.push("omit anatomical negations");
   if (excluded.some(term => text.toLowerCase().includes(term.toLowerCase())) || /\bND-P\d+|neuro[- ](?:dreams|studio)/i.test(text))
     errors.push("remove branding, excluded words or planner terminology");
   for (const k of detected(text)) if (!r.allowed.includes(k)) errors.push("unrequested feature: " + k);
@@ -331,7 +354,8 @@ export function violations(text: string, r: Requirements): string[] {
   }
   for (const k of r.required) {
     const [,must,conflict] = cues[k];
-    if ((must && !must.test(text)) || conflict?.test(text)) errors.push("respect brief: " + k);
+    const evidence = sizes.includes(k) ? cropText : text;
+    if ((must && !must.test(evidence)) || conflict?.test(evidence)) errors.push("respect brief: " + k);
   }
   return errors;
 }

@@ -15,6 +15,7 @@ import { DEPTH_DIR, MapIdentityError, adapterInstructions, appliedRecord, decide
 import type { PromptPlan } from "../src/promptPlan.ts";
 import { MAX_FRAMES, autoMix, type ImageModelAssignment, type ImageModelId } from "../src/imageModels.ts";
 import { RunCancelled, runErrorCode, type ErrorCode } from "../src/errors.ts";
+import { effectiveComposition } from "../src/artContract.ts";
 import { planningHistory } from "./collections.ts";
 import type { ArtDirection } from "../src/artDirection.ts";
 import { libraryVersion } from "../src/referenceLibrary.ts";
@@ -411,11 +412,12 @@ export class AutopilotRunner {
   }
 
   private async execute(cfg: RunSettings, order?: { image?: Buffer }) {
-    const { collectionFormat, theme, collections: count, frames, variations, imageModels, composition, codex: sel, promptEvolution, poseSelection, depth } = cfg;
+    const { collectionFormat, theme, collections: count, frames, variations, imageModels, codex: sel, promptEvolution, poseSelection, depth } = cfg;
     const { collectionsDir, batchesDir, log } = this.deps;
     const director = order ? "freedom" : directorMode();
     const enhanced = director === "freedom" && cfg.enhanced === true;
     const requireReference = enhanced && cfg.requireReference === true;
+    const composition = effectiveComposition(theme ?? "", cfg.composition, frames);
     const resolved = composition ? resolveComposition(composition, frames) : null;
     const baseGraph = withResolution(this.deps.baseGraph, cfg.resolutionProfile);
     const [width, height] = graphImageSize(baseGraph) ?? [];
