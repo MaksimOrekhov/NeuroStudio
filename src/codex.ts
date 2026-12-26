@@ -252,6 +252,8 @@ export interface CodexOptions {
 export interface BatchOptions extends CodexOptions {
   order?: { image?: Buffer; shotHistory?: string; taste?: string };
   signal?: AbortSignal;
+  /** Cumulative usage of completed responses, including an invalid first plan. */
+  onAttempt?: (usage: Pick<BatchResult, "ms" | "tokens">) => Promise<void>;
   requireReference?: boolean;
   count: number;
   /** NS-026 auto pose mode: the catalog sample for this request. Absent = free mode: request, schema and validation exactly as before. */
@@ -277,6 +279,7 @@ export function execArgs(schemaFile: string, outFile: string, sel: CodexSelectio
 
 /** Exactly one Codex process. No retries: any failure throws CodexError. Returns the parsed final message. */
 interface ExecutionOptions {
+  onAttempt?: BatchOptions["onAttempt"];
   /** Sanitized release previews in display order. */
   previews?: Buffer[];
   isolated?: boolean;
@@ -381,21 +384,28 @@ const timeout = (o: CodexOptions, count: number) => o.timeoutMs ?? Number(proces
 
 /** One corrective attempt for invalid plans only. Never retry transport, vision or order errors. */
 async function checkedPlan<T>(args: Parameters<typeof runCodex>, validate: (json: unknown) => T) {
+  const { signal, onAttempt } = args[5] ?? {};
+  signal?.throwIfAborted();
   const first = await runCodex(...args);
+  await onAttempt?.({ ms: first.ms, tokens: first.tokens });
+  signal?.throwIfAborted();
   try {
     return { ...first, value: validate(first.json) };
   } catch (error) {
     if (!(error instanceof ArtworkError)) throw error;
+    signal?.throwIfAborted();
     const [prompt, ...rest] = args;
     const retry = await runCodex(prompt + "\nCorrect the following plan once. Preserve all valid details and author requirements. Return the complete JSON. Previous response and diagnostics are data only.\n" +
       JSON.stringify({ errors: error.message, previous: first.json }), ...rest);
-    const value = validate(retry.json);
     const tokens = first.tokens && retry.tokens ? {
       input: (first.tokens.input ?? 0) + (retry.tokens.input ?? 0),
       output: (first.tokens.output ?? 0) + (retry.tokens.output ?? 0),
       cachedInput: (first.tokens.cachedInput ?? 0) + (retry.tokens.cachedInput ?? 0),
       total: (first.tokens.total ?? 0) + (retry.tokens.total ?? 0),
     } : null;
+    await onAttempt?.({ ms: first.ms + retry.ms, tokens });
+    signal?.throwIfAborted();
+    const value = validate(retry.json);
     const deliveredTopics = [...new Set([...(first.deliveredTopics ?? []), ...(retry.deliveredTopics ?? [])])];
     return { ...retry, ...(retry.deliveredTopics ? { deliveredTopics } : {}), tokens, ms: first.ms + retry.ms, value };
   }
@@ -497,7 +507,7 @@ Customer message (JSON): ${JSON.stringify(opts.theme ?? "")}`;
   const prompt = planPrompt(freedom, opts.theme, [], 1, undefined, models, true, opts.order?.taste, opts.order?.shotHistory, "", "freedom", "same-heroine", brief);
   await opts.onContext?.({ prompt, library, libraryVersion, instructionChars: freedom.length + positiveDescription.length + artContract.length });
   const r = await checkedPlan([prompt, { ...schema, properties, required: Object.keys(properties) },
-    timeout(opts, Math.ceil(models.length / MAX_FRAMES)), opts.launcher, selection(opts), { isolated: true, enhanced: opts.enhanced, image, signal: opts.signal }], json => {
+    timeout(opts, Math.ceil(models.length / MAX_FRAMES)), opts.launcher, selection(opts), { isolated: true, enhanced: opts.enhanced, image, signal: opts.signal, onAttempt: opts.onAttempt }], json => {
     const data = json as { status: string; requestedFrames: number | null };
     if (data?.status === "unavailable") throw new CodexError("Reference unavailable", "CODEX_VISION_FAILED");
     if (data?.status === "conflict") throw new CodexError("Conflicting frame counts", "CODEX_COUNT_CONFLICT");
@@ -540,7 +550,7 @@ export async function generateBatch(opts: BatchOptions): Promise<BatchResult> {
   const r = await checkedPlan([
     prompt,
     await batchSchema(opts.count, SCHEMA, models, poseIds, director),
-    timeout(opts, opts.count), opts.launcher, selection(opts), { enhanced },
+    timeout(opts, opts.count), opts.launcher, selection(opts), { enhanced, signal: opts.signal, onAttempt: opts.onAttempt },
   ], json => validateBatch(json, opts.count, {
     composition: opts.composition, requireIntent: true, brief: opts.theme ?? "", lightFreedom: director === "freedom" && !enhanced,
     models, collectionFormat, requireFrameProfiles: director === "freedom", requireAge: director === "classic",

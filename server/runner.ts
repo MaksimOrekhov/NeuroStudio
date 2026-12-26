@@ -548,11 +548,17 @@ export class AutopilotRunner {
       if (depthRun) await saveBatch();
 
       this.checkCancellation();
-      this.planning = order ? new AbortController() : undefined;
+      this.planning = new AbortController();
       let r: BatchResult;
       try {
         r = await this.deps.plan({
-          ...(order ? { order: { ...order, shotHistory: history, taste: preferences }, signal: this.planning?.signal } : {}),
+          signal: this.planning.signal,
+          onAttempt: async ({ ms, tokens }) => {
+            codexMeta.seconds = ms / 1000;
+            codexMeta.tokens = tokens;
+            await saveBatch();
+          },
+          ...(order ? { order: { ...order, shotHistory: history, taste: preferences } } : {}),
           director, artDirection: cfg.artDirection, resolutionProfile: cfg.resolutionProfile,
           ...(enhanced ? { enhanced, requireReference, referenceLibrary: cfg.referenceLibrary } : {}),
           onContext: async context => {
@@ -580,6 +586,7 @@ export class AutopilotRunner {
       }
       codexMeta.seconds = r.ms / 1000;
       codexMeta.tokens = r.tokens;
+      this.checkCancellation();
       if (requireReference && !batch.skills?.suppliedTopics.length && !batch.skills?.deliveredTopics.length) {
         throw new CodexError("Missing required Anima reference result", "CODEX_REFERENCE_MISSING");
       }
