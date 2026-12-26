@@ -115,6 +115,11 @@ function explicit(text: string): Requirements {
       .map(pattern => object.search(pattern)).filter(i => i >= 0);
     const boundary = Math.min(...offsets);
     if (!boundary || !Number.isFinite(boundary)) return [c];
+    // A shot noun and its framing complement form one excluded object.
+    // English modifiers likewise belong to the following shot noun.
+    const head = object.slice(0, boundary).trim();
+    if (/(?:^|\s)(?:кадр(?:а|ов)?|снимк(?:а|ов)|фото|изображени(?:я|й)|shot|shots|photo|photos)(?:\s+of)?$/u.test(head)
+      || /^(?:(?:very|extreme|tight|close|wide|cropped|frontal)\s*)+$/u.test(head)) return [c];
     return [{ part: object.slice(0, boundary), negative: true },
       { part: object.slice(boundary), negative: false }];
   });
