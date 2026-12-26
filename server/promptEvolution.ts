@@ -293,7 +293,7 @@ const BOILERPLATE = new RegExp(
   `^(?:${[
     "realistic", "photorealistic", "masterpiece", "best quality", "high quality", "ultra detailed", "highly detailed", "absurdres", "highres", "sharp focus", "intricate details",
     "cinematic dramatic lighting", "strong chiaroscuro", "8k", "4k", "detailed", "score_\\d\\w*", "solo", "solo female", "1girl", "adult woman", "adult", "original character", "mature face",
-    "adult body", "huge breast", "\\d{2} years old", "\\d{2}-year-old",
+    "adult body", "huge breast", "large breasts", "natural proportions", "\\d{2} years old", "\\d{2}-year-old",
   ].join("|")})$`,
   "i",
 );

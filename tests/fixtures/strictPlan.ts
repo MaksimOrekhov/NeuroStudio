@@ -20,6 +20,7 @@ export function strictPlan(title = "Test Concept"): PromptPlan {
 
 /** A Plan v3: one frame per assigned model (default: Auto Mix of 4), with the Russian metadata. */
 export function planV3(title = "Test Concept", models: readonly string[] = autoMix(4)): PromptPlan {
+  const heroine = "solo female, adult woman, 29 years old, original character, mature face, adult body, large breasts, natural proportions, short chestnut bob, green eyes, freckles, mustard knit top";
   return {
     concept: { title, titleRu: `Тест ${title}`, description: `${title}: a quiet test collection.`, descriptionRu: `${title}: тихая тестовая коллекция.`, shared: title },
     frames: models.map((model, i) => ({

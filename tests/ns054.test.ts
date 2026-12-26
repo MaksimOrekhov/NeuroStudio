@@ -7,9 +7,9 @@ import { buildJobs, checkArtwork } from "../src/collection.ts";
 import { loadWorkflow } from "../src/comfy.ts";
 import { planSchema } from "../src/codex.ts";
 
-const a = "adult woman, 28 years old, huge breast, blonde in red";
-const b = "adult woman, 30 years old, huge breast, brunette in black";
-const both = a + " together with " + b.replace("huge breast, ", "");
+const a = "adult woman, 28 years old, large breasts, natural proportions, blonde in red";
+const b = "adult woman, 30 years old, large breasts, natural proportions, brunette in black";
+const both = a + " together with " + b.replace("large breasts, natural proportions, ", "");
 const waist = a + ", waist-up portrait";
 const full = a + ", full body";
 const neck = a + ", elegant long neck";

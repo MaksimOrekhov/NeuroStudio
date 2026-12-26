@@ -80,6 +80,6 @@ export function validIntent(value: unknown): value is Intent {
   const v = value as Intent;
   return !!v && (v.expression === undefined || ["free","neutral","smiling"].includes(v.expression)) && shots.includes(v.shot) && [v.alternating, v.excludeFull, v.longNeck].every(x => typeof x === "boolean")
     && Array.isArray(v.cast) && v.cast.length >= 1 && v.cast.length <= 2
-    && v.cast.every(x => typeof x === "string" && x.trim() && !/^(?:adult woman|huge breast|\d+ years old)$/i.test(x.trim()))
+    && v.cast.every(x => typeof x === "string" && x.trim() && !/^(?:adult woman|huge breast|large breasts|natural proportions|\d+ years old)$/i.test(x.trim()))
     && new Set(v.cast.map(x => x.trim().toLowerCase())).size === v.cast.length;
 }

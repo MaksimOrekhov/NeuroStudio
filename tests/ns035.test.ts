@@ -30,7 +30,7 @@ test("CLI and batch launchers default to freedom; classic stays available for co
   const dir = await mkdtemp(join(tmpdir(), "ns035-"));
   const file = join(dir, "stdin");
   const plan = planV3("Tide", models);
-  const generated = positive + ", 29 years old";
+  const generated = positive.replace("huge breast", "large breasts, natural proportions") + ", 29 years old";
   plan.frames[0].positive = generated;
   plan.frames[0].intent!.cast = ["linen suit"];
   const script = [

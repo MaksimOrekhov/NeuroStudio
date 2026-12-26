@@ -146,7 +146,10 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
         if (opts.requireAge && !a.length) errs.push(`frames[${i}] must state a concrete adult age (21+)`);
         if (a.some((n) => n < 21)) errs.push(`frames[${i}] any stated adult age must be 21+`);
         const hb = (pos.match(/\bhuge breast\b/gi) ?? []).length;
-        if (!opts.custom && !opts.lightFreedom && (hb !== 1 || /huge breasts/i.test(pos))) errs.push(`frames[${i}] must contain the exact phrase "huge breast" exactly once (found ${hb})`);
+        // Unversioned imports may contain either complete marker set.
+        const current = !hb && /\blarge breasts\b/.test(pos) && /\bnatural proportions\b/.test(pos)
+          && (pos.match(/\blarge breasts?\b/gi) ?? []).length === 1;
+        if (!current && !opts.custom && !opts.lightFreedom && (hb !== 1 || /huge breasts/i.test(pos))) errs.push(`frames[${i}] must contain the exact phrase "huge breast" exactly once (found ${hb})`);
       }
     });
     if (artRequirements) artErrors.push(...seriesViolations(p.frames, artRequirements));

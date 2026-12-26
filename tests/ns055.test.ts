@@ -9,7 +9,7 @@ import { loadWorkflow } from "../src/comfy.ts";
 import type { Shot } from "../src/sceneIntent.ts";
 
 const models = ["duskrose"];
-const base = "adult woman, 28 years old, huge breast, chestnut bob, fitted jacket, feminine silhouette";
+const base = "adult woman, 28 years old, large breasts, natural proportions, chestnut bob, fitted jacket, feminine silhouette";
 function check(brief: string, text: string, shot: Shot = "free", pair = false) {
   const plan = planV3("Scope", models);
   const f = plan.frames[0];
@@ -62,16 +62,16 @@ test("global crop and local expression exception survive graph assembly", async 
   assert.throws(() => validatePlan(plan,{brief,models,requireIntent:true}));
 });
 
-test("version two blocks standalone amplifier in new prompts only", async () => {
+test("version three blocks standalone amplifier in new prompts only", async () => {
   const plan = check("",base);
   for (const value of ["voluptuous","VOLUPTUOUS","(Voluptuous:1.2)","huge breast","huge breasts"])
     assert.throws(() => check("",base + ", " + value));
-  assert.throws(() => check("",base.replace("huge breast","huge breasts")));
-  assert.throws(() => check("",base.replace("huge breast","")));
-  assert.equal(plan.artRequirements!.version,2);
+  assert.throws(() => check("",base.replace("large breasts","huge breasts")));
+  assert.throws(() => check("",base.replace("large breasts","")));
+  assert.equal(plan.artRequirements!.version,3);
   plan.artRequirements!.version = 1;
   delete plan.frames[0].intent;
-  plan.frames[0].positive += ", voluptuous";
+  plan.frames[0].positive = base.replace("large breasts", "huge breast") + ", voluptuous";
   const loaded = validatePlan(JSON.parse(JSON.stringify(plan)), {models});
   const [job] = buildJobs(loaded,await loadWorkflow("workflows/anima-crimson-oath.api.json"),"legacy");
   assert.equal(job.graph["90:77"].inputs.text,plan.frames[0].positive);

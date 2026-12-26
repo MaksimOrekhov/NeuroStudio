@@ -293,7 +293,7 @@ test("Prompt Plan validation is unchanged by v3", () => {
   const plans = [planV3("A", [C]), planV3("B", [C])];
   assert.equal(validateBatch({ collections: plans }, 2, { models: [C] }).length, 2);
   const bad = structuredClone(plans[0]);
-  bad.frames[0].positive = bad.frames[0].positive.replace("huge breast", "huge breasts");
+  bad.frames[0].positive = bad.frames[0].positive.replace("large breasts", "huge breasts");
   assert.throws(() => validatePlan(bad, { models: [C] }), /huge breast/);
   bad.frames[0].positive = planV3("A", [C]).frames[0].positive.replace("29 years old", "19 years old");
   assert.throws(() => validatePlan(bad, { models: [C] }), /adult age/);

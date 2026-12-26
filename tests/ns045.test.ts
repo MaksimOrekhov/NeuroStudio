@@ -281,7 +281,7 @@ test("real subprocess boundary: distinct attachments, isolated instructions, fai
       assert.match(log.prompt, /Silver hair/);
       assert.match(log.prompt, /21 or older/);
       assert.doesNotMatch(log.prompt, /PRIVATE/);
-      assert.match(log.prompt, /adult woman.*huge breast/);
+      assert.match(log.prompt, /adult woman.*large breasts/);
       assert.ok(log.schema.required.includes("outfits"));
       assert.ok(log.schema.properties.frames.items.required.includes("outfitId"));
       await assert.rejects(readFile(log.file), { code: "ENOENT" });

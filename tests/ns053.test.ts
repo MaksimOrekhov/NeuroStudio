@@ -11,9 +11,9 @@ import { validatePlan } from "../src/promptPlan.ts";
 import { planV3 } from "./fixtures/strictPlan.ts";
 import { reliabilityEnv, H } from "./fixtures/reliability.ts";
 
-const single = "adult woman, 27 years old, huge breast, long hair, blue silk dress";
+const single = "adult woman, 27 years old, large breasts, natural proportions, long hair, blue silk dress";
 const casino = "Две эффектные взрослые девушки вместе за покерным столом в роскошном казино. Длинноволосая блондинка в красном вечернем платье и коротковолосая брюнетка в чёрном. Хитрые улыбки, игральные карты.";
-const dual = "Two adult women together at a casino poker table. Left, an adult woman, 29 years old, huge breast, long blonde hair in a red evening gown. Right, an adult woman, 30 years old, short brunette bob in a black dress. They exchange sly smiles over playing cards.";
+const dual = "Two adult women together at a casino poker table. Left, an adult woman, 29 years old, large breasts, natural proportions, long blonde hair in a red evening gown. Right, an adult woman, 30 years old, short brunette bob in a black dress. They exchange sly smiles over playing cards.";
 const errors = (text: string, brief = "") => violations(text, requirements(brief));
 const models = ["duskrose"];
 
@@ -22,12 +22,12 @@ test("shared positive rules and audit excerpts reject the old defects, no length
   // A server started before the upgrade reads this file again on every Enhanced request.
   assert.equal(source.split(/^## Output contract\s*$/m).length, 2);
   const { positiveDescription } = readContract(source);
-  assert.throws(() => readContract(source.replace("huge breast", "other")), /validator/);
+  assert.throws(() => readContract(source.replace("large breasts", "other")), /validator/);
   for (const director of ["classic", "freedom"] as const) {
     const schema = await planSchema(models, undefined, undefined, director) as any;
     assert.equal(schema.properties.frames.items.properties.positive.description, positiveDescription);
   }
-  for (const text of [single.replace("huge breast", ""), single + ", huge breast", single.replace("adult woman", "adult"),
+  for (const text of [single.replace("large breasts", ""), single + ", huge breast", single.replace("adult woman", "adult"),
     single.replace("27", "20"), single.replace("27 years old", "mature"), single.replace("breast", "breasts"),
     ...["NeuroDreams illustration", "NeuroStudio", "brushing", "camera", "Creative Memory", "poseId", "facial tattoo"].map(x => single + ", " + x)])
     assert.ok(errors(text).length, text);

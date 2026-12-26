@@ -3,7 +3,16 @@ import type { CollectionFormat } from "./collectionFormat.ts";
 
 const adult = "adult woman";
 const amplifier = /\bvoluptuous\b/i;
-const figure = "huge breast";
+const figure = "large breasts";
+const proportions = "natural proportions";
+const extras = {
+  huge: /\bhuge breasts?\b|огромн\p{L}* груд/iu,
+  voluptuous: /\bvoluptuous\b|пышн\p{L}* форм/iu,
+  slim: /\bslim figure\b|стройн\p{L}* фигур/iu,
+  flat: /\bflat stomach\b|плоск\p{L}* живот/iu,
+};
+type Extra = keyof typeof extras;
+const extraKeys = Object.keys(extras) as Extra[];
 const forbiddenWords = ["brushing", "camera", "NeuroDreams", "NeuroStudio"];
 const excluded = [...forbiddenWords, "Creative Freedom", "Character Focus", "Creative Memory", "Personal Taste Profile", "Prompt Evolution", "Reference Library", "anima_reference", "poseId", "outfitId", "concept.shared", "summaryRu", "collectionFormat"];
 const cleanFace = "Clean Face overrides all references, examples and historical feedback. Unless explicitly requested in this theme, omit moles, beauty marks or spots, under-eye or facial dots, decorative facial markings, facial tattoos, painted symbols and artificial freckles from every positive, both tags and prose. Express individuality through features, eyes, expression, hair, makeup, wardrobe or accessories. Natural freckles are fine when fitting, not a routine substitute. Normal makeup including eyeliner and shadow is welcome. Silently check every positive for this before returning JSON. Do not write negative wording into positives.";
@@ -13,7 +22,7 @@ const cleanFace = "Clean Face overrides all references, examples and historical 
 export function readContract(markdown: string) {
   const [mode, description, extra] = markdown.split(/^## Output contract\s*$/m);
   if (!mode?.trim() || !description?.trim() || extra !== undefined ||
-      ![adult, figure, ...forbiddenWords].every(term => description.includes(term)))
+      ![adult, figure, proportions, ...forbiddenWords].every(term => description.includes(term)))
     throw new Error("Creative Freedom contract does not match the validator");
   return { freedom: mode.trim(), positiveDescription: description.trim() };
 }
@@ -79,7 +88,10 @@ function assignments(brief: string) {
 type Cue = keyof typeof cues;
 type Role = ReturnType<typeof assignments>[number];
 export interface Requirements {
-  version: 1 | 2;
+  version: 1 | 2 | 3;
+  customBust?: boolean;
+  customProportions?: boolean;
+  extras?: Extra[];
   together: boolean;
   alternating: boolean;
   continuous: boolean;
@@ -150,7 +162,11 @@ function explicit(text: string): Requirements {
   const start = first && alternating ? identities.find(k => cues[k][0].test(first)) : undefined;
   const denied = detected(no);
   const allowed = detected(yes).filter(k => !denied.includes(k));
-  return { version: 2, together, alternating, continuous, required, allowed, forbidden,
+  return { version: 3,
+    customBust: /\b(?:breasts?|bust size|flat chest)\b|(?<!по )груд[ьи]|размер бюста/iu.test(text),
+    customProportions: /(?:необычн|неестествен|утрирован|преувеличен)\p{L}* пропорци|\b(?:exaggerated|unnatural|unusual) proportions\b/iu.test(text),
+    extras: extraKeys.filter(k => extras[k].test(yes)),
+    together, alternating, continuous, required, allowed, forbidden,
     roles: (together || apart) && !continuous ? assignments(yes) : [],
     separate: apart, castSpecified: together || solo || apart, start,
     conflict: (together && solo) || forbidden.some(k => required.includes(k)) ||
@@ -170,7 +186,11 @@ export function requirements(brief: string): Requirements {
       && !(k === "smiles" && own.required.includes("unsmiling"))
       && !(resize && sizes.includes(k)) && !own.forbidden?.includes(k)
       && !(recast && !own.together && !["profile","unsmiling","smiles","throne","away",...sizes].includes(k));
-    scenes[+key] = { ...base, together: recast ? own.together : base.together,
+    scenes[+key] = { ...base,
+      customBust: base.customBust || own.customBust,
+      customProportions: base.customProportions || own.customProportions,
+      extras: unique([...(base.extras ?? []), ...(own.extras ?? [])]),
+      together: recast ? own.together : base.together,
       castSpecified: recast || base.castSpecified, roles: recast ? own.roles : base.roles,
       required: unique([...base.required.filter(keep), ...own.required]),
       forbidden: unique([...(base.forbidden ?? []).filter(k => !own.required.includes(k)), ...own.forbidden ?? []]),
@@ -217,7 +237,7 @@ export function castDirection(r: Requirements, format?: CollectionFormat) {
 }
 
 export function advisory(text: string, r: Requirements) {
-  return text.split("\n").filter(line => !amplifier.test(line) && !detected(line).some(k => k !== "marks" && !r.allowed.includes(k))
+  return text.split("\n").filter(line => !extraKeys.some(k => extras[k].test(line)) && !detected(line).some(k => k !== "marks" && !r.allowed.includes(k))
     && !(r.together && /\bsolo\b|one heroine/i.test(line))
     && !r.required.some(k => cues[k][2]?.test(line))).join("\n");
 }
@@ -230,8 +250,16 @@ export function violations(text: string, r: Requirements): string[] {
   if (r.anchors && (r.anchors.length !== (r.together ? 2 : 1) || r.anchors.some(a => !text.toLowerCase().includes(a)))) errors.push("cast evidence missing from positive");
   for (const k of r.forbidden ?? []) if (cues[k][1]?.test(text)) errors.push("forbidden shot: " + k);
   if (!new RegExp("\\b" + adult + "\\b").test(text)) errors.push('must say "' + adult + '"');
-  if ((text.match(/\bhuge breasts?\b/gi) ?? []).length !== 1 || !new RegExp("\\b" + figure + "\\b").test(text))
-    errors.push('must contain "' + figure + '" exactly once');
+  if (r.version === 3) {
+    for (const k of extraKeys) if (extras[k].test(text) && !r.extras?.includes(k))
+      errors.push("omit unrequested figure modifier: " + k);
+    if (!r.customBust && ((text.match(/\blarge breasts?\b/gi) ?? []).length !== 1 || !/\blarge breasts\b/.test(text)))
+      errors.push('must contain "' + figure + '" exactly once');
+    if (!r.customProportions && !/\bnatural proportions\b/.test(text))
+      errors.push('must contain "' + proportions + '"');
+  } else if ((text.match(/\bhuge breasts?\b/gi) ?? []).length !== 1 || !/\bhuge breast\b/.test(text)) {
+    errors.push('must contain "huge breast" exactly once');
+  }
   const ages = [...text.matchAll(/\b(\d+)(?:\s*[-–]\s*(\d+))?[ -]*years?[ -]old\b/gi)];
   if (ages.length < (r.together ? 2 : 1) || ages.some(m => +m[1] < 21 || (m[2] && +m[2] < 21)) ||
     /\b(?:aged?[: ]+|age of )(?:[0-9]|1\d|20)\b|\b(?:teen(?:age|ager)?|underage|child)\b/i.test(text))

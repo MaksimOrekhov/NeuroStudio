@@ -8,7 +8,7 @@ function check(brief: string, shots: string[], excludeFull = false) {
   const models = shots.map(() => "duskrose");
   const plan = planV3("Scope", models);
   plan.frames.forEach((f, i) => {
-    f.positive = "adult woman, 28 years old, huge breast, chestnut bob, " + shots[i];
+    f.positive = "adult woman, 28 years old, large breasts, natural proportions, chestnut bob, " + shots[i];
     f.intent!.excludeFull = excludeFull;
     f.intent!.shot = shots[i].includes("full body") ? "full" : shots[i].includes("waist-up") ? "waist" : "free";
   });

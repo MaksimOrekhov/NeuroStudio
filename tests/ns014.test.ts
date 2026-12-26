@@ -107,7 +107,7 @@ test("validatePlan v3: 1-4 frames, assigned models, numbering, Russian metadata,
   bad((p) => (p.concept.title = ""), /concept\.title missing/);
   // existing hard constraints still apply
   bad((p) => (p.frames[0].positive += ", camera"), /banned phrase/);
-  bad((p) => (p.frames[0].positive = p.frames[0].positive.replace("huge breast", "")), /huge breast/);
+  bad((p) => (p.frames[0].positive = p.frames[0].positive.replace("large breasts", "")), /huge breast/);
   bad((p) => (p.frames[1].positive = p.frames[1].positive.replace("29 years old", "17 years old")), /adult age/);
   bad((p) => (p.frames[2].positive = p.frames[2].positive.replace("adult woman", "woman")), /adult woman/);
   assert.throws(() => validatePlan(planV3("T"), { models: [] }), PlanError);

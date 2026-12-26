@@ -11,7 +11,7 @@ function check(brief: string, views: string[], excludeFull = false) {
     const view = views[i];
     f.intent!.excludeFull = excludeFull;
     f.intent!.shot = view.includes("full") ? "full" : view.includes("waist") ? "waist" : "free";
-    f.positive = "adult woman, 28 years old, huge breast, chestnut bob, " + view;
+    f.positive = "adult woman, 28 years old, large breasts, natural proportions, chestnut bob, " + view;
     if (view.includes("blonde")) f.intent!.cast.push("blonde");
   });
   return validatePlan(plan, { models, brief, requireIntent: true });
