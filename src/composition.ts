@@ -71,7 +71,15 @@ export interface Composition {
   scenes?: Settings[];
 }
 /** Final per-scene requirements after inheritance: only concrete option ids; Auto fields are absent. */
-export type Resolved = Settings[];
+export type ResolvedSettings = Settings & { excludedCrops?: string[] };
+export type Resolved = ResolvedSettings[];
+
+/** A multi-crop entry remains available if any of its endpoints is still allowed. */
+export function fitsCrops(crops: readonly string[], req: ResolvedSettings) {
+  if (req.framing) return crops.includes(req.framing);
+  const excluded = req.excludedCrops;
+  return !excluded?.length || crops.some(c => !excluded.includes(c));
+}
 
 export class CompositionError extends Error {}
 
@@ -133,9 +141,13 @@ export function compositionPrompt(c?: Composition, frames = SCENES): string {
 }
 
 export function renderComposition(resolved: Resolved): string {
-  if (!resolved.some((s) => COMPOSITION_FIELDS.some((f) => s[f]))) return "";
+  if (!resolved.some((s) => s.excludedCrops?.length || COMPOSITION_FIELDS.some((f) => s[f]))) return "";
   const scenes = resolved.map((s, i) => {
     const lines = COMPOSITION_FIELDS.filter((f) => s[f]).map((f) => `- ${FIELD_ASK[f]}: ${labelOf(f, s[f]!)}`);
+    if (s.excludedCrops?.length) {
+      const names = s.excludedCrops.map(id => labelOf("framing",id));
+      lines.push("- Excluded shot sizes: " + names.join(", ") + ". Keep all other requirements and choose a permitted shot size.");
+    }
     return `Scene ${String(i + 1).padStart(2, "0")}:\n${lines.length ? lines.join("\n") : "- Artistic direction is up to you."}`;
   });
   return `

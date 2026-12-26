@@ -1,4 +1,4 @@
-import { fullExtent, fullShot, waistShot, gazeWish, wishes, visualEvidence, type SceneDefaults } from "./sceneDefaults.ts";
+import { briefCrops, normalizeShotNegation, isCrop, tight, type Crop, fullExtent, fullShot, waistShot, gazeWish, wishes, visualEvidence, type SceneDefaults } from "./sceneDefaults.ts";
 import { clauses, scopeBrief } from "./sceneIntent.ts";
 
 export const adult = "adult woman";
@@ -80,6 +80,15 @@ function assignments(brief: string) {
 }
 
 export type Cue = keyof typeof cues;
+// v4 keeps the historical full/waist IDs and uses the existing crop IDs for other boundaries.
+export type Ban = Cue | Crop;
+export function excludedEndpoints(key: Ban): Crop[] {
+  if (key === "full") return ["full_body"];
+  if (key === "waist") return ["waist_up"];
+  if (key === "portrait") return tight;
+  return isCrop(key) ? [key] : [];
+}
+const cropCue = (crop: Crop) => crop === "full_body" ? "full" : crop === "waist_up" ? "waist" : crop;
 export type Role = ReturnType<typeof assignments>[number];
 export interface Requirements {
   version: 1 | 2 | 3 | 4;
@@ -97,7 +106,7 @@ export interface Requirements {
   allowed: Feature[];
   separate?: boolean;
   castSpecified?: boolean;
-  forbidden?: Cue[];
+  forbidden?: Ban[];
   start?: Role["identity"];
   scenes?: Record<number, Requirements>;
   anchors?: string[];
@@ -127,7 +136,8 @@ function readScope(text: string, modern: boolean) {
   // A preposition governs its object. Resume at the next explicit composition
   // cue, but retain dependent clauses such as "I don't want her to ...".
   const composition = [pair, ...sizes.map(k => cues[k][0]), cues.profile[0]];
-  const parts = clauses(rest, part => composition.some(re => re.test(part))).flatMap(c => {
+  const parts = clauses(modern ? normalizeShotNegation(rest) : rest,
+    part => composition.some(re => re.test(part)) || (modern && !!briefCrops(part).length)).flatMap(c => {
     // In a negated predicate the grammatical subject still names the cast.
     const predicate = /(?:чтобы|that|want)\s+(.+?)\s+(?:был[аио]?|быть|(?:to )?be|were|are)\s+(.+)$/u.exec(c.part);
     if (c.negative && predicate && pair.test(predicate[1]))
@@ -172,15 +182,19 @@ function readScope(text: string, modern: boolean) {
     const index = required.indexOf("portrait");
     if (index >= 0) required.splice(index, 1);
   }
-  const forbidden = sizes.filter(k => cues[k][0].test(no));
+  const forbidden: Ban[] = sizes.filter(k => cues[k][0].test(no));
+  if (modern && no) for (const crop of briefCrops(no)) {
+    const key = cropCue(crop);
+    if (!forbidden.includes(key)) forbidden.push(key);
+  }
   const first = /(?:начни|начать|начинаем|начиная|сначала|первой|первую|start(?:ing)? with|first is)\s+(?:с\s+|the )?([^,.;]+)/i.exec(text)?.[1];
   const start = first && alternating ? identities.find(k => cues[k][0].test(first)) : undefined;
   const denied = detected(no);
   const positive = detected(yes);
   const allowed = positive.filter(k => !denied.includes(k));
-  const conflict: "cast" | "crop" | Feature | undefined = together && solo ? "cast" :
-    forbidden.some(k => required.includes(k)) || sizes.filter(k => required.includes(k)).length > 1 ? "crop" :
-    denied.find(k => positive.includes(k));
+  const conflict: "cast" | Feature | undefined = together && solo ? "cast" : denied.find(k => positive.includes(k));
+  const cropConflict = required.some(k => forbidden.includes(k)) || sizes.filter(k => required.includes(k)).length > 1
+    || forbidden.some(k => defaults?.crop && excludedEndpoints(k).includes(defaults.crop));
   const rules: Requirements = { version: 3, negativePolicy: "anima-034e",
     customBust: specifiesBust(text),
     customProportions: /(?:необычн|неестествен|утрирован|преувеличен)\p{L}* пропорци|\b(?:exaggerated|unnatural|unusual) proportions\b/iu.test(text),
@@ -188,8 +202,8 @@ function readScope(text: string, modern: boolean) {
     together, alternating, continuous, required, allowed, forbidden,
     roles: (together || apart) && !continuous ? assignments(yes) : [],
     separate: apart, castSpecified: together || solo || apart, start,
-    conflict: !!conflict };
-  return { rules, defaults, gaze, conflict, excludeViewer, mentioned: [...positive, ...denied],
+    conflict: !!conflict || cropConflict };
+  return { rules, defaults, gaze, conflict, cropConflict, excludeViewer, mentioned: [...positive, ...denied],
     firstIdentity: identities.find(k => cues[k][0].test(text)) };
 }
 
@@ -236,13 +250,14 @@ export function readUnversioned(text: string, negative: string) {
 export function readPositive(text: string, version: Requirements["version"]) {
   const visual = version === 4 ? visualEvidence(text) : undefined;
   const cropText = visual?.crop.affirmative ?? text;
-  const present = new Set<Cue>(), conflicts = new Set<Cue>();
+  const present = new Set<Ban>(), conflicts = new Set<Cue>();
   for (const key of Object.keys(cues) as Cue[]) {
     const evidence = sizes.includes(key) ? cropText : text;
     const must = cues[key][1];
     if (!must || must.test(evidence)) present.add(key);
     if (cues[key][2]?.test(evidence)) conflicts.add(key);
   }
+  for (const crop of visual?.crop.found ?? []) present.add(cropCue(crop));
   const normalized = text.toLowerCase();
   const markers = readMarkers(text);
   const subjects = text.split(/\badult woman\b/).slice(1);

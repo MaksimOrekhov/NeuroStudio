@@ -2,7 +2,7 @@
 // Codex planning request, and the per-image pose record. Local and deterministic: no extra Codex call, no network.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { COMPOSITION_OPTIONS, type Resolved, type Settings } from "./composition.ts";
+import { COMPOSITION_OPTIONS, fitsCrops, type Resolved, type ResolvedSettings } from "./composition.ts";
 import { BANNED, FREE_POSE } from "./promptPlan.ts";
 
 export { FREE_POSE };
@@ -147,11 +147,11 @@ export function parsePoseMode(x: unknown): PoseMode {
 }
 
 /** Does the pose fit one frame's explicit composition requirements (pose, orientation, shot size)? View height is not constrained. */
-export function compatible(p: PoseEntry, req: Settings = {}): boolean {
-  return (!req.pose || p.poses.includes(req.pose)) && (!req.orientation || p.views.includes(req.orientation)) && (!req.framing || p.crops.includes(req.framing));
+export function compatible(p: PoseEntry, req: ResolvedSettings = {}): boolean {
+  return (!req.pose || p.poses.includes(req.pose)) && (!req.orientation || p.views.includes(req.orientation)) && fitsCrops(p.crops,req);
 }
 
-const constrained = (s: Settings) => Boolean(s.pose || s.orientation || s.framing);
+const constrained = (s: ResolvedSettings) => Boolean(s.pose || s.orientation || s.framing || s.excludedCrops?.length);
 
 /** Deterministic pseudo-random number in [0, 1) from the seed and a key (FNV-1a + a final avalanche). */
 function rand(seed: number, key: string): number {

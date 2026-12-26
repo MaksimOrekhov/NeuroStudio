@@ -55,18 +55,26 @@ export const tight: Crop[] = ["face_close_up","head_and_shoulders","chest_up","w
 const lower = /\b(?:hips? up|(?:(?:upper )?hips|lower (?:abdomen|belly)) (?:visible|in (?:the )?frame)|three quarter length(?=\s*(?:$|[.,;:]|view|shot|portrait|composition)))\b/i;
 
 // The same signed evidence drives both concrete endpoints and legacy size cues.
+export function normalizeShotNegation(text: string) {
+  return text.replace(/\b(?:isn|doesn|don|shouldn)['’]t\b/gi, "not")
+    .replace(/\b(?:rather than|instead of)\b/gi, ", not ");
+}
+
 function affirmativeCrops(text: string) {
-  const parts = clauses(text.replace(/\b(?:isn|doesn|don|shouldn)['’]t\b/gi, "not")
-    .replace(/\b(?:rather than|instead of)\b/gi, ", not "),
+  const parts = clauses(normalizeShotNegation(text),
     part => Object.values(crops).some(c => c.test(part.replace(/-/g," "))) || lower.test(part));
   return parts.filter(p => !p.negative).map(p => p.part).join(". ");
+}
+
+function cropMatches(normalized: string) {
+  return cropKeys.filter(key => crops[key].test(normalized)
+    || (key !== "face_close_up" && key !== "full_body" && boundary[key].test(normalized)));
 }
 
 function cropEvidence(text: string) {
   const affirmative = affirmativeCrops(text);
   const normalized = affirmative.replace(/[\s–-]+/g, " ");
-  const found = cropKeys.filter(key => crops[key].test(normalized)
-    || (key !== "face_close_up" && key !== "full_body" && boundary[key].test(normalized)));
+  const found = cropMatches(normalized);
   const matches = (key: Crop) => found.includes(key);
   return {
     affirmative, found, matches,
@@ -142,17 +150,20 @@ export interface SceneDefaults {
   wings?: boolean;
 }
 
+// Input already split by polarity. Use the same endpoints for both signs.
+const briefOrder: Crop[] = ["waist_up","chest_up","head_and_shoulders","face_close_up","full_body","knee_up","head_to_mid_thigh"];
+export function briefCrops(part: string) {
+  const found = cropMatches(part.replace(/[\s–-]+/g, " "));
+  return briefOrder.filter(key => found.includes(key) || (key === "face_close_up"
+    ? /крупн\p{L}* (?:план|портрет)|только лицо/iu.test(part)
+    : key === "full_body" ? /полный рост|полного роста/i.test(part) : endpoints[key].test(part)));
+}
+
 // Exceptions come from author input, never from the generated positive or intent.
 export function wishes(text: string, yes: string, gaze: SceneDefaults["gaze"]): SceneDefaults {
   const result: SceneDefaults = {};
-  const { matches } = cropEvidence(yes);
-  if (endpoints.waist_up.test(yes) || matches("waist_up")) result.crop = "waist_up";
-  else if (endpoints.chest_up.test(yes) || matches("chest_up")) result.crop = "chest_up";
-  else if (endpoints.head_and_shoulders.test(yes) || matches("head_and_shoulders")) result.crop = "head_and_shoulders";
-  else if (/крупн\p{L}* (?:план|портрет)|только лицо/iu.test(yes) || matches("face_close_up")) result.crop = "face_close_up";
-  else if (/полный рост|полного роста/i.test(yes) || matches("full_body")) result.crop = "full_body";
-  else if (endpoints.knee_up.test(yes) || matches("knee_up")) result.crop = "knee_up";
-  else if (endpoints.head_to_mid_thigh.test(yes) || matches("head_to_mid_thigh")) result.crop = "head_to_mid_thigh";
+  const [crop] = briefCrops(yes);
+  if (crop) result.crop = crop;
   if (/крыл|\bwings?\b/i.test(yes)) result.wings = true;
   if (gaze) result.gaze = gaze;
   else if (/профил|со спины|вид сзади|side profile|strict profile|rear view|back view/i.test(yes)) result.gaze = "free";

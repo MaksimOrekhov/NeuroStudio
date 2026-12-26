@@ -1,5 +1,6 @@
 import { intentInstructions, intentSchema } from "./sceneIntent.ts";
 import { readFileSync } from "node:fs";
+import { diagnostic } from "./sceneValidation.ts";
 import { compileScenes, type ScenePlan } from "./sceneRules.ts";
 import { advisory, artContract, castDirection, readContract } from "./artContract.ts";
 import { plannerHints } from "./creativeMemory.ts";
@@ -97,6 +98,8 @@ interface PromptInput {
 function renderPlan(instructions: string, scenes: ScenePlan, { theme, avoid = [], count, models, asBatch,
   preferences = "", visualHistory = "", poseLibrary = "", director, orderBrief }: PromptInput) {
   const { guidance:rules, format:collectionFormat } = scenes;
+  const ambiguous = scenes.frames.find(frame => frame.conflict === "crop");
+  if (ambiguous) throw new PlanError(diagnostic(ambiguous,"crop","consistent","conflict","conflicting scene requirements"));
   preferences = plannerHints(preferences, rules);
   visualHistory = advisory(visualHistory, rules);
   avoid = avoid.filter(title => advisory(title, rules));

@@ -1,6 +1,6 @@
-import { AUTO, COMPOSITION_FIELDS, fieldChoice, type Composition, type CompositionField, type Resolved, type Settings } from "./composition.ts";
+import { AUTO, COMPOSITION_FIELDS, fieldChoice, type Composition, type CompositionField, type Resolved, type ResolvedSettings } from "./composition.ts";
 import type { CollectionFormat } from "./collectionFormat.ts";
-import { parseBrief, sizes, extraKeys, featureKeys, type Cue, type Extra, type Feature, type Requirements, type Scope } from "./sceneLanguage.ts";
+import { parseBrief, excludedEndpoints, type Ban, sizes, extraKeys, featureKeys, type Cue, type Extra, type Feature, type Requirements, type Scope } from "./sceneLanguage.ts";
 import { isCrop, type SceneDefaults } from "./sceneDefaults.ts";
 import { validIntent, type Intent } from "./sceneIntent.ts";
 
@@ -11,14 +11,14 @@ type Source = keyof typeof priority;
 type State = "unspecified" | "required" | "forbidden" | "ambiguous" | "allowed";
 export type Trait = CompositionField | keyof SceneDefaults | "cast" | "format" | "order" | "expression" | "wardrobe"
   | "age" | "adult" | "figure" | "proportions" | "anatomy" | "service" | "intent" | "positive" | "negative"
-  | `cue.${Cue}` | `feature.${Feature}` | `extra.${Extra}`;
+  | `cue.${Ban}` | `feature.${Feature}` | `extra.${Extra}`;
 export type Decision = { source: Source; priority: number; state: State; value?: string | boolean };
 type Decisions = Partial<Record<Trait, Decision>>;
 
 export interface FrameRules {
   readonly frame: number;
   readonly format?: CollectionFormat;
-  readonly composition: Settings;
+  readonly composition: ResolvedSettings;
   readonly decisions: Decisions;
   readonly origin: "request" | "saved";
   readonly conflict?: Trait;
@@ -59,7 +59,7 @@ function merge(base: Requirements, local: Scope): Requirements {
     separate: recast ? own.separate : base.separate,
     castSpecified: recast || base.castSpecified, roles: recast ? own.roles : base.roles,
     required: unique([...base.required.filter(keep), ...own.required]),
-    forbidden: unique([...(base.forbidden ?? []).filter(k => !own.required.includes(k)), ...own.forbidden ?? []]),
+    forbidden: unique([...(base.forbidden ?? []).filter(k => !own.required.some(c => c === k)), ...own.forbidden ?? []]),
     allowed: unique([...base.allowed.filter(k => !local.mentioned.includes(k)), ...own.allowed]),
     conflict: base.conflict || own.conflict };
 }
@@ -70,8 +70,58 @@ function combine({ shared, scenes }: ReturnType<typeof parseBrief>): Requirement
   return Object.keys(local).length ? { ...shared.rules, scenes: local } : shared.rules;
 }
 
+// Resolve the signed constraint before projecting it into the prompt, catalog and wire data.
+// Do not choose a replacement endpoint when a higher-priority exclusion wins.
+function resolveCrop(rule: Requirements, base: Scope, local: Scope | undefined, decisions: Decisions,
+  composition: ResolvedSettings, d: SceneDefaults) {
+  const field = decisions.framing!;
+  const framing = composition.framing;
+  if (framing && isCrop(framing) && field.priority > decisions.crop!.priority) {
+    d.crop = framing;
+    decisions.crop = field;
+  } else if (d.crop && (!framing || decisions.crop!.priority > field.priority)) {
+    composition.framing = d.crop;
+  }
+
+  const endpoint = d.crop;
+  const target = decisions.crop!;
+  const bans = rule.forbidden ?? [];
+  const retained: Ban[] = [];
+  const endpoints = new Set<string>();
+  let denialSource: Source = "global.brief";
+  for (const key of bans) {
+    const source = local?.rules.forbidden?.includes(key) ? "scene.brief" : "global.brief";
+    const blocked = excludedEndpoints(key);
+    if (endpoint && blocked.includes(endpoint)) {
+      if (target.priority > priority[source]) continue;
+      if (target.priority < priority[source]) {
+        delete d.crop;
+        if (composition.framing === endpoint) delete composition.framing;
+      }
+    }
+    if (priority[source] > priority[denialSource]) denialSource = source;
+    decisions[`cue.${key}`] = decision(source,key,"forbidden");
+    retained.push(key);
+    for (const crop of blocked) endpoints.add(crop);
+  }
+  const excluded = [...endpoints];
+  if (!d.crop && excluded.length) {
+    composition.excludedCrops = excluded;
+    decisions.crop = decision(denialSource,excluded.join("+"),"forbidden");
+    if (!composition.framing) decisions.framing = decisions.crop;
+  }
+  const ambiguous = local?.cropConflict ? "scene.brief" : base.cropConflict ? "global.brief" : undefined;
+  if (ambiguous && priority[ambiguous] >= target.priority)
+    decisions.crop = decision(ambiguous,undefined,"ambiguous");
+  const conflict = !!(base.conflict || local?.conflict || decisions.crop?.state === "ambiguous");
+  const cleared = endpoint && !d.crop;
+  if (retained.length === bans.length && !cleared && conflict === rule.conflict) return rule;
+  return { ...rule, conflict, forbidden:retained,
+    required: cleared ? rule.required.filter(k => !sizes.includes(k)) : rule.required };
+}
+
 function resolveView(frame: number, base: Scope, local: Scope | undefined, decisions: Decisions, fields?: Composition) {
-  const composition: Settings = {};
+  const composition: ResolvedSettings = {};
   const d: SceneDefaults = { ...base.defaults, ...local?.defaults };
   for (const key of COMPOSITION_FIELDS) {
     const {value, source} = fieldChoice(fields,frame-1,key);
@@ -86,15 +136,6 @@ function resolveView(frame: number, base: Scope, local: Scope | undefined, decis
       : value === true || value === "free" ? "allowed" : undefined);
   }
 
-  // Auto cancels inherited form values only. A wide setting has no exact endpoint.
-  const field = decisions.framing!;
-  const framing = composition.framing;
-  if (framing && isCrop(framing) && field.priority > decisions.crop!.priority) {
-    d.crop = framing;
-    decisions.crop = field;
-  } else if (d.crop && (!framing || decisions.crop!.priority > field.priority)) {
-    composition.framing = d.crop;
-  }
   if (!d.gaze && (composition.orientation?.endsWith("side_profile") || composition.orientation === "direct_rear_view")) {
     d.gaze = "free";
     decisions.gaze = decision(decisions.orientation!.source,"free","allowed");
@@ -104,9 +145,10 @@ function resolveView(frame: number, base: Scope, local: Scope | undefined, decis
 }
 
 function resolveFrame(frame: number, base: Scope, local: Scope | undefined, rule: Requirements,
-  fields?: Composition, format?: CollectionFormat): FrameRules {
+  fields?: Composition, format?: CollectionFormat): { scene: FrameRules; rule: Requirements } {
   const decisions: Decisions = {};
   const { composition, defaults:d } = resolveView(frame,base,local,decisions,fields);
+  rule = resolveCrop(rule,base,local,decisions,composition,d);
   const contract = project(rule,frame,4,d);
   const own = local?.rules;
   const from = (here?: boolean, shared?: boolean): Source => here ? "scene.brief" : shared ? "global.brief" : "default";
@@ -125,10 +167,9 @@ function resolveFrame(frame: number, base: Scope, local: Scope | undefined, rule
   decisions.negative = decision("contract","anima-034e");
   decisions.positive = decision("contract","verbatim");
   decisions.intent = decision("contract","valid");
-  for (const k of [...contract.required,...(contract.forbidden ?? [])]) {
-    const excluded = rule.forbidden?.includes(k);
-    const origin = from(own?.required.includes(k) || own?.forbidden?.includes(k),true);
-    decisions[`cue.${k}`] = decision(origin,k,excluded && rule.required.includes(k) ? "ambiguous" : excluded ? "forbidden" : "required");
+  for (const k of contract.required) {
+    const origin = from(own?.required.includes(k),true);
+    decisions[`cue.${k}`] = decision(origin,k,rule.forbidden?.includes(k) ? "ambiguous" : "required");
   }
   for (const k of extraKeys) decisions[`extra.${k}`] = decision(from(own?.extras?.includes(k),base.rules.extras?.includes(k)),k,
     rule.extras?.includes(k) ? "allowed" : "forbidden");
@@ -136,19 +177,41 @@ function resolveFrame(frame: number, base: Scope, local: Scope | undefined, rule
     rule.allowed.includes(k) ? "allowed" : "forbidden");
 
   const ambiguity = local?.conflict ?? base.conflict;
-  const conflict: Trait | undefined = !ambiguity || ambiguity === "cast" || ambiguity === "crop" ? ambiguity : `feature.${ambiguity}`;
-  if (conflict) decisions[conflict] = decision(local?.conflict ? "scene.brief" : "global.brief",undefined,"ambiguous");
+  const conflict: Trait | undefined = ambiguity ? (ambiguity === "cast" ? "cast" : `feature.${ambiguity}`)
+    : decisions.crop?.state === "ambiguous" ? "crop" : undefined;
+  if (conflict && ambiguity) decisions[conflict] = decision(local?.conflict ? "scene.brief" : "global.brief",undefined,"ambiguous");
   decisions.expression = decisions["cue.smiles"] ?? decisions["cue.unsmiling"] ?? decision("default");
 
-  return { frame, format, composition, decisions, contract, conflict, origin:"request" };
+  return { scene:{ frame, format, composition, decisions, contract, conflict, origin:"request" }, rule };
+}
+
+// Preserve the distinction between an actual numbered brief and a form-only override.
+// Introducing a wire override must not enable cast inference from intent on replay.
+function projectScopes(shared: Requirements, source: Requirements, rows: {scene: FrameRules; rule: Requirements}[]): Requirements {
+  if (!rows.length) return source;
+  const local = {...source.scenes};
+  if (!source.scenes) {
+    const first = rows[0].rule;
+    if (rows.every(({rule}) => rule.conflict === first.conflict &&
+      rule.forbidden?.join() === first.forbidden?.join() && rule.required.join() === first.required.join())) return first;
+    for (const {scene,rule} of rows) {
+      scene.contract.castSpecified = true;
+      local[scene.frame] = {...rule,castSpecified:true};
+    }
+  } else {
+    for (const {scene,rule} of rows) if (rule !== shared) local[scene.frame] = rule;
+  }
+  return {...source, scenes:local};
 }
 
 export interface SceneInput { count: number; composition?: Composition; collectionFormat?: CollectionFormat }
 export function compileScenes(brief: string, input: SceneInput): ScenePlan {
   const parsed = parseBrief(brief);
-  const contract = combine(parsed);
-  const frames = Array.from({length:input.count},(_,i) => resolveFrame(i+1,parsed.shared,parsed.scenes[i+1],
-    contract.scenes?.[i+1] ?? contract,input.composition,input.collectionFormat));
+  const source = combine(parsed);
+  const rows = Array.from({length:input.count},(_,i) => resolveFrame(i+1,parsed.shared,parsed.scenes[i+1],
+    source.scenes?.[i+1] ?? parsed.shared.rules,input.composition,input.collectionFormat));
+  const contract = projectScopes(parsed.shared.rules,source,rows);
+  const frames = rows.map(r => r.scene);
   const guidance = parsed.shared.excludeViewer
     ? { ...contract, required:unique<Cue>([...contract.required,"away"]) } : contract;
   return { frames, resolved:frames.map(f => f.composition), format:input.collectionFormat, guidance,
@@ -188,6 +251,8 @@ function withIntent(base: Requirements, frame: number, hasLocal: boolean, intent
     const expected = crop === "full_body" ? "full" : crop === "waist_up" ? "waist" :
       ["face_close_up","head_and_shoulders","chest_up"].includes(crop) ? "portrait" : "free";
     if (expected !== intent.shot) result.conflict = true;
+  } else if (intent.shot !== "free" && base.forbidden?.includes(intent.shot)) {
+    result.conflict = true;
   } else if (intent.shot !== "free") {
     if (base.required.some(k => sizes.includes(k) && k !== intent.shot)) result.conflict = true;
     result.required = unique([...base.required, intent.shot]);
@@ -195,7 +260,10 @@ function withIntent(base: Requirements, frame: number, hasLocal: boolean, intent
   if (intent.expression === "neutral") result.required = unique([...result.required, "unsmiling"]);
   if (intent.expression === "smiling") result.required = unique([...result.required, "smiles"]);
   if (result.required.includes("smiles") && result.required.includes("unsmiling")) result.conflict = true;
-  if (intent.excludeFull) result.forbidden = unique([...(base.forbidden ?? []), "full"]);
+  if (intent.excludeFull) {
+    if (crop === "full_body" || result.required.includes("full")) result.conflict = true;
+    else result.forbidden = unique<Ban>([...(base.forbidden ?? []), "full"]);
+  }
   if (intent.longNeck && !base.allowed.includes("neck")) result.conflict = true;
   if (!intent.longNeck) result.allowed = base.allowed.filter(k => k !== "neck");
   return result;
@@ -208,7 +276,7 @@ export function bindIntent(scene: FrameRules, intent: Intent | undefined, frames
   for (const key of contract.required) {
     if (!scene.contract.required.includes(key)) decisions[`cue.${key}`] = decision("intent",key);
   }
-  if (intent.excludeFull) decisions["cue.full"] ??= decision("intent","full","forbidden");
+  if (intent.excludeFull && contract.forbidden?.includes("full")) decisions["cue.full"] ??= decision("intent","full","forbidden");
   if (contract.together !== scene.contract.together) decisions.cast = decision("intent","pair");
   if (intent.alternating && !scene.contract.alternating) decisions.order = decision("intent","alternating");
   if (intent.expression && intent.expression !== "free" && decisions.expression?.state === "unspecified")
