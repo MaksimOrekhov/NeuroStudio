@@ -2,6 +2,7 @@ import { clauses, scopeBrief, validIntent, type Intent } from "./sceneIntent.ts"
 import type { CollectionFormat } from "./collectionFormat.ts";
 
 const adult = "adult woman";
+const amplifier = /\bvoluptuous\b/i;
 const figure = "huge breast";
 const forbiddenWords = ["brushing", "camera", "NeuroDreams", "NeuroStudio"];
 const excluded = [...forbiddenWords, "Creative Freedom", "Character Focus", "Creative Memory", "Personal Taste Profile", "Prompt Evolution", "Reference Library", "anima_reference", "poseId", "outfitId", "concept.shared", "summaryRu", "collectionFormat"];
@@ -41,7 +42,7 @@ const pair = /(?:двое|пара) (?:взрослых )?(?:девушек|же
 const separate = /по очереди|по одной|в разных кадрах|в отдельных кадрах|не вместе|one (?:per|in each) (?:image|frame)|separate frames|different frames|one at a time|alternat(?:e|ing)/i;
 const cues = {
   profile: [/строг\p{L}* (?:в )?профил|строго в профиль|strict (?:side )?profile/iu, /\bprofile\b/i, /front(?:al)? view|three.quarter|direct eye contact|looking at (?:the )?viewer/i],
-  unsmiling: [/без улыб|не улыба|no smile|without (?:a )?smil|unsmiling/i, null, /\b(?:smil(?:e|es|ing)|grin(?:s|ning)?|smirk(?:s|ing)?)\b/i],
+  unsmiling: [/без\s+(?:\p{L}+\s+)?улыб\p{L}*|не\s+улыба\p{L}*|\b(?:no|without|not|never)\s+(?:a\s+)?smil(?:e|es|ing)\b|\bunsmiling\b/iu, null, /\b(?:smil(?:e|es|ing)|grin(?:s|ning)?|smirk(?:s|ing)?)\b/i],
   waist: [/по пояс|waist[- ]up/i, /waist[- ]up|from (?:the )?waist up/i, /full[- ](?:body|length)/i],
   portrait: [/портрет|portrait/i, /portrait|close[- ]?up|(?:waist|chest)[- ]up|headshot/i, /full[- ](?:body|length)|head.to.toe/i],
   full: [/(?:в полный рост|полного роста)|full[- ](?:body|length)|head.to.toe/i, /full[- ](?:body|length|figure)|head.to.(?:toe|foot|feet)|from head to (?:her )?(?:feet|toes)/i, /(?:waist|chest)[- ]up|close[- ]?up|bust shot/i],
@@ -78,7 +79,7 @@ function assignments(brief: string) {
 type Cue = keyof typeof cues;
 type Role = ReturnType<typeof assignments>[number];
 export interface Requirements {
-  version: 1;
+  version: 1 | 2;
   together: boolean;
   alternating: boolean;
   continuous: boolean;
@@ -100,7 +101,23 @@ const sizes: Cue[] = ["full","portrait","waist"];
 const unique = <T>(values: T[]) => [...new Set(values)];
 
 function explicit(text: string): Requirements {
-  const parts = clauses(text);
+  // Bind expression cues before classifying other traits. A leading negative
+  // expression and a trailing one have identical scope, even without commas.
+  const neutral = new RegExp(cues.unsmiling[0], "giu");
+  const rest = text.replace(neutral, " ");
+  // A preposition governs its object. Resume at the next explicit composition
+  // cue, but retain dependent clauses such as "I don't want her to ...".
+  const parts = clauses(rest).flatMap(c => {
+    const prefix = /^(?:без|without|no)\s+(?:an?\s+)?/u.exec(c.part);
+    if (!prefix) return [c];
+    const object = c.part.slice(prefix[0].length);
+    const offsets = [pair, ...sizes.map(k => cues[k][0]), cues.profile[0]]
+      .map(pattern => object.search(pattern)).filter(i => i >= 0);
+    const boundary = Math.min(...offsets);
+    if (!boundary || !Number.isFinite(boundary)) return [c];
+    return [{ part: object.slice(0, boundary), negative: true },
+      { part: object.slice(boundary), negative: false }];
+  });
   const yes = parts.filter(c => !c.negative).map(c => c.part).join(". ");
   const no = parts.filter(c => c.negative).map(c => c.part).join(". ");
   const alternating = /по очереди|череду|попеременно|alternat(?:e|ing)|take turns/i.test(yes);
@@ -112,6 +129,8 @@ function explicit(text: string): Requirements {
   const required = (Object.keys(cues) as Cue[]).filter(k =>
     (together || sizes.includes(k) || ["profile","unsmiling","throne","away"].includes(k))
     && cues[k][0].test(k === "unsmiling" || k === "away" ? text : yes));
+  const smile = /с улыбкой|улыбается|\b(?:smiling|smiles|with a smile)\b/i.test(yes);
+  if (smile && !required.includes("smiles")) required.push("smiles");
   if (required.includes("waist") || required.includes("full")) {
     const index = required.indexOf("portrait");
     if (index >= 0) required.splice(index, 1);
@@ -121,7 +140,7 @@ function explicit(text: string): Requirements {
   const start = first && alternating ? identities.find(k => cues[k][0].test(first)) : undefined;
   const denied = detected(no);
   const allowed = detected(yes).filter(k => !denied.includes(k));
-  return { version: 1, together, alternating, continuous, required, allowed, forbidden,
+  return { version: 2, together, alternating, continuous, required, allowed, forbidden,
     roles: (together || apart) && !continuous ? assignments(yes) : [],
     separate: apart, castSpecified: together || solo || apart, start,
     conflict: (together && solo) || forbidden.some(k => required.includes(k)) ||
@@ -137,8 +156,10 @@ export function requirements(brief: string): Requirements {
     const own = explicit(body);
     const resize = own.required.some(k => sizes.includes(k));
     const recast = own.castSpecified;
-    const keep = (k: Cue) => !(resize && sizes.includes(k)) && !own.forbidden?.includes(k)
-      && !(recast && !own.together && !["profile","unsmiling","throne","away",...sizes].includes(k));
+    const keep = (k: Cue) => !(k === "unsmiling" && own.required.includes("smiles"))
+      && !(k === "smiles" && own.required.includes("unsmiling"))
+      && !(resize && sizes.includes(k)) && !own.forbidden?.includes(k)
+      && !(recast && !own.together && !["profile","unsmiling","smiles","throne","away",...sizes].includes(k));
     scenes[+key] = { ...base, together: recast ? own.together : base.together,
       castSpecified: recast || base.castSpecified, roles: recast ? own.roles : base.roles,
       required: unique([...base.required.filter(keep), ...own.required]),
@@ -166,6 +187,9 @@ export function sceneRules(r: Requirements, frame: number, intent?: Intent, fram
     if (base.required.some(k => sizes.includes(k) && k !== intent.shot)) result.conflict = true;
     result.required = unique([...base.required, intent.shot]);
   }
+  if (intent.expression === "neutral") result.required = unique([...result.required, "unsmiling"]);
+  if (intent.expression === "smiling") result.required = unique([...result.required, "smiles"]);
+  if (result.required.includes("smiles") && result.required.includes("unsmiling")) result.conflict = true;
   if (intent.excludeFull) result.forbidden = unique([...(base.forbidden ?? []), "full"]);
   if (intent.longNeck && !base.allowed.includes("neck")) result.conflict = true;
   if (!intent.longNeck) result.allowed = base.allowed.filter(k => k !== "neck");
@@ -183,7 +207,7 @@ export function castDirection(r: Requirements, format?: CollectionFormat) {
 }
 
 export function advisory(text: string, r: Requirements) {
-  return text.split("\n").filter(line => !detected(line).some(k => k !== "marks" && !r.allowed.includes(k))
+  return text.split("\n").filter(line => !amplifier.test(line) && !detected(line).some(k => k !== "marks" && !r.allowed.includes(k))
     && !(r.together && /\bsolo\b|one heroine/i.test(line))
     && !r.required.some(k => cues[k][2]?.test(line))).join("\n");
 }
@@ -191,6 +215,7 @@ export function advisory(text: string, r: Requirements) {
 export function violations(text: string, r: Requirements): string[] {
   const errors: string[] = [];
   if (r.neighbors?.some(anchor => text.toLowerCase().includes(anchor))) errors.push("adjacent identity in alternating shot");
+  if (r.version === 2 && amplifier.test(text)) errors.push("omit voluptuous without substituting size boosters");
   if (r.conflict) errors.push("conflicting scene requirements");
   if (r.anchors && (r.anchors.length !== (r.together ? 2 : 1) || r.anchors.some(a => !text.toLowerCase().includes(a)))) errors.push("cast evidence missing from positive");
   for (const k of r.forbidden ?? []) if (cues[k][1]?.test(text)) errors.push("forbidden shot: " + k);

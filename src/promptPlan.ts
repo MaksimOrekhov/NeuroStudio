@@ -136,7 +136,7 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
       if (POSE_ID_TEXT.test(`${f.positive} ${f.summary} ${f.summaryRu ?? ""}`)) errs.push(`frames[${i}] must not mention a pose id in its prompt or summary`);
       if (artRequirements && str(f.positive)) {
         if (f.negative) artErrors.push("Negative Prompt must be empty");
-        if ((opts.requireIntent || f.intent !== undefined) && !validIntent(f.intent)) artErrors.push("missing or malformed scene intent");
+        if ((opts.requireIntent && !f.intent?.expression) || ((opts.requireIntent || f.intent !== undefined) && !validIntent(f.intent))) artErrors.push("missing or malformed scene intent");
         const rules = sceneRules(artRequirements, f.frame, validIntent(f.intent) ? f.intent : undefined, p.frames);
         for (const reason of violations(f.positive, rules)) artErrors.push(`frames[${i}] ${reason}`);
       } else if (!opts.legacy && str(f.positive)) {

@@ -3,6 +3,7 @@
 export const shots = ["free", "full", "waist", "portrait"] as const;
 export type Shot = typeof shots[number];
 export interface Intent {
+  expression?: "free" | "neutral" | "smiling"; // absent in saved NS-054 intents
   cast: string[];
   shot: Shot;
   excludeFull: boolean;
@@ -12,8 +13,9 @@ export interface Intent {
 
 export const intentSchema = {
   type: "object", additionalProperties: false,
-  required: ["cast", "shot", "excludeFull", "alternating", "longNeck"],
+  required: ["expression", "cast", "shot", "excludeFull", "alternating", "longNeck"],
   properties: {
+    expression: { type: "string", enum: ["free", "neutral", "smiling"] },
     cast: { type: "array", minItems: 1, maxItems: 2, items: { type: "string" } },
     shot: { type: "string", enum: shots },
     excludeFull: { type: "boolean" },
@@ -22,13 +24,15 @@ export const intentSchema = {
   },
 };
 
-export const intentInstructions = "Resolve the author's meaning per frame in intent before writing the positive. Apply global wishes unless locally overridden. Respect negatives across punctuation, alternatives, ordinal scenes and explicit starting identity. For unspecified shot size use free. Use waist for waist-up, portrait for a requested portrait crop, full for head to toe. Set excludeFull only when forbidden. Set longNeck only with explicit affirmative authorization, never from a reference. Mark alternating throughout only for requested alternation, not simply separate images. In cast give one short distinctive English visual phrase per heroine, copied literally into the positive, stable and unique across recurring identities (e.g. hair or eye features). Do not use generic age or gender labels as identifiers. Preserve each identity through wardrobe changes.";
+export const intentInstructions = "Resolve the author's meaning per frame in intent before writing the positive. Apply global wishes unless locally overridden. Resolve negation separately for each trait across punctuation and alternatives. Preserve unrelated traits, ordinal scenes and explicit starting identity. Set expression to neutral when a smile is excluded, smiling when requested, otherwise free. This does not change cast or shot. For unspecified shot size use free. Use waist for waist-up, portrait for a requested portrait crop, full for head to toe. Set excludeFull only when forbidden. Set longNeck only with explicit affirmative authorization, never from a reference. Mark alternating throughout only for requested alternation, not simply separate images. In cast give one short distinctive English visual phrase per heroine, copied literally into the positive, stable and unique across recurring identities (e.g. hair or eye features). Do not use generic age or gender labels as identifiers. Preserve each identity through wardrobe changes.";
 
 // A small independent check for explicit wording. Unknown constructions are
 // left to the planner. A comma or line break need not terminate a negation.
 export function clauses(text: string) {
   return text.toLowerCase().replaceAll("’", "'")
     .split(/[.!?;]+|,\s*(?!\s*(?:чтобы|что|that|her |she ))|\s+(?:но|but|instead|rather than|а)\s+/u)
+    // Each new negator opens its own scope, leaving preceding cues intact.
+    .flatMap(span => span.split(/\s+(?=(?:не|без|no|not|never|avoid|without|don't|exclude)\s)/u))
     .map(part => part.trim()).filter(Boolean).map(part => ({
       part, negative: /(?:^|[\s,])(?:не|без|никак\p{L}*|нет|no|not|never|avoid|without|don't|do not|isn't|exclude)(?=\s|$)/u.test(part),
     }));
@@ -53,7 +57,7 @@ export function scopeBrief(brief: string) {
 
 export function validIntent(value: unknown): value is Intent {
   const v = value as Intent;
-  return !!v && shots.includes(v.shot) && [v.alternating, v.excludeFull, v.longNeck].every(x => typeof x === "boolean")
+  return !!v && (v.expression === undefined || ["free","neutral","smiling"].includes(v.expression)) && shots.includes(v.shot) && [v.alternating, v.excludeFull, v.longNeck].every(x => typeof x === "boolean")
     && Array.isArray(v.cast) && v.cast.length >= 1 && v.cast.length <= 2
     && v.cast.every(x => typeof x === "string" && x.trim() && !/^(?:adult woman|huge breast|\d+ years old)$/i.test(x.trim()))
     && new Set(v.cast.map(x => x.trim().toLowerCase())).size === v.cast.length;
