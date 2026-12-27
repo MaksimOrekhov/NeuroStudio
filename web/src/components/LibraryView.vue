@@ -49,7 +49,7 @@ const releases=vueRef<InstanceType<typeof ReleaseDrafts>>()
         <option value="rating">По оценке</option>
       </select>
     </div>
-    <PublicationStatus @open="releases?.open($event)"/>
+    <PublicationStatus @renew="releases?.renew($event)" @open="releases?.open($event)"/>
     <div class="filters" role="group" aria-label="Фильтр коллекций">
       <button v-for="f in filters" :key="f.id" :aria-pressed="state.filter === f.id" @click="state.filter = f.id">
         {{ f.label }} <span>{{ f.n }}</span>

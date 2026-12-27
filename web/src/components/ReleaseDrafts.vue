@@ -141,7 +141,16 @@ function toggle(frame: number, variant: number) {
   if (chosen(frame) === variant && !view.value?.problems[frame]) edit("remove",{frame});
   else edit("select",{frame,variant});
 }
-defineExpose({open:(draftId:string)=>run("open",{draftId})})
+async function renew(draftId:string) {
+  if(busy.value || editing.value)return;
+  await run("open",{draftId});
+  if(error.value || draft.value?.draftId!==draftId || draft.value.approval ||
+      !draft.value.metadata || draft.value.status!=="draft" ||
+      draft.value.picks.some(p=>!draft.value?.metadata?.works[p.frame]))return;
+  preparing.value=true;
+  await edit("review");
+}
+defineExpose({renew,open:(draftId:string)=>run("open",{draftId})})
 </script>
 
 <template>
@@ -179,7 +188,7 @@ defineExpose({open:(draftId:string)=>run("open",{draftId})})
         </div>
       </div>
       <template v-else-if="draft.approval?.mode">
-        <PublicationStatus :draft-id="draft.draftId" @open="run('open',{draftId:$event})"/>
+        <PublicationStatus @renew="renew" :draft-id="draft.draftId" @open="run('open',{draftId:$event})"/>
         <section><h3>{{draft.picks.length}} работ · Подтверждённая версия</h3>
         <p>Можно закрыть окно. Статус выпуска доступен в Библиотеке.</p>
         <div class="gallery"><div class="shot" v-for="p in draft.picks" :key="p.frame"><Thumb :id="draft.collectionId" :file="view?.options.find(o=>o.frame===p.frame&&o.variant===p.variant)?.image??''"/></div></div></section>

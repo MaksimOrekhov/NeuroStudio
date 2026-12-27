@@ -3,7 +3,7 @@ import { ref, onMounted, onUnmounted, computed } from "vue";
 import {observeQueue} from "../pilot"
 import { stages, pullRequestUrl, type Progress } from "../../../src/publication";
 const props = defineProps<{ draftId?: string }>();
-defineEmits<{ open: [string] }>();
+defineEmits<{ open: [string]; renew: [string] }>();
 const rows = ref<Progress[]>([]),
   error = ref(""),
   busy = ref(false),
@@ -25,7 +25,7 @@ async function refresh(action = "list", id?: string) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action, id }),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(action === "cancel" ? 20000 : 8000),
     });
     const data = await res.json();
     if (token !== seq) return;
@@ -82,7 +82,32 @@ async function copy(url: string) {
       <div>
         <b>{{ j.title }}</b> · {{ j.mode === "auto" ? "Запрошено автослияние" : "Ручное слияние" }}
       </div>
-      <strong role="status">{{ stages[j.stage] }}</strong>
+      <strong role="status">
+        {{ j.position ? "№ " + j.position + " · " : "" }}{{ j.needsConsent && !j.blocker ? "Нужно подтверждение" : stages[j.stage] }}
+      </strong>
+      <template v-if="j.blocker">
+        <span>Ждёт «{{ j.blocker.title }}» · {{ j.blocker.needsConsent ? "Нужно подтверждение" : stages[j.blocker.stage] }}
+          {{ j.blocker.resume && j.blocker.stage === 'failed' ? "· " + stages[j.blocker.resume] : "" }}
+        </span>
+        <a v-if="j.blocker.pr" :href="pullRequestUrl(j.blocker.pr)" target="_blank" rel="noreferrer">
+          PR #{{ j.blocker.pr }} ↗
+        </a>
+        <button v-if="j.blocker.stage === 'failed'" class="link" :disabled="busy" @click="refresh('retry', j.blocker.id)">
+          Повторить проверку «{{ j.blocker.title }}»
+        </button>
+        <button v-else-if="j.blocker.needsConsent" class="link" @click="$emit('renew', j.blocker.draftId)">
+          Сравнить «{{ j.blocker.title }}»
+        </button>
+        <button v-else-if="j.blocker.stage === 'review'" class="link" @click="$emit('open', j.blocker.draftId)">
+          Открыть «{{ j.blocker.title }}»
+        </button>
+        <span v-else-if="j.blocker.stage === 'waiting'">Объедините PR вручную после проверки.</span>
+        <span v-else>После Live проверим main.</span>
+      </template>
+      <span v-if="j.stage === 'failed' && j.resume">{{ stages[j.resume] }}</span>
+      <button v-if="j.needsConsent && !j.blocker" class="btn sm" @click="$emit('renew', j.draftId)">
+        Сравнить и подтвердить
+      </button>
       <span v-if="j.ci">{{ j.ci }}</span><span v-if="j.deployment">{{ j.deployment }}</span>
       <span v-if="j.message" class="warn">{{ j.message }}</span>
       <a
@@ -92,21 +117,21 @@ async function copy(url: string) {
         :href="pullRequestUrl(j.pr)"
         target="_blank"
         rel="noreferrer"
-        >Открыть PR ↗</a
+        >Открыть PR #{{ j.pr }} ↗</a
       >
       <button v-if="j.stage === 'failed'" class="btn sm" :disabled="busy" @click="refresh('retry', j.id)">
         Повторить проверку
       </button>
       <button
-        v-if="!j.merged && (active(j) || j.stage === 'failed')"
+        v-if="!j.merged && (active(j) || j.stage === 'failed' || j.needsConsent || j.reconcile)"
         class="btn sm"
         :disabled="busy"
         @click="refresh('cancel', j.id)"
       >
-        {{ j.exposed ? "Остановить автоматизацию" : "Отменить" }}
+        {{ j.reconcile ? "Проверить закрытие или слияние" : j.exposed ? "Остановить автоматизацию" : "Отменить" }}
       </button>
       <button
-        v-if="!active(j) && j.stage !== 'failed' && j.stage !== 'live'"
+        v-if="!j.reconcile && !active(j) && j.stage !== 'failed' && j.stage !== 'live'"
         class="link"
         @click="$emit('open', j.draftId)"
       >
