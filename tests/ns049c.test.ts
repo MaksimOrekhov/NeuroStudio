@@ -33,7 +33,7 @@ const manual={field:"title",operation:"set",target:0,value:"Moon Rise"};
 const png=(background:string)=>sharp({create:{width:840,height:1100,channels:3,background}})
   .withMetadata({exif:{IFD0:{Artist:"SECRET TEST OWNER"}}}).png().toBuffer();
 
-async function fixture(t:TestContext,privacy="public",count=2,offline=false,reviews?:Reviews) {
+async function fixture(t:TestContext,privacy="public",count=2,offline=false,reviews?:Reviews,remote?:GitHub) {
   const root=await mkdtemp(join(tmpdir(),"NS 049C "));
   const dir=join(root,"collections"),folder=join(dir,"original"),batches=join(root,"batches");
   await mkdir(folder,{recursive:true});
@@ -52,7 +52,7 @@ async function fixture(t:TestContext,privacy="public",count=2,offline=false,revi
   const provider:{run:Vision}={run:async images=>({json:answer(images.length),tokens:123})};
   function start() {
     const app=Fastify();
-    draftRoutes(app,dir,batches,root,async(...args)=>{calls.push(args);return provider.run(...args);},reviews,new class extends GitHub {
+    draftRoutes(app,dir,batches,root,async(...args)=>{calls.push(args);return provider.run(...args);},reviews,remote ?? new class extends GitHub {
       override async inspect():Promise<never>{throw Error("offline fixture");}
     });
     return app;
@@ -580,4 +580,66 @@ test("NS-049E old approval cannot grant automatic merge",async t=>{
  const old=await f.edit(d,"approve",confirmations);
  assert.equal(old.approval?.mode,undefined);
  assert.notEqual((await f.call("publish",{...token(old),...confirmations,mode:"auto"})).statusCode,200);
+});
+
+test("NS-065 API: fresh reservation after main change, slug conflict, restart and explicit new approval",async t=>{
+  const reviews=new LocalReviews();
+  let sha="b".repeat(40), collision=false;
+  const remote=new class extends GitHub {
+    override async inspect(){return {}}
+    override async api(_:AbortSignal,path:string){
+      if(sha===reviews.base)throw Error("offline after enqueue");
+      return path?{sha}:true;
+    }
+  }();
+  const original=reviews.prepare.bind(reviews);
+  reviews.prepare=async (d:ReleaseDraft,...args:unknown[])=>{
+    // Stub the site's reservation check, including a withdrawn number.
+    const reserved=reviews.base.startsWith("a")?0:1;
+    const saved=args[1] as string | undefined;
+    const number=saved?JSON.parse(saved).number:reserved+1;
+    if(number<=reserved || collision)throw new DraftError("IDENTITY_CONFLICT");
+    const result=await original(d);
+    const id=10001+(number-1)*2;
+    result.identity=JSON.stringify({number,slug:"river",items:[{id}]});
+    reviews.assigned=()=>result.identity;
+    Object.assign(result.review.entry,{works:[{id,variants:{}}]});
+    Object.assign(result.review,{assets:[],frames:[{id,crops:[]}],reviewId:reviews.base[0].repeat(64)});
+    return result;
+  };
+  const f=await fixture(t,"public",1,false,reviews,remote);
+  const d=await f.edit(await f.edit(f.draft,"local"),"vision",vision);
+  await f.edit(d,"review");
+  const send=(draft:ReleaseDraft,id:string)=>f.call("publish",{...token(draft),...confirmations,mode:"manual",reviewId:id.repeat(64)});
+  const first=await send(d,"a");
+  assert.equal(first.statusCode,200,first.body);
+  const open=async()=> (await f.call("open",{draftId:d.draftId})).json().draft as ReleaseDraft;
+  const waiting=await open();
+  assert.equal(waiting.approval,null);
+  assert.deepEqual(waiting.metadata,d.metadata);
+  await f.restart();
+  reviews.base=sha;
+  await assert.rejects(Reflect.apply(reviews.prepare,reviews,[waiting,null,'{"number":1}']),/IDENTITY_CONFLICT/);
+  collision=true;
+  assert.equal((await f.call("review",token(waiting))).statusCode,400);
+  assert.deepEqual((await open()).picks,d.picks);
+  collision=false;
+  const fresh=await f.call("review",token(waiting));
+  assert.equal(fresh.statusCode,200,fresh.body);
+  assert.match(fresh.json().changes.join(" "),/10001.*10003/);
+  assert.equal((await send(waiting,"a")).statusCode,409);
+  await f.edit(waiting,"review");
+  reviews.base=sha="c".repeat(40);
+  assert.equal((await send(waiting,"b")).statusCode,409);
+  await f.edit(waiting,"review");
+  // Change main after the first SHA check, while the preview is being probed.
+  reviews.reachable=async()=>{reviews.base=sha="d".repeat(40);return true;};
+  assert.equal((await send(waiting,"c")).statusCode,409);
+  assert.deepEqual(await open(),waiting);
+  await f.edit(waiting,"review");
+  const renewed=await send(waiting,"d");
+  assert.equal(renewed.statusCode,200,renewed.body);
+  assert.equal(renewed.json().draft.approval.base,sha);
+  assert.notEqual(renewed.json().publicationId,first.json().publicationId);
+  assert.equal((await send(waiting,"d")).json().publicationId,renewed.json().publicationId);
 });

@@ -8,7 +8,8 @@ import { DraftError, draftSources } from "./draftSources.ts";
 import { verifyContract } from "./releaseAnalysis.ts";
 import { fingerprint, projection, Reviews } from "./releaseReview.ts";
 import { repository, Failure, runner } from "./publishing.ts";
-import { Changed, Stop, hash } from "./publicationGuard.ts";
+import { snapshot } from "./publicationReview.ts";
+import { Changed, Closed, MainChanged, Stop, hash } from "./publicationGuard.ts";
 export { Changed, Stop, hash } from "./publicationGuard.ts";
 import { buildRelease, GitHub } from "./releaseRemote.ts";
 
@@ -30,23 +31,38 @@ export type Job = Progress & {
   polls: number;
   failures: number;
   cycles: number;
-  resume?: Stage;
+  snapshot?: ReturnType<typeof snapshot>;
+  slot?: string;
+  replaced?: boolean;
+  requestingPR?: boolean;
   proof?: Evidence;
   pushed?: boolean;
 };
 const terminal = new Set<Stage>(["failed", "live", "cancelled", "review"]);
 export function initQueue(db: DatabaseSync) {
   db.exec(
+    "CREATE TABLE IF NOT EXISTS identities(id TEXT PRIMARY KEY,body TEXT NOT NULL);" +
     "CREATE TABLE IF NOT EXISTS publications(id TEXT PRIMARY KEY,draft TEXT,revision INTEGER,body TEXT,checksum TEXT,UNIQUE(draft,revision))",
   );
 }
-export function enqueue(db: DatabaseSync, d: ReleaseDraft, assignment: string, title: string) {
+// A renewed consent replaces the operation, not its position in the FIFO.
+function pending(all: Job[]) {
+  const order = new Map(all.map((j,i)=>[j.id,i]));
+  return all.filter(j=>!j.replaced && (!terminal.has(j.stage) || j.stage==="failed" || j.needsConsent || j.reconcile))
+    .sort((a,b)=>order.get(a.slot ?? a.id)! - order.get(b.slot ?? b.id)!);
+}
+export function enqueue(db: DatabaseSync, d: ReleaseDraft, assignment: string, title: string, review?: Review) {
   const approval = d.approval!,
     id = randomUUID(),
     now = Date.now();
   if (!approval.mode || hash(assignment) !== approval.assignmentHash)
     throw new DraftError("Подтвердите режим выпуска.");
+  const previous = pending(jobs(db)).find(x=>x.draftId===d.draftId);
+  if (previous && !previous.needsConsent) throw new DraftError("Выпуск уже в очереди.",409);
   const j: Job = {
+    snapshot: review && snapshot(review),
+    requestingPR: false,
+    slot: previous && (previous.slot ?? previous.id),
     id,
     draftId: d.draftId,
     title,
@@ -70,6 +86,10 @@ export function enqueue(db: DatabaseSync, d: ReleaseDraft, assignment: string, t
     body,
     hash(body),
   );
+  if (previous) {
+    previous.replaced = true;
+    save(db, previous);
+  }
   return id;
 }
 export function jobs(db: DatabaseSync): Job[] {
@@ -109,7 +129,7 @@ function save(db: DatabaseSync, j: Job) {
 export function lockedDrafts(db: DatabaseSync) {
   return new Set(
     jobs(db)
-      .filter((j) => !terminal.has(j.stage) || j.stage === "failed" || j.stage === "live")
+      .filter((j) => !terminal.has(j.stage) || j.stage === "failed" || j.stage === "live" || j.reconcile)
       .map((j) => j.draftId),
   );
 }
@@ -137,6 +157,19 @@ export class Queue {
   private task?: Promise<void>;
   private stopped = false;
   private storageError = false;
+  // A stale approval may be revoked behind another stale approval, but no
+  // publication or branch creation can pass the owner at the front.
+  private probeDone = new Set<string>();
+  private next() {
+    const line = pending(jobs(this.db)), first = line[0];
+    if (!first) return;
+    if (!terminal.has(first.stage)) return { job:first, probe:false };
+    if (!first.needsConsent) return;
+    const candidate = line.find(j=>!j.needsConsent);
+    if (candidate?.stage==="preparing" && !candidate.exposed &&
+        candidate.approval.base===first.approval.base && !this.probeDone.has(candidate.id))
+      return {job:candidate, probe:true};
+  }
   constructor(
     private db: DatabaseSync,
     private read: (id: string) => ReleaseDraft,
@@ -159,7 +192,7 @@ export class Queue {
         this.task = undefined;
         if (this.stopped || this.storageError) return;
         try {
-          const next = jobs(this.db).find((x) => !terminal.has(x.stage));
+          const next = this.next()?.job;
           if (next) this.timer = setTimeout(() => this.start(), Math.max(500, next.due - Date.now())).unref();
         } catch {
           // A damaged queue is reported by list(). Never run remote actions on unverified data.
@@ -176,33 +209,81 @@ export class Queue {
   list(): Progress[] {
     if (this.storageError)
       throw new DraftError("Очередь остановлена. Проверьте локальную базу и перезапустите NeuroStudio.", 422);
-    return jobs(this.db)
-      .reverse()
-      .map(({ id, draftId, title, mode, stage, message, pr, ci, deployment, links, exposed, merged }) => ({
+    const all=jobs(this.db), line=pending(all);
+    const inQueue = new Set(line);
+    const history = all.reverse().filter(j => !j.replaced && !inQueue.has(j));
+    return [...line,...history].map((j,i)=>{
+      const { id, draftId, title, mode, stage, message, pr, ci, deployment, links, exposed, merged, resume }=j;
+      const waiting=i>0 && i<line.length;
+      const head=line[0];
+      return {
+        position:i<line.length ? i+1 : undefined,
+        blocker:waiting ? { id:head.id, draftId:head.draftId, title:head.title, stage:head.stage, pr:head.pr,
+          merged:head.merged, exposed:head.exposed, resume:head.resume, needsConsent:head.needsConsent } : undefined,
+        needsConsent:j.needsConsent,
+        reconcile:j.reconcile,
+        resume,
         id,
         draftId,
         title,
         mode,
-        stage,
-        message,
+        stage: waiting ? "queued" : stage,
+        message: waiting ? undefined : message,
         pr,
         ci,
         deployment,
         links,
         exposed,
         merged,
-      }));
+      };
+    });
+  }
+  private async reconcile(j: Job) {
+    // Don't race an in-flight push/PR request. On an uncertain result keep the
+    // slot and proof until a fresh inspection establishes the outcome.
+    if (this.active?.id===j.id) throw new DraftError("Идёт проверка. Повторите через несколько секунд.",409);
+    let state;
+    try {
+      state=await this.remote.inspect({...j},AbortSignal.timeout(15000));
+    } catch(e) {
+      if (!(e instanceof Closed))
+        throw new DraftError("Не удалось подтвердить закрытие PR. Проверьте GitHub и повторите.",409);
+    }
+    const current=jobs(this.db).find(x=>x.id===j.id);
+    if (!same(current,j) || this.active?.id===j.id)
+      throw new DraftError("Состояние изменилось. Обновите список.",409);
+    if (state?.merged) {
+      j.pr=state.pr;
+      j.merged=state.merged;
+      j.stage="deploying";
+      j.due=j.polls=j.failures=j.cycles=0;
+      delete j.reconcile;
+      delete j.message;
+      save(this.db,j);
+    } else if (state?.pr) {
+      throw new DraftError("PR открыт. Закройте его без слияния на GitHub и повторите проверку.",409);
+    } else {
+      delete j.reconcile;
+      this.finish(j,"cancelled","Отправка остановлена. Публичная ветка может сохраниться.");
+    }
   }
   command(id: string, action: string) {
     const j = jobs(this.db).find((x) => x.id === id);
-    if (!j) throw new DraftError("Операция не найдена.");
+    if (!j || j.replaced) throw new DraftError("Операция не найдена.");
     if (action === "retry" && j.stage === "failed" && j.resume) {
       j.stage = j.resume;
       j.due = 0;
       j.polls = j.failures = j.cycles = 0;
       delete j.message;
       save(this.db, j);
-    } else if (action === "cancel" && !j.merged && (!terminal.has(j.stage) || j.stage === "failed")) {
+    } else if (action === "cancel" && !j.merged &&
+        (!terminal.has(j.stage) || j.stage === "failed" || j.needsConsent || j.reconcile)) {
+      // Local-only operations have no commit proof. A persisted push intent
+      // or PR request can outlive the requesting process.
+      // Missing request marker on older rows means the PR outcome is unknown.
+      const uncertain = j.requestingPR !== false || j.pr || !j.pushed || this.active?.id === id;
+      if (j.reconcile || j.requestingPR || (j.proof && j.exposed && uncertain))
+        return this.reconcile(j);
       if (this.active?.id === id) this.active.controller.abort();
       this.finish(
         j,
@@ -226,6 +307,9 @@ export class Queue {
           .prepare("UPDATE drafts SET body=?,checksum=?,revision=? WHERE id=?")
           .run(body, hash(body), d.revision, d.draftId);
       }
+      if (stage === "cancelled") delete j.needsConsent;
+      if (j.needsConsent)
+        this.db.prepare("DELETE FROM identities WHERE id=? AND body=?").run(j.draftId,j.assignment);
       j.stage = stage;
       j.message = message;
       save(this.db, j);
@@ -254,7 +338,8 @@ export class Queue {
   protected async prepare(j: Job, signal: AbortSignal) {
     const { d, source } = await this.check(j, signal);
     await this.reviews.prepare(d, source.selectedBytes, j.assignment, signal, async (tree, folder, r) => {
-      if (r.reviewId !== j.approval.reviewId || r.base !== j.approval.base)
+      if (r.base !== j.approval.base) throw new MainChanged("Изменилась main. Подтвердите новый просмотр.");
+      if (r.reviewId !== j.approval.reviewId || (j.snapshot && !same(j.snapshot,snapshot(r))))
         throw new Changed("Результат проверки изменился.");
       await this.check(j, signal);
       const proof = await buildRelease(tree, folder, r, projection(d), signal);
@@ -275,11 +360,12 @@ export class Queue {
       j.pushed = true;
       save(this.db, j);
       await runner(signal)("git", ["switch", "--detach", r.base], tree, "workspace");
-    });
+    }, j.approval.base);
   }
   async tick(now?: number) {
-    if (this.active) return;
-    const j = jobs(this.db).find((x) => !terminal.has(x.stage));
+    if (this.active || this.stopped) return;
+    const next=this.next();
+    const j=next?.job;
     if (!j || j.due > (now ?? Date.now())) return;
     const controller = new AbortController(),
       s = controller.signal;
@@ -287,6 +373,16 @@ export class Queue {
     const before = j.stage;
     try {
       delete j.message;
+      if (next.probe) {
+        this.probeDone.add(j.id);
+        try {
+          await this.remote.inspect(j,s);
+          await this.remote.permissions(j,s);
+        } catch(e) {
+          if (e instanceof MainChanged) throw e;
+        }
+        return;
+      }
       await this.advance(j, s);
       j.failures = 0;
       j.polls = j.stage === before ? j.polls + 1 : 0;
@@ -295,6 +391,22 @@ export class Queue {
     } catch (e) {
       if (s.aborted) return;
       if (e instanceof Changed || (e instanceof DraftError && !e.message.includes("GitHub"))) {
+        if (j.merged) {
+          j.resume = "deploying";
+          j.stage = "failed";
+          j.message = e.message;
+          save(this.db,j);
+          return;
+        }
+        if (j.exposed && !(e instanceof Closed)) {
+          // Until GitHub proves closure, retain the evidence and lock the draft.
+          j.reconcile=true;
+          j.stage="review";
+          j.message=e.message+" Проверьте PR. Закройте его без слияния либо проверьте итог слияния.";
+          save(this.db,j);
+          return;
+        }
+        if (e instanceof MainChanged) j.needsConsent=true;
         this.finish(j, "review", e.message);
         return;
       }
@@ -365,6 +477,10 @@ export class Queue {
     j.pushed = true;
     if (!state.pr) {
       await this.check(j, s);
+      await g.permissions(j,s);
+      s.throwIfAborted();
+      j.requestingPR = true;
+      save(this.db,j);
       j.pr = await g.create(j, s);
       j.stage = "checking";
       return;

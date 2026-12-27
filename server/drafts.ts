@@ -1,4 +1,5 @@
-import {Queue,initQueue,enqueue,lockedDrafts} from "./publication.ts"
+import {differences} from "./publicationReview.ts"
+import {Queue,initQueue,enqueue,lockedDrafts,jobs} from "./publication.ts"
 import type {GitHub} from "./releaseRemote.ts"
 import {existsSync} from "node:fs"
 import { randomUUID, createHash } from "node:crypto";
@@ -129,6 +130,8 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
     reviews.stop(draftId);
     return {ok:true};
   }
+  const last = action==="review" || action==="resume" ?
+    jobs(db).reverse().find(j=>j.draftId===draftId && !j.replaced) : undefined;
   if(action==="resume"){
     if(!draft.metadata || draft.status!=="draft" || draft.approval) throw conflict();
     await verifyContract(draft.metadata,publishingDir);
@@ -139,10 +142,11 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
     signal.throwIfAborted();
     if(!db.prepare("SELECT id FROM drafts WHERE id=? AND revision=?").get(draftId,revision)) throw conflict();
     reviews.assertLive(draft,review);
-    return {draft,options:source.options,problems,review};
+    return {draft,options:source.options,problems,review, changes:last && differences(last,review)};
   }
   if(action!=="open" && action!=="approve" && action!=="duplicate") reviews.stop(draftId);
   let assignment="",title=""
+  let confirmed: import("../src/releaseReview.ts").Review | undefined
   let approved:ReleaseDraft["approval"]=null;
   let stale=false;
   if(action==="open" && draft.approval){
@@ -169,12 +173,14 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
       if(sending){
         assignment=String(db.prepare("SELECT body FROM identities WHERE id=?").get(draftId)?.body??"")
         if(!assignment||assignment!==reviews.assigned(draftId))throw conflict()
-        title=reviews.assertPending(draft,cmd.reviewId).entry.release.title
+        confirmed=reviews.assertPending(draft,cmd.reviewId)
+        title=confirmed.entry.release.title
         approved={...approved,mode:cmd.mode,assignmentHash:digest(assignment)}
       }
     } else {
-      const identity=db.prepare("SELECT body FROM identities WHERE id=?").get(draftId);
-      const result=await reviews.prepare(draft,source.selectedBytes,identity?.body as string|undefined,signal);
+      // Editable drafts have no public identity. Let the site allocate against
+      // current entries and full history; only execution pins assignment.json.
+      const result=await reviews.prepare(draft,source.selectedBytes,undefined,signal);
       try{
         await verifyContract(draft.metadata,publishingDir);
         if(Object.keys(await source.verify(draft.picks)).length ||
@@ -182,7 +188,7 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
         signal.throwIfAborted();
         reviews.assertLive(draft,result.review);
         db.prepare("INSERT OR REPLACE INTO identities VALUES(?,?)").run(draftId,result.identity);
-        return {draft,options:source.options,problems:{},review:result.review};
+        return {draft,options:source.options,problems:{},review:result.review,changes:last && differences(last,result.review)};
       }catch(e){reviews.stop(draftId);throw e;}
     }
   } else if (action === "metadata" || action === "local" || action === "vision") {
@@ -238,6 +244,10 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
       (action==="metadata" && cmd.operation==="accept") ||
       (action==="cover" && frame===draft.metadata.recommended)))
     await verifyContract(draft.metadata,publishingDir);
+  // The preview probe and source verification can outlive the reviewed SHA.
+  // Recheck before the synchronous compare-and-swap, outside the transaction.
+  if(approved && !await reviews.current(draft,approved.base,signal))
+    throw new DraftError("Основная ветка сайта изменилась. Подготовьте новый просмотр.",409);
   signal.throwIfAborted();
   if(approved) reviews.assertPending(draft,approved.reviewId);
   const status = draft.pendingBest.length || Object.keys(problems).length ? "blocked" : draft.picks.length ? "draft" : "empty";
@@ -259,7 +269,7 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
       db.prepare("INSERT INTO drafts(id,revision,body,checksum) VALUES(?,?,?,?)").run(draft.draftId,1,body,hash);
     } else if (!db.prepare("UPDATE drafts SET revision=?,body=?,checksum=? WHERE id=? AND revision=?")
       .run(draft.revision,body,hash,draftId,draft.revision-1).changes) throw conflict();
-    if(sending){publicationId=enqueue(db,draft,assignment,title);db.exec("COMMIT")}
+    if(sending){publicationId=enqueue(db,draft,assignment,title,confirmed);db.exec("COMMIT")}
     }catch(e){if(sending)db.exec("ROLLBACK");throw e}
   }
   if(approved || stale || status!=="draft") reviews.stop(draftId);
@@ -276,7 +286,7 @@ export function draftRoutes(app: FastifyInstance, dir: string, batches: string, 
     const folder=dirname(resolve(dir))
     mkdirSync(folder,{recursive:true})
     const conn=new Database(join(folder,"release-drafts.sqlite"))
-    conn.exec("PRAGMA busy_timeout=2000; CREATE TABLE IF NOT EXISTS identities(id TEXT PRIMARY KEY,body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL, checksum TEXT NOT NULL)")
+    conn.exec("PRAGMA busy_timeout=2000; CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL, checksum TEXT NOT NULL)")
     initQueue(conn)
     db=conn
     queue=new Queue(conn,id=>decode(conn.prepare("SELECT * FROM drafts WHERE id=?").get(id) as Row),dir,batches,publishingDir,remote)
@@ -291,7 +301,7 @@ export function draftRoutes(app: FastifyInstance, dir: string, batches: string, 
     const {action,id}=req.body as {action:string;id:string}
     if(!exists()&&!queue&&action==="list")return []
     initialize((await import("node:sqlite")).DatabaseSync)
-    if(action!=="list"){queue!.command(id,action);queue!.start()}
+    if(action!=="list"){await queue!.command(id,action);queue!.start()}
     return queue!.list()
    }catch(e){return reply.code(409).send({message:e instanceof DraftError?e.message:"Не удалось прочитать очередь."})}
   })
@@ -302,7 +312,9 @@ export function draftRoutes(app: FastifyInstance, dir: string, batches: string, 
       const cmd = command(req.body);
       const { DatabaseSync } = await import("node:sqlite");
       const conn=initialize(DatabaseSync)
-      if(cmd.action==="delete"&&lockedDrafts(conn).has(cmd.draftId))throw conflict()
+      if(cmd.action==="delete" && (lockedDrafts(conn).has(cmd.draftId) ||
+        jobs(conn).some(j=>j.draftId===cmd.draftId && j.needsConsent && !j.replaced)))
+        throw new DraftError("Сначала отмените выпуск в очереди.",409)
       const controller=new AbortController();
       reply.raw.once("close",()=>controller.abort());
       if(cmd.action==="vision") {

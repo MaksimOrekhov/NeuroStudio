@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { isDeepStrictEqual as same } from "node:util";
 import type { Review } from "../src/releaseReview.ts";
 import { repository, runner, Failure } from "./publishing.ts";
-import { Changed, Stop, hash } from "./publicationGuard.ts";
+import { Changed, Closed, MainChanged, Stop, hash } from "./publicationGuard.ts";
 import type { Job, Evidence } from "./publication.ts";
 
 const index = "app/src/content/published.json";
@@ -116,7 +116,9 @@ export class GitHub {
   async permissions(j: Job, s: AbortSignal) {
     if ((await this.api(s, "", ".permissions.push")) !== true) throw new Failure("rights");
     const main = await this.api(s, "/branches/main", "{sha:.commit.sha}");
-    ensure(main.sha === j.approval.base, "Основная ветка изменилась. Подготовьте новый просмотр.");
+    if (!sha(main.sha)) throw new Failure("github");
+    if (main.sha !== j.approval.base)
+      throw new MainChanged("Изменилась main. Сверьте новый предпросмотр и подтвердите выпуск заново.");
   }
   async push(tree: string, j: Job, s: AbortSignal) {
     await runner(s)(
@@ -161,10 +163,15 @@ export class GitHub {
         p.repo === repository &&
         p.target === repository &&
         p.base === "main" &&
-        p.branch === j.branch &&
-        p.head === j.proof.sha,
+        p.branch === j.branch,
       "Цель или коммит PR изменён.",
     );
+    // Retain the verified link even if subsequent base or file checks fail.
+    j.pr = pr;
+
+    if (p.state === "closed" && p.merged === false)
+      throw new Closed("PR закрыт без слияния. Проверьте выпуск перед новой отправкой.");
+    ensure(p.head === j.proof.sha, "Коммит PR изменён.");
     if (p.merged === true && sha(p.merge_commit_sha)) return { pr, merged: p.merge_commit_sha };
     if (p.merged === true) throw new Failure("github");
     ensure(

@@ -10,6 +10,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { DraftPick, ReleaseDraft } from "../src/releaseDraft.ts";
 import { crop, effective, releaseFields, workFields, type Field, type Point } from "../src/releaseMetadata.ts";
 import { downloadSize, issues, type Review } from "../src/releaseReview.ts";
+import { MainChanged } from "./publicationGuard.ts";
 import { DraftError } from "./draftSources.ts";
 import { zipStream } from "./export.ts";
 import { Failure, isolated, repository, runner, savedCapabilities } from "./publishing.ts";
@@ -173,7 +174,7 @@ async function launch(app: string, workspace: string, draft: ReturnType<typeof p
       const e = reply.error;
       const reason =
         e?.code === "IDENTITY_CONFLICT"
-          ? "Совпадает с существующим названием. Измените название или создайте копию."
+          ? "Адрес выпуска или работы занят либо зарезервирован. Измените название и повторите проверку."
           : e?.code === "DUPLICATE_IMAGE"
             ? "Работа уже есть в каталоге."
             : "Проверьте тексты, дату и параметры работы.";
@@ -290,6 +291,7 @@ export class Reviews {
     assignment: string | undefined,
     signal: AbortSignal,
     publish?: (tree:string,folder:string,review:Review)=>Promise<void>,
+    approvedBase?: string,
   ) {
     const draft = projection(d);
     const saved = await savedCapabilities(this.publishingDir);
@@ -301,6 +303,8 @@ export class Reviews {
     let folder: string | undefined, stop: (() => void) | undefined;
     try {
       const base = await main(signal);
+      if (approvedBase && approvedBase !== base)
+        throw new MainChanged("Изменилась main. Проверьте выпуск на новой версии сайта.");
       if (this.tree?.base !== base) {
         await this.close();
         const root = await mkdtemp(join(tmpdir(), "ns-site-"));
@@ -331,8 +335,10 @@ export class Reviews {
       stop = result.stop;
       verifyReview(d, result.review, base);
       const identity = await readFile(join(folder, "assignment.json"), "utf8");
-      if ((await main(signal)) !== base)
+      if ((await main(signal)) !== base) {
+        if (publish) throw new MainChanged("Изменилась main. Проверьте выпуск на новой версии сайта.");
         throw new DraftError("Основная ветка сайта изменилась. Повторите проверку.");
+      }
       signal.throwIfAborted();
       if(publish){
         stop();
