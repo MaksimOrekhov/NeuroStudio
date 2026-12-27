@@ -22,6 +22,10 @@ function confirm() {
 <template>
   <div class="final">
     <article>
+      <div v-if="view.changes" class="changes">
+        <b>Что изменилось после подтверждения</b>
+        <ul><li v-for="line in view.changes" :key="line">{{ line }}</li></ul>
+      </div>
       <small>Финальная проверка · {{ release.publishedAt }} · {{ release.theme }}</small>
       <h2>{{ release.title }}</h2>
       <p>{{ release.description }}</p>
@@ -85,6 +89,14 @@ function confirm() {
   </div>
 </template>
 <style scoped>
+.changes {
+  overflow-wrap: anywhere;
+  padding: 14px;
+  margin-bottom: 16px;
+  background: var(--bg);
+  border-radius: 12px;
+}
+.changes ul { padding-left: 20px; margin-bottom: 0; }
 .final {
   display: grid;
   grid-template-columns: 1fr minmax(320px, 29%);

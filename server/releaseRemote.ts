@@ -4,7 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { isDeepStrictEqual as same } from "node:util";
 import type { Review } from "../src/releaseReview.ts";
 import { repository, runner, Failure } from "./publishing.ts";
-import { Changed, Stop, hash } from "./publicationGuard.ts";
+import { Changed, Closed, MainChanged, Stop, hash } from "./publicationGuard.ts";
 import type { Job, Evidence } from "./publication.ts";
 
 const index = "app/src/content/published.json";
@@ -116,7 +116,9 @@ export class GitHub {
   async permissions(j: Job, s: AbortSignal) {
     if ((await this.api(s, "", ".permissions.push")) !== true) throw new Failure("rights");
     const main = await this.api(s, "/branches/main", "{sha:.commit.sha}");
-    ensure(main.sha === j.approval.base, "Основная ветка изменилась. Подготовьте новый просмотр.");
+    if (!sha(main.sha)) throw new Failure("github");
+    if (main.sha !== j.approval.base)
+      throw new MainChanged("Изменилась main. Сверьте новый предпросмотр и подтвердите выпуск заново.");
   }
   async push(tree: string, j: Job, s: AbortSignal) {
     await runner(s)(
@@ -141,11 +143,12 @@ export class GitHub {
       "/pulls?state=all&head=MaksimOrekhov:" + encodeURIComponent(j.branch),
       "map(.number)",
     );
-    ensure(pulls.length <= 1 && (!j.pr || j.pr === pulls[0]), "Состав Pull Request изменился.");
+    ensure(Array.isArray(pulls) && pulls.length <= 1 && (j.pr === undefined || j.pr === pulls[0]), "Состав Pull Request изменился.");
     if (!pulls.length) {
       const refs = await this.api(s, "/git/matching-refs/heads/" + j.branch, "map({ref,sha:.object.sha})");
       ensure(
-        !refs.length || (refs.length === 1 && refs[0].ref === "refs/heads/" + j.branch && sha(refs[0].sha)),
+        Array.isArray(refs) && (!refs.length ||
+          (refs.length === 1 && refs[0].ref === "refs/heads/" + j.branch && sha(refs[0].sha))),
       );
       return { head: refs[0]?.sha };
     }
@@ -154,19 +157,42 @@ export class GitHub {
     const p = await this.api(
       s,
       "/pulls/" + pr,
-      "{state,merged,merge_commit_sha,mergeable,mergeable_state,draft,commits,changed_files,head:.head.sha,branch:.head.ref,repo:.head.repo.full_name,base:.base.ref,target:.base.repo.full_name,baseSha:.base.sha}",
+      'select(has("merged_at")) | {number,state,merged,merged_at,merge_commit_sha,mergeable,mergeable_state,draft,commits,changed_files,head:.head.sha,branch:.head.ref,repo:.head.repo.full_name,base:.base.ref,target:.base.repo.full_name,baseSha:.base.sha}',
     );
     ensure(
-      j.proof &&
+      j.proof && sha(j.proof.sha) && j.approval.repository === repository &&
+        j.branch === "release/" + j.id && p?.number === pr &&
         p.repo === repository &&
         p.target === repository &&
         p.base === "main" &&
-        p.branch === j.branch &&
-        p.head === j.proof.sha,
+        p.branch === j.branch,
       "Цель или коммит PR изменён.",
     );
-    if (p.merged === true && sha(p.merge_commit_sha)) return { pr, merged: p.merge_commit_sha };
-    if (p.merged === true) throw new Failure("github");
+    // Retain the verified link even if subsequent base or file checks fail.
+    j.pr = pr;
+
+    // Only the identified PR can prove closure. Before a merge, GitHub may
+    // populate merge_commit_sha with a test commit even for an unmerged PR.
+    const closed = p.state === "closed";
+    ensure(sha(p.head) && (closed || p.state === "open") &&
+      ((p.merged === false && p.merged_at === null) ||
+       (closed && p.merged === true && typeof p.merged_at === "string" &&
+        Number.isFinite(Date.parse(p.merged_at)) && sha(p.merge_commit_sha))),
+      "GitHub вернул неполные или противоречивые сведения о PR.");
+    // Never reinterpret a previously observed merge as a cancellation.
+    ensure(!j.divergence?.merge || (p.merged && p.merge_commit_sha === j.divergence.merge),
+      "GitHub ранее сообщил о слиянии. Сверьте историю PR и main вручную.");
+    if (p.head !== j.proof.sha) {
+      j.divergence = { head:p.head, merge:p.merged ? p.merge_commit_sha : undefined };
+      if (p.merged)
+        throw new Changed("PR слит с другим SHA. Сверьте коммиты PR и main вручную. Публикация не подтверждена.");
+      // Closure authorizes cancellation only, never publication of a new HEAD.
+      ensure(closed && j.recovery?.cancelling, closed
+        ? "PR закрыт с другим SHA. Для отмены проверьте закрытие."
+        : "PR открыт с другим SHA. Для отмены закройте его без слияния.");
+    }
+    if (p.merged) return { pr, merged: p.merge_commit_sha };
+    if (closed) throw new Closed("PR закрыт без слияния. Проверьте выпуск перед новой отправкой.");
     ensure(
       p.state === "open" && !p.draft && p.commits === 1 && p.baseSha === j.approval.base,
       "PR закрыт, изменён или требует новой проверки.",

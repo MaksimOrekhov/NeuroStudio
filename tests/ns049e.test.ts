@@ -159,7 +159,9 @@ for (const [scenario, expected] of Object.entries(scenarios))
             baseSha: base,
             commits: 1,
             changed_files: 2,
-            state: scenario === "closed" ? "closed" : "open",
+            number: pr,
+            state: merge || scenario === "closed" ? "closed" : "open",
+            merged_at: merge ? "2026-03-01T10:00:00Z" : null,
             merged: !!merge,
             merge_commit_sha: merge,
             mergeable: scenario !== "conflict",
@@ -234,7 +236,7 @@ for (const [scenario, expected] of Object.entries(scenarios))
       const j = jobs(db)[0];
       if (j.stage !== "live") assert.equal(j.links, undefined);
       if ((!n && scenario === "cancel") || (n === 1 && scenario === "cancel pushed"))
-        q.command(j.id, "cancel");
+        await q.command(j.id, "cancel");
       if (j.stage === "waiting" && mode === "manual") merge = merged;
       if (j.stage === "waiting" && scenario === "safe fallback") {
         assert.equal(j.mode, "auto");

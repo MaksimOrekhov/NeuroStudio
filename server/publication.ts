@@ -8,7 +8,10 @@ import { DraftError, draftSources } from "./draftSources.ts";
 import { verifyContract } from "./releaseAnalysis.ts";
 import { fingerprint, projection, Reviews } from "./releaseReview.ts";
 import { repository, Failure, runner } from "./publishing.ts";
-import { Changed, Stop, hash } from "./publicationGuard.ts";
+import { snapshot } from "./publicationReview.ts";
+import { beginRecovery, inspectRecovery, uncertainWrite } from "./publicationRecovery.ts";
+import { canResolve } from "../src/publication.ts";
+import { Changed, Closed, MainChanged, Stop, hash } from "./publicationGuard.ts";
 export { Changed, Stop, hash } from "./publicationGuard.ts";
 import { buildRelease, GitHub } from "./releaseRemote.ts";
 
@@ -30,23 +33,39 @@ export type Job = Progress & {
   polls: number;
   failures: number;
   cycles: number;
-  resume?: Stage;
+  snapshot?: ReturnType<typeof snapshot>;
+  slot?: string;
+  replaced?: boolean;
+  requestingPR?: boolean;
   proof?: Evidence;
+  divergence?: { head: string; merge?: string };
   pushed?: boolean;
 };
 const terminal = new Set<Stage>(["failed", "live", "cancelled", "review"]);
 export function initQueue(db: DatabaseSync) {
   db.exec(
+    "CREATE TABLE IF NOT EXISTS identities(id TEXT PRIMARY KEY,body TEXT NOT NULL);" +
     "CREATE TABLE IF NOT EXISTS publications(id TEXT PRIMARY KEY,draft TEXT,revision INTEGER,body TEXT,checksum TEXT,UNIQUE(draft,revision))",
   );
 }
-export function enqueue(db: DatabaseSync, d: ReleaseDraft, assignment: string, title: string) {
+// A renewed consent replaces the operation, not its position in the FIFO.
+function pending(all: Job[]) {
+  const order = new Map(all.map((j,i)=>[j.id,i]));
+  return all.filter(j=>!j.replaced && (!terminal.has(j.stage) || j.stage==="failed" || j.needsConsent || j.reconcile))
+    .sort((a,b)=>order.get(a.slot ?? a.id)! - order.get(b.slot ?? b.id)!);
+}
+export function enqueue(db: DatabaseSync, d: ReleaseDraft, assignment: string, title: string, review?: Review) {
   const approval = d.approval!,
     id = randomUUID(),
     now = Date.now();
   if (!approval.mode || hash(assignment) !== approval.assignmentHash)
     throw new DraftError("Подтвердите режим выпуска.");
+  const previous = pending(jobs(db)).find(x=>x.draftId===d.draftId);
+  if (previous && !previous.needsConsent) throw new DraftError("Выпуск уже в очереди.",409);
   const j: Job = {
+    snapshot: review && snapshot(review),
+    requestingPR: false,
+    slot: previous && (previous.slot ?? previous.id),
     id,
     draftId: d.draftId,
     title,
@@ -70,6 +89,10 @@ export function enqueue(db: DatabaseSync, d: ReleaseDraft, assignment: string, t
     body,
     hash(body),
   );
+  if (previous) {
+    previous.replaced = true;
+    save(db, previous);
+  }
   return id;
 }
 export function jobs(db: DatabaseSync): Job[] {
@@ -109,7 +132,7 @@ function save(db: DatabaseSync, j: Job) {
 export function lockedDrafts(db: DatabaseSync) {
   return new Set(
     jobs(db)
-      .filter((j) => !terminal.has(j.stage) || j.stage === "failed" || j.stage === "live")
+      .filter((j) => !terminal.has(j.stage) || j.stage === "failed" || j.stage === "live" || j.reconcile)
       .map((j) => j.draftId),
   );
 }
@@ -137,6 +160,19 @@ export class Queue {
   private task?: Promise<void>;
   private stopped = false;
   private storageError = false;
+  // A stale approval may be revoked behind another stale approval, but no
+  // publication or branch creation can pass the owner at the front.
+  private probeDone = new Set<string>();
+  private next() {
+    const line = pending(jobs(this.db)), first = line[0];
+    if (!first || first.recovery?.paused) return;
+    if (!terminal.has(first.stage)) return { job:first, probe:false };
+    if (!first.needsConsent) return;
+    const candidate = line.find(j=>!j.needsConsent);
+    if (candidate?.stage==="preparing" && !candidate.exposed &&
+        candidate.approval.base===first.approval.base && !this.probeDone.has(candidate.id))
+      return {job:candidate, probe:true};
+  }
   constructor(
     private db: DatabaseSync,
     private read: (id: string) => ReleaseDraft,
@@ -159,7 +195,7 @@ export class Queue {
         this.task = undefined;
         if (this.stopped || this.storageError) return;
         try {
-          const next = jobs(this.db).find((x) => !terminal.has(x.stage));
+          const next = this.next()?.job;
           if (next) this.timer = setTimeout(() => this.start(), Math.max(500, next.due - Date.now())).unref();
         } catch {
           // A damaged queue is reported by list(). Never run remote actions on unverified data.
@@ -170,48 +206,97 @@ export class Queue {
     this.stopped = true;
     clearTimeout(this.timer);
     this.active?.controller.abort();
-    await this.task;
+    await Promise.all([this.task, this.manualTask]);
     await this.reviews.close();
   }
   list(): Progress[] {
     if (this.storageError)
       throw new DraftError("Очередь остановлена. Проверьте локальную базу и перезапустите NeuroStudio.", 422);
-    return jobs(this.db)
-      .reverse()
-      .map(({ id, draftId, title, mode, stage, message, pr, ci, deployment, links, exposed, merged }) => ({
+    const all=jobs(this.db), line=pending(all);
+    const inQueue = new Set(line);
+    const history = all.reverse().filter(j => !j.replaced && !inQueue.has(j));
+    return [...line,...history].map((j,i)=>{
+      const { id, draftId, title, mode, stage, message, pr, ci, deployment, links, exposed, merged, resume }=j;
+      const waiting=i>0 && i<line.length;
+      const head=line[0];
+      return {
+        position:i<line.length ? i+1 : undefined,
+        blocker:waiting ? { id:head.id, draftId:head.draftId, title:head.title, stage:head.stage, pr:head.pr,
+          merged:head.merged, exposed:head.exposed, resume:head.resume, needsConsent:head.needsConsent } : undefined,
+        needsConsent:j.needsConsent,
+        reconcile:j.reconcile,
+        recovery:j.recovery,
+        branch:j.recovery ? j.branch : undefined,
+        resume,
         id,
         draftId,
         title,
         mode,
-        stage,
-        message,
+        stage: waiting ? "queued" : stage,
+        message: waiting ? undefined : message,
         pr,
         ci,
         deployment,
         links,
         exposed,
         merged,
-      }));
+      };
+    });
+  }
+  private manualTask?: Promise<void>;
+  private async checkNow(j: Job, action: string) {
+    if (this.active || this.manualTask || this.stopped)
+      throw new DraftError("Сверка уже выполняется. Обновите список.",409);
+    this.manualTask = this.tick(undefined, {id:j.id, action});
+    try {
+      await this.manualTask;
+      const saved = jobs(this.db).find(x => x.id === j.id);
+      if (saved?.recovery?.open && action === "cancel")
+        throw new DraftError(saved.message!,409);
+    } finally {
+      this.manualTask = undefined;
+    }
   }
   command(id: string, action: string) {
-    const j = jobs(this.db).find((x) => x.id === id);
-    if (!j) throw new DraftError("Операция не найдена.");
+    const all = jobs(this.db);
+    const j = all.find(x => x.id === id);
+    const stale = () => new DraftError("Состояние уже изменилось. Обновите список.",409);
+    if (!j || j.replaced || this.stopped || this.storageError) throw stale();
+    if (action === "verify" || action === "resolve") {
+      if (pending(all)[0]?.id !== id || !j.recovery?.paused ||
+          (action === "resolve" && !canResolve(j.recovery,j.pr))) throw stale();
+      return this.checkNow(j, action);
+    }
     if (action === "retry" && j.stage === "failed" && j.resume) {
       j.stage = j.resume;
       j.due = 0;
       j.polls = j.failures = j.cycles = 0;
       delete j.message;
       save(this.db, j);
-    } else if (action === "cancel" && !j.merged && (!terminal.has(j.stage) || j.stage === "failed")) {
-      if (this.active?.id === id) this.active.controller.abort();
-      this.finish(
-        j,
-        "cancelled",
-        j.exposed
-          ? "Ветка и файлы уже могут быть публичными. Проверьте PR и состояние слияния на GitHub."
-          : "Отправка остановлена.",
-      );
-    } else throw new DraftError("Состояние уже изменилось. Обновите список.", 409);
+      return;
+    }
+    if (action !== "cancel" || j.merged ||
+        (terminal.has(j.stage) && j.stage !== "failed" && !j.needsConsent && !j.reconcile)) throw stale();
+
+    if (j.recovery?.cancelling) {
+      if (j.recovery.open) return this.checkNow(j, action);
+      throw new DraftError("Отмена уже ожидает сверки с GitHub.",409);
+    }
+    const running = this.active?.id === id;
+    if (j.exposed || j.proof || j.requestingPR || j.pr || j.pushed || j.reconcile || j.recovery) {
+      // Persist cancellation BEFORE stopping in-flight I/O. Its late response
+      // cannot write over this state, and only the single worker can inspect it.
+      beginRecovery(j,true);
+      save(this.db,j);
+      if (running) {
+        this.active!.controller.abort();
+        return;
+      }
+      if (!this.active && pending(all)[0]?.id === id) return this.checkNow(j,action);
+      return;
+    }
+    if (running) this.active!.controller.abort();
+    this.finish(j,"cancelled","Отправка остановлена.");
   }
   private finish(j: Job, stage: Stage, message: string) {
     this.db.exec("BEGIN IMMEDIATE");
@@ -226,6 +311,10 @@ export class Queue {
           .prepare("UPDATE drafts SET body=?,checksum=?,revision=? WHERE id=?")
           .run(body, hash(body), d.revision, d.draftId);
       }
+      if (stage === "cancelled") delete j.needsConsent;
+      delete j.recovery;
+      if (j.needsConsent)
+        this.db.prepare("DELETE FROM identities WHERE id=? AND body=?").run(j.draftId,j.assignment);
       j.stage = stage;
       j.message = message;
       save(this.db, j);
@@ -254,7 +343,8 @@ export class Queue {
   protected async prepare(j: Job, signal: AbortSignal) {
     const { d, source } = await this.check(j, signal);
     await this.reviews.prepare(d, source.selectedBytes, j.assignment, signal, async (tree, folder, r) => {
-      if (r.reviewId !== j.approval.reviewId || r.base !== j.approval.base)
+      if (r.base !== j.approval.base) throw new MainChanged("Изменилась main. Подтвердите новый просмотр.");
+      if (r.reviewId !== j.approval.reviewId || (j.snapshot && !same(j.snapshot,snapshot(r))))
         throw new Changed("Результат проверки изменился.");
       await this.check(j, signal);
       const proof = await buildRelease(tree, folder, r, projection(d), signal);
@@ -266,35 +356,87 @@ export class Queue {
       signal.throwIfAborted();
       await this.remote.permissions(j, signal);
       signal.throwIfAborted();
-      j.proof = proof;
-      j.stage = "creating";
-      j.exposed = true;
-      save(this.db, j);
-      await this.remote.push(tree, j, signal);
-      signal.throwIfAborted();
-      j.pushed = true;
-      save(this.db, j);
+      await this.push(tree, j, proof, signal);
       await runner(signal)("git", ["switch", "--detach", r.base], tree, "workspace");
-    });
+    }, j.approval.base);
   }
-  async tick(now?: number) {
-    if (this.active) return;
-    const j = jobs(this.db).find((x) => !terminal.has(x.stage));
-    if (!j || j.due > (now ?? Date.now())) return;
+  protected async push(tree: string, j: Job, proof: Evidence, signal: AbortSignal) {
+    signal.throwIfAborted();
+    j.proof = proof;
+    j.stage = "creating";
+    j.exposed = true;
+    save(this.db, j);
+    await this.remote.push(tree, j, signal);
+    signal.throwIfAborted();
+    j.pushed = true;
+    save(this.db, j);
+  }
+  async tick(now?: number, requested?: {id:string; action:string}) {
+    if (this.active || this.stopped) return;
+    const next=requested ? {job:pending(jobs(this.db))[0],probe:false} : this.next();
+    const j=next?.job;
+    if (!j || (requested ? j.id !== requested.id : j.due > (now ?? Date.now()))) return;
     const controller = new AbortController(),
       s = controller.signal;
     this.active = { id: j.id, controller };
     const before = j.stage;
     try {
       delete j.message;
+      if (next.probe) {
+        this.probeDone.add(j.id);
+        try {
+          await this.remote.inspect(j,s);
+          await this.remote.permissions(j,s);
+        } catch(e) {
+          if (e instanceof MainChanged) throw e;
+        }
+        return;
+      }
+      if (!j.recovery && uncertainWrite(j)) beginRecovery(j,false);
+      if (j.recovery) {
+        const outcome = await inspectRecovery(j,this.remote,s,!!requested && requested.action !== "cancel",
+          requested?.action === "resolve",now);
+        if (s.aborted) return;
+        if (outcome === "cancel")
+          this.finish(j,"cancelled",j.divergence
+            ? "PR закрыт без слияния. Обнаружено расхождение SHA. Ветка и файлы могут оставаться публичными."
+            : "Отправка остановлена. Ветка и файлы могут оставаться публичными.");
+        else if (outcome === "closed")
+          this.finish(j,"review","PR закрыт без слияния. Проверьте выпуск перед новой отправкой.");
+        else save(this.db,j);
+        return;
+      }
       await this.advance(j, s);
+      if (s.aborted) return;
       j.failures = 0;
       j.polls = j.stage === before ? j.polls + 1 : 0;
       if (!terminal.has(j.stage) && j.polls >= (j.stage === "waiting" ? 120 : 24))
         throw new Stop("Время ожидания истекло. Повторите проверку.");
     } catch (e) {
       if (s.aborted) return;
+      if (j.recovery) throw e;
+      if (uncertainWrite(j)) {
+        beginRecovery(j,false);
+        save(this.db,j);
+        return;
+      }
       if (e instanceof Changed || (e instanceof DraftError && !e.message.includes("GitHub"))) {
+        if (j.merged) {
+          j.resume = "deploying";
+          j.stage = "failed";
+          j.message = e.message;
+          save(this.db,j);
+          return;
+        }
+        if (j.exposed && !(e instanceof Closed)) {
+          // Until GitHub proves closure, retain the evidence and lock the draft.
+          j.reconcile=true;
+          j.stage="review";
+          j.message=j.divergence ? e.message : e.message+" Проверьте PR. Закройте его без слияния либо проверьте итог слияния.";
+          save(this.db,j);
+          return;
+        }
+        if (e instanceof MainChanged) j.needsConsent=true;
         this.finish(j, "review", e.message);
         return;
       }
@@ -350,6 +492,7 @@ export class Queue {
       return;
     }
     const state = await g.inspect(j, s);
+    s.throwIfAborted();
     if (state.pr) j.pr = state.pr;
     if (state.merged) {
       j.merged = state.merged;
@@ -365,6 +508,10 @@ export class Queue {
     j.pushed = true;
     if (!state.pr) {
       await this.check(j, s);
+      await g.permissions(j,s);
+      s.throwIfAborted();
+      j.requestingPR = true;
+      save(this.db,j);
       j.pr = await g.create(j, s);
       j.stage = "checking";
       return;
