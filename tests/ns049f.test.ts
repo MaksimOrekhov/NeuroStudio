@@ -4,6 +4,8 @@ import { DatabaseSync } from "node:sqlite";
 import { Queue, enqueue, initQueue, jobs, hash } from "../server/publication.ts";
 import type { ReleaseDraft } from "../src/releaseDraft.ts";
 import { repository } from "../server/publishing.ts";
+import { GitHub } from "../server/releaseRemote.ts";
+import { Closed } from "../server/publicationGuard.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { measure, recordEdit, switchPhase, totals, type Phase } from "../src/pilot.ts";
@@ -83,17 +85,29 @@ for (const stage of ["preparing", "creating", "checking", "waiting", "deploying"
     const j = jobs(db)[0];
     j.stage = stage;
     j.exposed = stage !== "preparing";
+    if (j.exposed) {
+      j.pushed = true;
+      j.proof = {sha:"c".repeat(40)} as NonNullable<typeof j.proof>;
+    }
     if (stage !== "preparing" && stage !== "creating") j.pr = 12;
     if (stage === "deploying" || stage === "live") j.merged = "b".repeat(40);
     const body = JSON.stringify(j);
     db.prepare("UPDATE publications SET body=?,checksum=?").run(body, hash(body));
-    const q = new Queue(db, () => d, "", "");
+    let inspections = 0;
+    const q = new Queue(db, () => d, "", "", undefined, new class extends GitHub {
+      override async inspect() {
+        inspections++;
+        if (stage === "creating") return {head:j.proof!.sha};
+        throw new Closed("PR закрыт без слияния.");
+      }
+    }());
     try {
       if (j.merged) {
         assert.throws(() => q.command(j.id, "cancel"));
         assert.equal(jobs(db)[0].stage, stage);
       } else {
-        q.command(j.id, "cancel");
+        await q.command(j.id, "cancel");
+        assert.equal(inspections, j.exposed ? 1 : 0);
         assert.equal(d.approval, null);
         const after = q.list()[0];
         assert.equal(after.stage, "cancelled");

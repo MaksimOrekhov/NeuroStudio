@@ -143,11 +143,12 @@ export class GitHub {
       "/pulls?state=all&head=MaksimOrekhov:" + encodeURIComponent(j.branch),
       "map(.number)",
     );
-    ensure(pulls.length <= 1 && (!j.pr || j.pr === pulls[0]), "Состав Pull Request изменился.");
+    ensure(Array.isArray(pulls) && pulls.length <= 1 && (!j.pr || j.pr === pulls[0]), "Состав Pull Request изменился.");
     if (!pulls.length) {
       const refs = await this.api(s, "/git/matching-refs/heads/" + j.branch, "map({ref,sha:.object.sha})");
       ensure(
-        !refs.length || (refs.length === 1 && refs[0].ref === "refs/heads/" + j.branch && sha(refs[0].sha)),
+        Array.isArray(refs) && (!refs.length ||
+          (refs.length === 1 && refs[0].ref === "refs/heads/" + j.branch && sha(refs[0].sha))),
       );
       return { head: refs[0]?.sha };
     }
@@ -169,9 +170,9 @@ export class GitHub {
     // Retain the verified link even if subsequent base or file checks fail.
     j.pr = pr;
 
+    ensure(p.head === j.proof.sha, "Коммит PR изменён.");
     if (p.state === "closed" && p.merged === false)
       throw new Closed("PR закрыт без слияния. Проверьте выпуск перед новой отправкой.");
-    ensure(p.head === j.proof.sha, "Коммит PR изменён.");
     if (p.merged === true && sha(p.merge_commit_sha)) return { pr, merged: p.merge_commit_sha };
     if (p.merged === true) throw new Failure("github");
     ensure(

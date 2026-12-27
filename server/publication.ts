@@ -9,6 +9,8 @@ import { verifyContract } from "./releaseAnalysis.ts";
 import { fingerprint, projection, Reviews } from "./releaseReview.ts";
 import { repository, Failure, runner } from "./publishing.ts";
 import { snapshot } from "./publicationReview.ts";
+import { beginRecovery, inspectRecovery, uncertainWrite } from "./publicationRecovery.ts";
+import { canResolve } from "../src/publication.ts";
 import { Changed, Closed, MainChanged, Stop, hash } from "./publicationGuard.ts";
 export { Changed, Stop, hash } from "./publicationGuard.ts";
 import { buildRelease, GitHub } from "./releaseRemote.ts";
@@ -162,7 +164,7 @@ export class Queue {
   private probeDone = new Set<string>();
   private next() {
     const line = pending(jobs(this.db)), first = line[0];
-    if (!first) return;
+    if (!first || first.recovery?.paused) return;
     if (!terminal.has(first.stage)) return { job:first, probe:false };
     if (!first.needsConsent) return;
     const candidate = line.find(j=>!j.needsConsent);
@@ -203,7 +205,7 @@ export class Queue {
     this.stopped = true;
     clearTimeout(this.timer);
     this.active?.controller.abort();
-    await this.task;
+    await Promise.all([this.task, this.manualTask]);
     await this.reviews.close();
   }
   list(): Progress[] {
@@ -222,6 +224,8 @@ export class Queue {
           merged:head.merged, exposed:head.exposed, resume:head.resume, needsConsent:head.needsConsent } : undefined,
         needsConsent:j.needsConsent,
         reconcile:j.reconcile,
+        recovery:j.recovery,
+        branch:j.recovery ? j.branch : undefined,
         resume,
         id,
         draftId,
@@ -238,61 +242,60 @@ export class Queue {
       };
     });
   }
-  private async reconcile(j: Job) {
-    // Don't race an in-flight push/PR request. On an uncertain result keep the
-    // slot and proof until a fresh inspection establishes the outcome.
-    if (this.active?.id===j.id) throw new DraftError("Идёт проверка. Повторите через несколько секунд.",409);
-    let state;
+  private manualTask?: Promise<void>;
+  private async checkNow(j: Job, action: string) {
+    if (this.active || this.manualTask || this.stopped)
+      throw new DraftError("Сверка уже выполняется. Обновите список.",409);
+    this.manualTask = this.tick(undefined, {id:j.id, action});
     try {
-      state=await this.remote.inspect({...j},AbortSignal.timeout(15000));
-    } catch(e) {
-      if (!(e instanceof Closed))
-        throw new DraftError("Не удалось подтвердить закрытие PR. Проверьте GitHub и повторите.",409);
-    }
-    const current=jobs(this.db).find(x=>x.id===j.id);
-    if (!same(current,j) || this.active?.id===j.id)
-      throw new DraftError("Состояние изменилось. Обновите список.",409);
-    if (state?.merged) {
-      j.pr=state.pr;
-      j.merged=state.merged;
-      j.stage="deploying";
-      j.due=j.polls=j.failures=j.cycles=0;
-      delete j.reconcile;
-      delete j.message;
-      save(this.db,j);
-    } else if (state?.pr) {
-      throw new DraftError("PR открыт. Закройте его без слияния на GitHub и повторите проверку.",409);
-    } else {
-      delete j.reconcile;
-      this.finish(j,"cancelled","Отправка остановлена. Публичная ветка может сохраниться.");
+      await this.manualTask;
+      const saved = jobs(this.db).find(x => x.id === j.id);
+      if (saved?.recovery?.open && action === "cancel")
+        throw new DraftError(saved.message!,409);
+    } finally {
+      this.manualTask = undefined;
     }
   }
   command(id: string, action: string) {
-    const j = jobs(this.db).find((x) => x.id === id);
-    if (!j || j.replaced) throw new DraftError("Операция не найдена.");
+    const all = jobs(this.db);
+    const j = all.find(x => x.id === id);
+    const stale = () => new DraftError("Состояние уже изменилось. Обновите список.",409);
+    if (!j || j.replaced || this.stopped || this.storageError) throw stale();
+    if (action === "verify" || action === "resolve") {
+      if (pending(all)[0]?.id !== id || !j.recovery?.paused ||
+          (action === "resolve" && !canResolve(j.recovery,j.pr))) throw stale();
+      return this.checkNow(j, action);
+    }
     if (action === "retry" && j.stage === "failed" && j.resume) {
       j.stage = j.resume;
       j.due = 0;
       j.polls = j.failures = j.cycles = 0;
       delete j.message;
       save(this.db, j);
-    } else if (action === "cancel" && !j.merged &&
-        (!terminal.has(j.stage) || j.stage === "failed" || j.needsConsent || j.reconcile)) {
-      // Local-only operations have no commit proof. A persisted push intent
-      // or PR request can outlive the requesting process.
-      // Missing request marker on older rows means the PR outcome is unknown.
-      const uncertain = j.requestingPR !== false || j.pr || !j.pushed || this.active?.id === id;
-      if (j.reconcile || j.requestingPR || (j.proof && j.exposed && uncertain))
-        return this.reconcile(j);
-      if (this.active?.id === id) this.active.controller.abort();
-      this.finish(
-        j,
-        "cancelled",
-        j.exposed
-          ? "Ветка и файлы уже могут быть публичными. Проверьте PR и состояние слияния на GitHub."
-          : "Отправка остановлена.",
-      );
-    } else throw new DraftError("Состояние уже изменилось. Обновите список.", 409);
+      return;
+    }
+    if (action !== "cancel" || j.merged ||
+        (terminal.has(j.stage) && j.stage !== "failed" && !j.needsConsent && !j.reconcile)) throw stale();
+
+    if (j.recovery?.cancelling) {
+      if (j.recovery.open) return this.checkNow(j, action);
+      throw new DraftError("Отмена уже ожидает сверки с GitHub.",409);
+    }
+    const running = this.active?.id === id;
+    if (j.exposed || j.proof || j.requestingPR || j.pr || j.pushed || j.reconcile || j.recovery) {
+      // Persist cancellation BEFORE stopping in-flight I/O. Its late response
+      // cannot write over this state, and only the single worker can inspect it.
+      beginRecovery(j,true);
+      save(this.db,j);
+      if (running) {
+        this.active!.controller.abort();
+        return;
+      }
+      if (!this.active && pending(all)[0]?.id === id) return this.checkNow(j,action);
+      return;
+    }
+    if (running) this.active!.controller.abort();
+    this.finish(j,"cancelled","Отправка остановлена.");
   }
   private finish(j: Job, stage: Stage, message: string) {
     this.db.exec("BEGIN IMMEDIATE");
@@ -308,6 +311,7 @@ export class Queue {
           .run(body, hash(body), d.revision, d.draftId);
       }
       if (stage === "cancelled") delete j.needsConsent;
+      delete j.recovery;
       if (j.needsConsent)
         this.db.prepare("DELETE FROM identities WHERE id=? AND body=?").run(j.draftId,j.assignment);
       j.stage = stage;
@@ -351,22 +355,26 @@ export class Queue {
       signal.throwIfAborted();
       await this.remote.permissions(j, signal);
       signal.throwIfAborted();
-      j.proof = proof;
-      j.stage = "creating";
-      j.exposed = true;
-      save(this.db, j);
-      await this.remote.push(tree, j, signal);
-      signal.throwIfAborted();
-      j.pushed = true;
-      save(this.db, j);
+      await this.push(tree, j, proof, signal);
       await runner(signal)("git", ["switch", "--detach", r.base], tree, "workspace");
     }, j.approval.base);
   }
-  async tick(now?: number) {
+  protected async push(tree: string, j: Job, proof: Evidence, signal: AbortSignal) {
+    signal.throwIfAborted();
+    j.proof = proof;
+    j.stage = "creating";
+    j.exposed = true;
+    save(this.db, j);
+    await this.remote.push(tree, j, signal);
+    signal.throwIfAborted();
+    j.pushed = true;
+    save(this.db, j);
+  }
+  async tick(now?: number, requested?: {id:string; action:string}) {
     if (this.active || this.stopped) return;
-    const next=this.next();
+    const next=requested ? {job:pending(jobs(this.db))[0],probe:false} : this.next();
     const j=next?.job;
-    if (!j || j.due > (now ?? Date.now())) return;
+    if (!j || (requested ? j.id !== requested.id : j.due > (now ?? Date.now()))) return;
     const controller = new AbortController(),
       s = controller.signal;
     this.active = { id: j.id, controller };
@@ -383,13 +391,32 @@ export class Queue {
         }
         return;
       }
+      if (!j.recovery && uncertainWrite(j)) beginRecovery(j,false);
+      if (j.recovery) {
+        const outcome = await inspectRecovery(j,this.remote,s,!!requested && requested.action !== "cancel",
+          requested?.action === "resolve",now);
+        if (s.aborted) return;
+        if (outcome === "cancel")
+          this.finish(j,"cancelled","Отправка остановлена. Ветка и файлы могут оставаться публичными.");
+        else if (outcome === "closed")
+          this.finish(j,"review","PR закрыт без слияния. Проверьте выпуск перед новой отправкой.");
+        else save(this.db,j);
+        return;
+      }
       await this.advance(j, s);
+      if (s.aborted) return;
       j.failures = 0;
       j.polls = j.stage === before ? j.polls + 1 : 0;
       if (!terminal.has(j.stage) && j.polls >= (j.stage === "waiting" ? 120 : 24))
         throw new Stop("Время ожидания истекло. Повторите проверку.");
     } catch (e) {
       if (s.aborted) return;
+      if (j.recovery) throw e;
+      if (uncertainWrite(j)) {
+        beginRecovery(j,false);
+        save(this.db,j);
+        return;
+      }
       if (e instanceof Changed || (e instanceof DraftError && !e.message.includes("GitHub"))) {
         if (j.merged) {
           j.resume = "deploying";
@@ -462,6 +489,7 @@ export class Queue {
       return;
     }
     const state = await g.inspect(j, s);
+    s.throwIfAborted();
     if (state.pr) j.pr = state.pr;
     if (state.merged) {
       j.merged = state.merged;

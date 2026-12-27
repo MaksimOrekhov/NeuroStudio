@@ -234,7 +234,7 @@ for (const [scenario, expected] of Object.entries(scenarios))
       const j = jobs(db)[0];
       if (j.stage !== "live") assert.equal(j.links, undefined);
       if ((!n && scenario === "cancel") || (n === 1 && scenario === "cancel pushed"))
-        q.command(j.id, "cancel");
+        await q.command(j.id, "cancel");
       if (j.stage === "waiting" && mode === "manual") merge = merged;
       if (j.stage === "waiting" && scenario === "safe fallback") {
         assert.equal(j.mode, "auto");

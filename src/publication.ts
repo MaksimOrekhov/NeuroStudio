@@ -3,6 +3,7 @@ export const pullRequestUrl = (pr: number) => "https://github.com/" + repository
 
 export const stages = {
   queued: "В очереди",
+  reconciling: "Сверка с GitHub",
   preparing: "Подготовка выпуска",
   creating: "Создание Pull Request",
   checking: "Проверки GitHub Actions (CI)",
@@ -14,6 +15,17 @@ export const stages = {
   review: "Нужна повторная проверка",
 };
 export type Stage = keyof typeof stages;
+export interface Recovery {
+  operation: "push" | "create" | "branch";
+  cancelling: boolean;
+  attempts: number;
+  absent: number;
+  paused: boolean;
+  open?: boolean;
+}
+export function canResolve(r: Recovery, pr?: number) {
+  return r.paused && r.cancelling && r.absent >= 2 && !pr;
+}
 export interface Progress {
   id: string;
   draftId: string;
@@ -25,6 +37,8 @@ export interface Progress {
   resume?: Stage;
   needsConsent?: boolean;
   reconcile?: boolean;
+  recovery?: Recovery;
+  branch?: string;
   message?: string;
   ci?: string;
   deployment?: string;
