@@ -83,7 +83,7 @@ export async function inspectRecovery(
     if (e instanceof Closed) return r.cancelling ? "cancel" : "closed";
     r.absent = 0;
     const reason = e instanceof Changed || e instanceof Failure ? e.message : "GitHub недоступен.";
-    const action = e instanceof Changed && j.pr ? " Откройте PR и проверьте его перед отменой." : "";
+    const action = e instanceof Changed && j.pr && !j.divergence ? " Откройте PR и проверьте его перед отменой." : "";
     wait(reason + action, e instanceof Changed);
   }
   return "save";

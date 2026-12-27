@@ -38,6 +38,7 @@ export type Job = Progress & {
   replaced?: boolean;
   requestingPR?: boolean;
   proof?: Evidence;
+  divergence?: { head: string; merge?: string };
   pushed?: boolean;
 };
 const terminal = new Set<Stage>(["failed", "live", "cancelled", "review"]);
@@ -397,7 +398,9 @@ export class Queue {
           requested?.action === "resolve",now);
         if (s.aborted) return;
         if (outcome === "cancel")
-          this.finish(j,"cancelled","Отправка остановлена. Ветка и файлы могут оставаться публичными.");
+          this.finish(j,"cancelled",j.divergence
+            ? "PR закрыт без слияния. Обнаружено расхождение SHA. Ветка и файлы могут оставаться публичными."
+            : "Отправка остановлена. Ветка и файлы могут оставаться публичными.");
         else if (outcome === "closed")
           this.finish(j,"review","PR закрыт без слияния. Проверьте выпуск перед новой отправкой.");
         else save(this.db,j);
@@ -429,7 +432,7 @@ export class Queue {
           // Until GitHub proves closure, retain the evidence and lock the draft.
           j.reconcile=true;
           j.stage="review";
-          j.message=e.message+" Проверьте PR. Закройте его без слияния либо проверьте итог слияния.";
+          j.message=j.divergence ? e.message : e.message+" Проверьте PR. Закройте его без слияния либо проверьте итог слияния.";
           save(this.db,j);
           return;
         }

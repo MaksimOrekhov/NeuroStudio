@@ -326,7 +326,8 @@ test("main changes during reconciliation, an open PR blocks until the verified m
       if(path.startsWith("/pulls?")) return visible?[33]:[];
       if(path.startsWith("/git/"))return [{ref:"refs/heads/"+f.first().branch,sha:head}];
       assert.equal(path,"/pulls/33");
-      return {repo:repository,target:repository,branch:f.first().branch,head,base:"main",
+      return {number:33,merged_at:merged?"2026-03-01T10:00:00Z":null,
+        repo:repository,target:repository,branch:f.first().branch,head,base:"main",
         baseSha:"4".repeat(40),state:merged?"closed":"open",merged,merge_commit_sha:merged?merge:null,
         commits:1,draft:false};
     }
