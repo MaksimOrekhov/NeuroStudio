@@ -298,9 +298,17 @@ export function draftRoutes(app: FastifyInstance, dir: string, batches: string, 
   app.post("/api/publications",async(req,reply)=>{
    if(req.headers.origin!=="http://"+req.headers.host)return reply.code(403).send()
    try{
-    const {action,id}=req.body as {action:string;id:string}
+    const {action,id,token}=req.body as {action:string;id:string;token?:string}
     if(!exists()&&!queue&&action==="list")return []
     initialize((await import("node:sqlite")).DatabaseSync)
+    if(["preview","apply","archive"].includes(action)){
+      try{return await queue!.auditPublication(id,action,token)}
+      catch(e){
+        const {Changed}=await import("./publicationGuard.ts");
+        return reply.code(409).send({message:e instanceof Changed || e instanceof DraftError ? e.message :
+          "Не удалось подтвердить публикацию. Проверьте GitHub и Pages, затем повторите сверку."})
+      }
+    }
     if(action!=="list"){await queue!.command(id,action);queue!.start()}
     return queue!.list()
    }catch(e){return reply.code(409).send({message:e instanceof DraftError?e.message:"Не удалось прочитать очередь."})}

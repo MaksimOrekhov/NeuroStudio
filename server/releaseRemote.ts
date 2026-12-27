@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { catalogDifference, validateEvidence } from "./releaseEvidence.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readFile, writeFile } from "node:fs/promises";
@@ -137,7 +139,7 @@ export class GitHub {
       "github",
     );
   }
-  async inspect(j: Job, s: AbortSignal): Promise<State> {
+  private async lookup(j: Job, s: AbortSignal) {
     const pulls = await this.api(
       s,
       "/pulls?state=all&head=MaksimOrekhov:" + encodeURIComponent(j.branch),
@@ -150,7 +152,7 @@ export class GitHub {
         Array.isArray(refs) && (!refs.length ||
           (refs.length === 1 && refs[0].ref === "refs/heads/" + j.branch && sha(refs[0].sha))),
       );
-      return { head: refs[0]?.sha };
+      return { branchHead: refs[0]?.sha };
     }
     const pr = pulls[0];
     ensure(Number.isSafeInteger(pr) && pr > 0);
@@ -160,7 +162,7 @@ export class GitHub {
       'select(has("merged_at")) | {number,state,merged,merged_at,merge_commit_sha,mergeable,mergeable_state,draft,commits,changed_files,head:.head.sha,branch:.head.ref,repo:.head.repo.full_name,base:.base.ref,target:.base.repo.full_name,baseSha:.base.sha}',
     );
     ensure(
-      j.proof && sha(j.proof.sha) && j.approval.repository === repository &&
+      j.approval.repository === repository &&
         j.branch === "release/" + j.id && p?.number === pr &&
         p.repo === repository &&
         p.target === repository &&
@@ -168,9 +170,6 @@ export class GitHub {
         p.branch === j.branch,
       "Цель или коммит PR изменён.",
     );
-    // Retain the verified link even if subsequent base or file checks fail.
-    j.pr = pr;
-
     // Only the identified PR can prove closure. Before a merge, GitHub may
     // populate merge_commit_sha with a test commit even for an unmerged PR.
     const closed = p.state === "closed";
@@ -179,6 +178,14 @@ export class GitHub {
        (closed && p.merged === true && typeof p.merged_at === "string" &&
         Number.isFinite(Date.parse(p.merged_at)) && sha(p.merge_commit_sha))),
       "GitHub вернул неполные или противоречивые сведения о PR.");
+    return { pr, p, closed };
+  }
+
+  async inspect(j: Job, s: AbortSignal): Promise<State> {
+    const {pr,p,closed,branchHead} = await this.lookup(j,s);
+    if (!pr) return {head:branchHead};
+    ensure(j.proof && sha(j.proof.sha));
+    j.pr = pr;
     // Never reinterpret a previously observed merge as a cancellation.
     ensure(!j.divergence?.merge || (p.merged && p.merge_commit_sha === j.divergence.merge),
       "GitHub ранее сообщил о слиянии. Сверьте историю PR и main вручную.");
@@ -284,9 +291,69 @@ export class GitHub {
     if (!res.ok) throw new Error();
     return res;
   }
-  async live(j: Job, s: AbortSignal): Promise<Live> {
+  private async latestPages(s:AbortSignal) {
+    const runs=await this.api(s,"/actions/workflows/quality.yml/runs?branch=main&event=push&status=success&per_page=1",
+      ".workflow_runs | map({id,status,conclusion,head_sha})");
+    const run=runs[0];
+    ensure(run?.status==="completed" && run.conclusion==="success" && Number.isSafeInteger(run.id) && sha(run.head_sha),
+      "Нет подтверждённого развёртывания Pages.");
+    return {deployment:run.id as number,revision:run.head_sha as string};
+  }
+  // Independent evidence path. It cannot authorize push, create or merge.
+  async published(j: Job, s: AbortSignal) {
+    ensure(j.pr && j.exposed, "Нет подтверждённого номера PR.");
+    const {p,pr} = await this.lookup(j,s);
+    ensure(pr === j.pr && p.merged && (!j.merged || j.merged === p.merge_commit_sha) &&
+      (!j.divergence?.merge || j.divergence.merge === p.merge_commit_sha),
+      "Слияние этого PR не подтверждено. Проверьте номер, ветку и состояние PR.");
+    const merge:string = p.merge_commit_sha, head:string = p.head;
+    const main:string = await this.api(s,"/branches/main",".commit.sha");
+    ensure(sha(main) && (merge===main || await this.api(s,"/compare/"+merge+"..."+main,".status")==="ahead"),
+      "Слияние отсутствует в main.");
+    const identity = {head,merge,main,revision:undefined as string|undefined,deployment:undefined as number|undefined};
+    try {
+      const proof = j.proof;
+      ensure(proof && sha(proof.sha),"Нет исходного proof. Сверьте выпуск вручную.");
+      validateEvidence(proof);
+      ensure(proof.sha===head || await this.api(s,"/compare/"+proof.sha+"..."+head,".status")==="ahead",
+        "Исходный коммит не входит в историю HEAD этого PR.");
+      // A newer main can still be building. Pin the latest successful Pages
+      // run and require the exact same release across all three revisions.
+      const pages=await this.latestPages(s);
+      Object.assign(identity,pages);
+      ensure(pages.revision===main || await this.api(s,"/compare/"+pages.revision+"..."+main,".status")==="ahead",
+        "Ревизия сайта не входит в main.");
+      const blobs = new Map<string,string>();
+      for (const rev of new Set([merge,main,pages.revision])) {
+        const data = await this.api(s,"/contents/"+index+"?ref="+rev,".content");
+        const catalog = JSON.parse(Buffer.from(data,"base64").toString());
+        const id = Reflect.get(proof.entry.release,"id");
+        const matches = catalog.filter((x:any)=>x.release.id===id);
+        ensure(matches.length===1,"Каталог "+rev.slice(0,8)+" содержит записей выпуска — "+matches.length);
+        if (!same(matches[0],proof.entry))
+          throw new Changed("Каталог "+rev.slice(0,8)+" отличается от proof. Проверьте "+catalogDifference(proof.entry,matches[0])+".");
+        const tree = await this.api(s,"/git/trees/"+rev+"?recursive=1",
+          '{truncated,tree:[.tree[]|select(.path|startswith("app/public/releases/'+id+'/"))|{type,path,sha}]}');
+        ensure(tree.truncated===false && tree.tree.length===proof.assets.length,"Отличается состав WebP в "+rev.slice(0,8));
+        for (const a of proof.assets) {
+          const file=tree.tree.find((x:any)=>x.path==="app/public/"+a.url.slice(2));
+          ensure(file?.type==="blob" && sha(file.sha) && (!blobs.has(a.url)||blobs.get(a.url)===file.sha),
+            "Отличается WebP "+a.url+" в "+rev.slice(0,8));
+          blobs.set(a.url,file.sha);
+        }
+      }
+      const result=await this.live({...j,merged:merge},s,{main,blobs,...pages});
+      return {...identity,...result};
+    } catch (e) {
+      s.throwIfAborted();
+      if (e instanceof Changed || e instanceof Stop) return {...identity,message:e.message,links:undefined};
+      throw e;
+    }
+  }
+
+  async live(j: Job, s: AbortSignal, audit?: {main:string;revision:string;deployment:number;blobs:Map<string,string>}): Promise<Live> {
     const proof = j.proof!,
-      rev = await this.api(s, "/branches/main", ".commit.sha");
+      rev = audit?.revision ?? await this.api(s, "/branches/main", ".commit.sha");
     ensure(sha(rev) && sha(j.merged));
     if (rev !== j.merged && (await this.api(s, "/compare/" + j.merged + "..." + rev, ".status")) !== "ahead")
       throw new Stop("Слияние отсутствует в main.");
@@ -298,7 +365,7 @@ export class GitHub {
     const run = runs[0];
     if (!run || run.head_sha !== rev || run.status !== "completed")
       return { message: "Ожидаем обновление Pages" };
-    ensure(Number.isSafeInteger(run.id));
+    ensure(Number.isSafeInteger(run.id) && (!audit || run.id===audit.deployment));
     if (run.conclusion !== "success")
       throw new Stop("Сбой deployment. Проверьте Actions и повторите проверку.");
     const jobs = await this.api(
@@ -338,8 +405,15 @@ export class GitHub {
         .catch(() => null);
       if (!bytes || bytes.length !== a.bytes || hash(bytes) !== a.sha256)
         return { message: "Часть изображений недоступна или изменилась" };
+      if (audit) {
+        const blob=createHash("sha1").update("blob "+bytes.length+"\0").update(bytes).digest("hex");
+        ensure(blob===audit.blobs.get(a.url),"WebP на сайте отличается от Git. Проверьте "+a.url);
+      }
     }
-    if ((await this.api(s, "/branches/main", ".commit.sha")) !== rev)
+    if (audit && (!same(await this.latestPages(s),{deployment:audit.deployment,revision:rev}) ||
+        (await (await this.get("revision.json?check="+rev,s)).json()).revision!==rev))
+      return {message:"Сайт обновился. Повторите сверку."};
+    if ((await this.api(s, "/branches/main", ".commit.sha")) !== (audit?.main ?? rev))
       return { message: "Проверяем более новую версию сайта" };
     return {
       message: rev === j.merged ? "Pages проверен" : "Проверена более новая версия сайта",

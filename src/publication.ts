@@ -10,6 +10,7 @@ export const stages = {
   waiting: "Ожидает ручного слияния",
   deploying: "Проверка Pages и Live",
   live: "Опубликовано",
+  archived: "Отслеживание завершено без подтверждения Live",
   failed: "Ошибка публикации",
   cancelled: "Отменено",
   review: "Нужна повторная проверка",
@@ -32,6 +33,7 @@ export interface Progress {
   title: string;
   mode: "manual" | "auto";
   stage: Stage;
+  paused?: boolean;
   position?: number;
   blocker?: Pick<Progress, "id" | "draftId" | "title" | "stage" | "pr" | "merged" | "exposed" | "resume" | "needsConsent">;
   resume?: Stage;
