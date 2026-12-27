@@ -15,7 +15,36 @@ let failures = 0,
   timer: number,
   closed = false,
   seq = 0;
+const auditing=ref(false);
+async function audit(j:Progress) {
+  if(busy.value)return;
+  busy.value=true;
+  auditing.value=true;
+  ++seq;
+  window.clearTimeout(timer);
+  const request=async(action:string,token?:string)=>{
+    const res=await fetch("/api/publications",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({id:j.id,action,token}),signal:AbortSignal.timeout(185000)});
+    const data=await res.json();
+    if(!res.ok)throw Error(data.message);
+    return data;
+  };
+  try{
+    const p=await request("preview");
+    if(closed)return;
+    const message=j.title+" · PR #"+j.pr+"\n"+p.message+"\nHEAD "+p.head+"\nMerge "+p.merge+"\nmain "+p.main+"\n";
+    if(confirm(message+(p.live
+      ?"Содержимое и Live совпадают. Отметить опубликованным и приостановить очередь?"
+      :"Слияние подтверждено, Live не подтверждён. Завершить отслеживание без отметки публикации? Черновик останется заблокирован, очередь остановится. Для повторной сверки нажмите «Отмена»."))){
+      if(!p.live && !confirm("Завершить отслеживание без Live окончательно? Отменить это действие в приложении нельзя."))return;
+      await request(p.live?"apply":"archive",p.token);
+      window.dispatchEvent(new Event("publication"));
+    }
+  } catch(e) { if(!closed) alert(e instanceof Error?e.message:"Повторите сверку."); }
+  finally { auditing.value=false; busy.value=false; if(!closed)void refresh(); }
+}
 async function refresh(action = "list", id?: string) {
+  if(action==="resumeQueue"&&!confirm("Возобновить обработку очереди? Первый выпуск может быть отправлен."))return;
   if (busy.value) return;
   const token = ++seq;
   window.clearTimeout(timer);
@@ -52,7 +81,7 @@ async function refresh(action = "list", id?: string) {
   }
 }
 function active(j: Progress) {
-  return !["failed", "live", "cancelled", "review"].includes(j.stage);
+  return !["failed", "live", "cancelled", "review","archived"].includes(j.stage);
 }
 const operations = {push:"отправку ветки", create:"создание PR", branch:"состояние ветки и PR"};
 const search = (branch: string) =>
@@ -89,6 +118,7 @@ async function copy(url: string) {
 </script>
 <template>
   <div v-if="error || shown.length" class="publications">
+    <p v-if="auditing" role="status">Сверяем PR, каталог и файлы на сайте…</p>
     <p v-if="error" role="alert">{{ error }} <button class="link" @click="listen">Обновить</button></p>
     <article v-for="j in shown" :key="j.id">
       <div>
@@ -97,6 +127,12 @@ async function copy(url: string) {
       <strong role="status">
         {{ j.position ? "№ " + j.position + " · " : "" }}{{ j.needsConsent && !j.blocker ? "Нужно подтверждение" : stages[j.stage] }}
       </strong>
+      <template v-if="j.paused && j.position===1">
+        <b>Очередь на паузе</b>
+        <button class="btn sm" :disabled="busy" @click="refresh('resumeQueue',j.id)">Возобновить очередь</button>
+      </template>
+      <button v-if="j.position && j.pr && j.exposed && !j.needsConsent" class="link" :disabled="busy"
+        @click="audit(j)">Сверить публикацию с сайтом</button>
       <template v-if="j.blocker">
         <span>Ждёт «{{ j.blocker.title }}» · {{ j.blocker.needsConsent ? "Нужно подтверждение" : stages[j.blocker.stage] }}
           {{ j.blocker.resume && j.blocker.stage === 'failed' ? "· " + stages[j.blocker.resume] : "" }}
@@ -154,7 +190,7 @@ async function copy(url: string) {
         {{ j.reconcile ? "Проверить закрытие или слияние" : j.exposed ? "Остановить автоматизацию" : "Отменить" }}
       </button>
       <button
-        v-if="!j.reconcile && !active(j) && j.stage !== 'failed' && j.stage !== 'live'"
+        v-if="!j.reconcile && !active(j) && j.stage !== 'failed' && j.stage !== 'live' && j.stage !== 'archived'"
         class="link"
         @click="$emit('open', j.draftId)"
       >

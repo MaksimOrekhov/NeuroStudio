@@ -9,6 +9,7 @@ import { verifyContract } from "./releaseAnalysis.ts";
 import { fingerprint, projection, Reviews } from "./releaseReview.ts";
 import { repository, Failure, runner } from "./publishing.ts";
 import { snapshot } from "./publicationReview.ts";
+import { recover } from "./recoverPublished.ts";
 import { beginRecovery, inspectRecovery, uncertainWrite } from "./publicationRecovery.ts";
 import { canResolve } from "../src/publication.ts";
 import { Changed, Closed, MainChanged, Stop, hash } from "./publicationGuard.ts";
@@ -38,12 +39,14 @@ export type Job = Progress & {
   replaced?: boolean;
   requestingPR?: boolean;
   proof?: Evidence;
+  decision?: {at:string; previous:Stage; priorMessage?:string; recovery?:Job["recovery"]; head:string; merge:string; main:string; revision?:string; deployment?:number; reason:string; token:string};
   divergence?: { head: string; merge?: string };
   pushed?: boolean;
 };
-const terminal = new Set<Stage>(["failed", "live", "cancelled", "review"]);
+const terminal = new Set<Stage>(["failed", "live", "cancelled", "review","archived"]);
 export function initQueue(db: DatabaseSync) {
   db.exec(
+    "CREATE TABLE IF NOT EXISTS publication_pause(singleton INTEGER PRIMARY KEY CHECK(singleton=1));"+
     "CREATE TABLE IF NOT EXISTS identities(id TEXT PRIMARY KEY,body TEXT NOT NULL);" +
     "CREATE TABLE IF NOT EXISTS publications(id TEXT PRIMARY KEY,draft TEXT,revision INTEGER,body TEXT,checksum TEXT,UNIQUE(draft,revision))",
   );
@@ -124,7 +127,7 @@ export function jobs(db: DatabaseSync): Job[] {
       );
     });
 }
-function save(db: DatabaseSync, j: Job) {
+export function save(db: DatabaseSync, j: Job) {
   j.updated = Date.now();
   const body = JSON.stringify(j);
   db.prepare("UPDATE publications SET body=?,checksum=? WHERE id=?").run(body, hash(body), j.id);
@@ -132,7 +135,7 @@ function save(db: DatabaseSync, j: Job) {
 export function lockedDrafts(db: DatabaseSync) {
   return new Set(
     jobs(db)
-      .filter((j) => !terminal.has(j.stage) || j.stage === "failed" || j.stage === "live" || j.reconcile)
+      .filter((j) => !terminal.has(j.stage) || j.stage === "failed" || j.stage === "live" || j.stage === "archived" || j.reconcile)
       .map((j) => j.draftId),
   );
 }
@@ -163,7 +166,9 @@ export class Queue {
   // A stale approval may be revoked behind another stale approval, but no
   // publication or branch creation can pass the owner at the front.
   private probeDone = new Set<string>();
+  paused() { return !!this.db.prepare("SELECT 1 FROM publication_pause").get(); }
   private next() {
+    if (this.paused()) return;
     const line = pending(jobs(this.db)), first = line[0];
     if (!first || first.recovery?.paused) return;
     if (!terminal.has(first.stage)) return { job:first, probe:false };
@@ -206,13 +211,15 @@ export class Queue {
     this.stopped = true;
     clearTimeout(this.timer);
     this.active?.controller.abort();
-    await Promise.all([this.task, this.manualTask]);
+    this.auditController?.abort();
+    await Promise.all([this.task, this.manualTask,this.audit?.catch(()=>{})]);
     await this.reviews.close();
   }
   list(): Progress[] {
     if (this.storageError)
       throw new DraftError("Очередь остановлена. Проверьте локальную базу и перезапустите NeuroStudio.", 422);
     const all=jobs(this.db), line=pending(all);
+    const paused=this.paused();
     const inQueue = new Set(line);
     const history = all.reverse().filter(j => !j.replaced && !inQueue.has(j));
     return [...line,...history].map((j,i)=>{
@@ -220,6 +227,7 @@ export class Queue {
       const waiting=i>0 && i<line.length;
       const head=line[0];
       return {
+        paused: paused || undefined,
         position:i<line.length ? i+1 : undefined,
         blocker:waiting ? { id:head.id, draftId:head.draftId, title:head.title, stage:head.stage, pr:head.pr,
           merged:head.merged, exposed:head.exposed, resume:head.resume, needsConsent:head.needsConsent } : undefined,
@@ -243,6 +251,21 @@ export class Queue {
       };
     });
   }
+  private audit?: ReturnType<typeof recover>;
+  private auditController?:AbortController;
+  async auditPublication(id:string,action:string,token?:string) {
+    if(this.active || this.manualTask || this.audit || this.stopped || this.storageError)
+      throw new DraftError("Сейчас выполняется проверка. Повторите позже.",409);
+    this.auditController=new AbortController();
+    try {
+      this.audit=recover(this.db,this.remote,id,action,token,
+        AbortSignal.any([this.auditController.signal,AbortSignal.timeout(180000)]));
+      return await this.audit;
+    }finally{
+      this.audit=undefined;
+      this.auditController=undefined;
+    }
+  }
   private manualTask?: Promise<void>;
   private async checkNow(j: Job, action: string) {
     if (this.active || this.manualTask || this.stopped)
@@ -261,7 +284,11 @@ export class Queue {
     const all = jobs(this.db);
     const j = all.find(x => x.id === id);
     const stale = () => new DraftError("Состояние уже изменилось. Обновите список.",409);
-    if (!j || j.replaced || this.stopped || this.storageError) throw stale();
+    if (!j || j.replaced || this.stopped || this.storageError || this.audit) throw stale();
+    if(action==="resumeQueue" && this.paused() && pending(all)[0]?.id===id && !this.active){
+      this.db.exec("DELETE FROM publication_pause");
+      return;
+    }
     if (action === "verify" || action === "resolve") {
       if (pending(all)[0]?.id !== id || !j.recovery?.paused ||
           (action === "resolve" && !canResolve(j.recovery,j.pr))) throw stale();
@@ -372,7 +399,7 @@ export class Queue {
     save(this.db, j);
   }
   async tick(now?: number, requested?: {id:string; action:string}) {
-    if (this.active || this.stopped) return;
+    if (this.active || this.stopped || this.audit) return;
     const next=requested ? {job:pending(jobs(this.db))[0],probe:false} : this.next();
     const j=next?.job;
     if (!j || (requested ? j.id !== requested.id : j.due > (now ?? Date.now()))) return;
