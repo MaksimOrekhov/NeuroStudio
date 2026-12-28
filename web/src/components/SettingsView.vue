@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { resolutions } from "../../../src/resolution";
 import { onMounted, toRef } from "vue";
 import { AUTO_MIX_MODELS } from "../../../src/imageModels";
 import { modelName, modelById } from "../models";
@@ -41,7 +42,12 @@ function restore() {
         <section class="panel" aria-labelledby="section-title">
           <h2 tabindex="-1" id="section-title">{{ sections[section] }}</h2>
           <div v-if="section === 'generation'" class="generation">
-            <p class="intro">Размер, кадры и варианты теперь <button class="link" @click="go('create')">на экране создания</button>.</p>
+            <label>Размер
+              <select v-model="form.resolutionProfile" class="resolution">
+                <option v-for="({ name, width, height }, id) in resolutions" :key="id" :value="id">{{ name }} · {{ width }} × {{ height }}</option>
+              </select>
+            </label>
+            <p class="intro">Кадры и варианты <button class="link" @click="go('create')">на экране создания</button>.</p>
             <template v-if="app.status?.director !== 'classic'">
               <label>Планирование
                 <select v-model="planner.mode" class="resolution">

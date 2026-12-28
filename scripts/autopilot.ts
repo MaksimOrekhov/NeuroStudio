@@ -6,7 +6,8 @@ import { planningHistory } from "../server/collections.ts";
 import { creativeMemory, MEMORY_LIMIT, saveCreativeMemory } from "../src/creativeMemory.ts";
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
-import { ComfyClient, loadWorkflow } from "../src/comfy.ts";
+import { parseResolutionProfile, resolutions } from "../src/resolution.ts";
+import { ComfyClient, loadWorkflow, withResolution } from "../src/comfy.ts";
 import { skillVersion } from "../src/animaSkill.ts";
 import { CodexError, directorMode, generatePlan } from "../src/codex.ts";
 import { buildJobs, runCollection, slugify } from "../src/collection.ts";
@@ -22,6 +23,7 @@ const USAGE = `Usage: npm run autopilot -- [--execute] [--theme "text"] [--plan 
   --taste     show [--format name] | on | off | local | rebuild (standalone, shared with Web UI; rebuild sends reasons to Codex).
   --theme     Optional theme hint for Codex.
   --plan      Use this plan file instead of calling Codex.
+  --resolution standard | wallpaper | desktop (defaults to saved plan or standard)
   --variations 1|2|4  Seed variants per scene (default 1).
   --frames 1-4        Frames in the collection (default 4; Auto Mix of the image models).`;
 
@@ -51,6 +53,11 @@ async function main() {
   if (argv.includes("--format") && (!opt("--format") || planFile || !execute)) {
     throw new Error("--format needs a value and applies only to --execute without --plan");
   }
+  const sizes = argv.filter(a => a === "--resolution" || a.startsWith("--resolution="));
+  if (sizes.length > 1) throw new Error("Specify --resolution only once");
+  const requested = !sizes.length ? undefined : parseResolutionProfile(
+    sizes[0] === "--resolution" ? opt("--resolution") ?? "" : sizes[0].slice("--resolution=".length)
+  );
   const enhanced = argv.includes("--enhanced");
   if ((enhanced && (!execute || planFile || directorMode() !== "freedom")) || (argv.includes("--memory") && !enhanced)) throw new Error(USAGE);
   const t0 = Date.now();
@@ -84,7 +91,7 @@ async function main() {
       console.log("Creative memory:", trace);
       history = memory.text;
     }
-    const r = await generatePlan({ enhanced, onContext: context => writeAtomic(join(trace, "planning-context.json"), JSON.stringify(context, null, 2)), director, collectionFormat, theme, history, preferences: taste.text, models: autoMix(frames) });
+    const r = await generatePlan({ resolutionProfile:requested, enhanced, onContext: context => writeAtomic(join(trace, "planning-context.json"), JSON.stringify(context, null, 2)), director, collectionFormat, theme, history, preferences: taste.text, models: autoMix(frames) });
     await snapshot(true);
     plan = r.plan;
     codex = { director, seconds: r.ms / 1000, tokens: r.tokens };
@@ -97,7 +104,13 @@ async function main() {
   }
   console.log("\n" + summarize(plan) + "\n");
 
-  const base = await loadWorkflow(join(root, "workflows/anima-crimson-oath.api.json"));
+  const profile = requested ?? parseResolutionProfile(plan.resolutionProfile);
+  plan.resolutionProfile = profile;
+  const { width, height } = resolutions[profile];
+  generation = { ...(generation ?? { theme:theme ?? null, imageModels:{ mode:"custom" as const, models:plan.frames.map(f=>f.model) }, composition:null }),
+    resolutionProfile:profile, width, height };
+  const base = withResolution(await loadWorkflow(join(root, "workflows/anima-crimson-oath.api.json")), profile);
+  console.log("Resolution:", profile, width, height);
   const slug = slugify(plan.concept.title);
   const jobs = buildJobs(plan, base, slug, variations, generation?.pose?.catalogVersion);
   console.log("Queue: " + jobs.map((j) => `${j.file}:${j.model}`).join(" -> "));

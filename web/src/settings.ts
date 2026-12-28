@@ -1,3 +1,4 @@
+import { isResolutionProfile } from "../../src/resolution";
 import { isArtDirection, type ArtDirection } from "../../src/artDirection";
 import { AUTO, COMPOSITION_FIELDS, COMPOSITION_OPTIONS, INHERIT } from "../../src/composition";
 import { AUTO_MIX_MODELS } from "../../src/imageModels";
@@ -62,7 +63,7 @@ export function restoreGeneration(raw: string | null) {
   if (!data || typeof data !== "object") return result;
   if (FRAME_CHOICES.includes(data.frames)) result.frames = data.frames;
   if (VARIATION_CHOICES.includes(data.variations)) result.variations = data.variations;
-  if (data.resolutionProfile === "wallpaper") result.resolutionProfile = data.resolutionProfile;
+  if (isResolutionProfile(data.resolutionProfile)) result.resolutionProfile = data.resolutionProfile;
   if (AUTO_MIX_MODELS.some(id => data.modelMode === "only:" + id)) result.modelMode = data.modelMode;
   result.global = fields(data.global, false);
   if (Array.isArray(data.scenes)) result.scenes = result.scenes.map((_, i) => fields(data.scenes[i], true));

@@ -1,3 +1,4 @@
+import { isLandscape } from "../src/resolution.ts";
 import { titleOf } from "../src/displayTitle.ts";
 import { isCollectionFormat, type CollectionFormat } from "../src/collectionFormat.ts";
 import { readFile, readdir } from "node:fs/promises";
@@ -23,7 +24,7 @@ export interface RunView {
   imageModels: ImageModelAssignment | null;
   collectionIds: string[];
   finishedAt?: string;
-  results?: { id: string; title: string; count: number; preview?: string }[];
+  results?: { id: string; title: string; count: number; preview?: string; landscape?: true }[];
   personalized?: boolean;
   error?: string;
   errorCode?: ErrorCode;
@@ -76,7 +77,7 @@ async function summarize(run: RunView, batches: string, collections: string) {
       try {
         titleRu = JSON.parse(await readFile(join(collections, id, "prompt-plan.json"), "utf8")).concept?.titleRu;
       } catch { /* Optional, as in readCollection. */ }
-      run.results.push({ id, title: titleOf({ titleRu, title: m.title, id }), count: ready.length, preview: ready[0]?.png });
+      run.results.push({ id, title: titleOf({ titleRu, title: m.title, id }), count: ready.length, preview: ready[0]?.png, ...(isLandscape(m.generation) ? { landscape:true as const } : {}) });
     } catch { /* Missing or unreadable collection: keep the batch in history. */ }
   }
   try {

@@ -7,12 +7,12 @@ import { resolveNegative, repeatNegative, executablePrompt, type NegativeInput, 
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
-import { FIELDS, ComfyUnavailableError, applyParams, depthOf, removeDepth, setDepthImage, type ComfyClient, type Graph, type ImageRef } from "./comfy.ts";
+import { checkDesktopGraph, FIELDS, ComfyUnavailableError, applyParams, depthOf, removeDepth, setDepthImage, type ComfyClient, type Graph, type ImageRef } from "./comfy.ts";
 import type { Settings } from "./composition.ts";
 import { promptMismatch, readConditioning, type Conditioning, type DepthChoice, type Mismatch } from "./depth.ts";
 import { MapIdentityError, adapterInstructions, comfyName, ensureMap, loadDepthLibrary, localMap, remoteInput } from "./depthLibrary.ts";
 import { loadPoseCatalog } from "./poses.ts";
-import { checkArtwork, type FrameRecord, type Manifest } from "./collection.ts";
+import { checkDesktopPng, checkArtwork, type FrameRecord, type Manifest } from "./collection.ts";
 import type { ErrorCode } from "./errors.ts";
 import { io, writeAtomic } from "./persistence.ts";
 import { readFramePose, type FramePose } from "./poses.ts";
@@ -371,6 +371,7 @@ export async function runRegeneration(opts: { r: Reservation; client: Client; fr
   };
   try {
     await client.systemStats();
+    if (r.manifest.generation?.resolutionProfile === "desktop") checkDesktopGraph(r.graph);
     const problemsDeps = await client.checkDependencies(r.graph);
     if (problemsDeps.length) throw new Error(`Missing dependencies for ${rec.model}:\n  ${problemsDeps.join("\n  ")}`);
   } catch (e) {
@@ -406,6 +407,7 @@ export async function runRegeneration(opts: { r: Reservation; client: Client; fr
   }
   try {
     const png = await client.download(images[0]);
+    if (r.manifest.generation?.resolutionProfile === "desktop") checkDesktopPng(png);
     await io.writeFile(join(cdir, `${r.name}.png`), png, { flag: "wx" }); // never overwrites
   } catch (e) {
     await fail("failed", e as Error); // the job finished in ComfyUI (prompt_id kept) but its image could not be stored

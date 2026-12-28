@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isLandscape } from "../../../src/resolution";
 import { computed, watch } from "vue";
 import { badgeOf, filterLibrary, finalOf, hasIssues, needsSelection, scenesOf, titleOf } from "../lib";
 import { dateRu, nPlural, W } from "../ru";
@@ -63,7 +64,7 @@ const releases=vueRef<InstanceType<typeof ReleaseDrafts>>()
     </div>
     <div class="rows">
       <button v-for="c in shown" :key="c.id" class="row" :aria-label="'Открыть коллекцию «' + titleOf(c) + '»'" @click="go('library', c.id)">
-        <span class="strip">
+        <span class="strip" :class="{ wide: isLandscape(c.generation) }">
           <span v-for="s in scenesOf(c)" :key="s.frame" class="th">
             <template v-for="file in [finalOf(c,s)?.image ?? s.variants.find(v => v.image)?.image]" :key="file">
               <Thumb v-if="file" :id="c.id" :file="file" :alt="'Кадр ' + s.frame" />
@@ -104,6 +105,9 @@ select { width: auto; }
 .rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 432px), 1fr)); gap: 30px 22px; }
 .row { padding: 0; border: 0; border-radius: 12px; background: none; text-align: left; min-width: 0; align-self: start; }
 .strip { position: relative; border-radius: 12px; display: flex; justify-content: center; gap: 2px; overflow: hidden; aspect-ratio: 45/17; background: #161720; }
+.strip.wide { display:grid; grid-template-columns:repeat(2, 1fr); grid-auto-rows:1fr; aspect-ratio:16/9; }
+.strip.wide .th { width:100%; min-height:0; }
+.strip.wide .th:only-child { grid-column:1/-1; }
 .th { display: grid; place-items: center; position: relative; min-width: 0; width: 25%; height: 100%; color: var(--muted); font-size: 12px; }
 .th :deep(img) { position: absolute; }
 .row:hover .strip { box-shadow: 0 0 0 2px #ad9cfd; }

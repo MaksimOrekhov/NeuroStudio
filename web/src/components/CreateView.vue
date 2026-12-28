@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { resolutions } from "../../../src/resolution";
 import { computed, ref } from "vue";
 import { CUSTOM_FRAMES, REFERENCE_BYTES } from "../../../src/custom";
 import { AUTO_MIX_MODELS } from "../../../src/imageModels";
@@ -116,8 +117,7 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
       <div class="grid output">
         <label>Размер
           <select id="resolution" v-model="form.resolutionProfile">
-            <option value="standard">Стандарт · для X</option>
-            <option value="wallpaper">Обои · 1440 × 2560</option>
+            <option v-for="({ name, width, height }, id) in resolutions" :key="id" :value="id">{{ name }} · {{ width }} × {{ height }}</option>
           </select>
         </label>
         <label v-if="!order.active">Кадров в серии

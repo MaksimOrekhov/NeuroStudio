@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { sizeLabel } from "../../../src/resolution";
 import { computed, ref, watch } from "vue";
 import type { GenerationPreview } from "../../../src/generationPreview";
 import { previewRun } from "../api";
@@ -69,10 +70,10 @@ function changeFrame(index: number) {
     <button v-if="failed" type="button" class="link" @click="revision++">Повторить проверку</button>
     <template v-if="preview">
       <p>{{ formula(preview.collections, preview.frames.length, preview.variations) }} · {{ formats[preview.format].name }}
-        <template v-if="preview.size"> · {{ preview.size.join(" × ") }} пикс.</template>
+        <template v-if="preview.size"> · {{ sizeLabel(preview.size) }} пикс.</template>
       </p>
       <p v-if="preview.explicitCast">Состав героинь из брифа имеет приоритет над форматом серии.</p>
-      <p>Кадр — отдельная сцена. Варианты повторяют её с небольшими случайными различиями. {{ form.resolutionProfile === "wallpaper" ? "В обоях планировщик оставляет место для часов." : "" }}</p>
+      <p>Кадр — отдельная сцена. Варианты повторяют её с небольшими случайными различиями. {{ form.resolutionProfile === "wallpaper" ? "В обоях планировщик оставляет место для часов." : form.resolutionProfile === "desktop" ? "Планировщик учтёт значки слева и панель задач внизу, если в описании нет других пожеланий." : "" }}</p>
       <dl>
         <dt><button type="button" class="link" @click="editSettings('generation')">Планирование ↗</button></dt>
         <dd>{{ modes[preview.mode] }}<template v-if="preview.direction"> · Art Direction — {{ directions[preview.direction] }}</template>.

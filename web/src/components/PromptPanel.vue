@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { sizeLabel } from "../../../src/resolution";
 import { computed, ref, watch } from "vue";
 import type { Evidence, VariantDetails } from "../../../src/variantDetails";
 import { DEPTH_REASON_RU } from "../../../src/depth";
@@ -61,7 +62,7 @@ async function copy(i: number) {
   <section v-else-if="data" class="applied">
     <strong>{{ label(data.model, id => modelName(id)) }}</strong>
     <small v-if="data.model?.from === 'graph' && data.size?.from === 'graph' && data.seed?.from === 'graph'" class="badge">Из графа</small>
-    <p class="meta">Seed {{ label(data.seed, String) }} · {{ label(data.size, s => s.join(" × ") + " пикс.") }}</p>
+    <p class="meta">Seed {{ label(data.seed, String) }} · {{ label(data.size, s => sizeLabel(s) + " пикс.") }}</p>
     <p v-if="data.repair">Исправление области · исходный вариант {{ data.sourceVariant ?? missing }}</p>
     <p v-else-if="data.sourceVariant">Повтор варианта {{ data.sourceVariant }} ·
       <template v-if="data.inheritedEdit">Positive унаследован после правки в варианте {{ data.inheritedEdit }}</template>

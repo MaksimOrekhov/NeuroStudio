@@ -6,7 +6,7 @@ import { advisory, artContract, castDirection, readContract } from "./artContrac
 import { plannerHints } from "./creativeMemory.ts";
 import { guidance, type ArtDirection } from "./artDirection.ts";
 import { libraryVersion, sampleLibrary } from "./referenceLibrary.ts";
-import { deliveredTopics, prepareSkill, requiredMaterial, requiredTopics, skillError } from "./animaSkill.ts";
+import { desktopComposition, deliveredTopics, prepareSkill, requiredMaterial, requiredTopics, skillError } from "./animaSkill.ts";
 import { FORMAT_DIRECTION, resolveCollectionFormat, type CollectionFormat } from "./collectionFormat.ts";
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -233,6 +233,12 @@ async function prepareArt(opts: CodexOptions, director: Director, enhanced: bool
   if (director === "freedom") {
     base += "\n\n" + guidance[direction] + " Explicit user wishes take priority.";
   }
+  if (opts.resolutionProfile === "desktop") {
+    const character = "In Character Focus, prefer the heroine on the right.";
+    const cinematic = "In Cinematic, use expressive surroundings and layered depth across the scene.";
+    const placement = direction === "auto" ? character + " " + cinematic : direction === "cinematic" ? cinematic : character;
+    base += "\nDesktop composition. " + placement + " " + desktopComposition;
+  }
   if (opts.resolutionProfile === "wallpaper") base += `
 Wallpaper composition for a phone lock screen. Date and centered clock occupy the upper center (clock height band 11% to 21.45%, date above). Reserve the upper quarter for atmospheric light, sky, architecture, magic or flowing hair. Compose all faces clearly BELOW the clock, with space above the eyes. Keep defining details visible through a narrow central crop. At 1x the full height is fixed. Translate this into visible spatial relationships in each positive, e.g. a luminous canopy above the head and eyes near the middle third. Keep the requested cast visually dominant. Vary headroom, scale, viewpoint, diagonal framing, profile and gestures freely, within the requested or default crop and gaze. Describe the artwork itself, without interface elements or text.`;
   let library = null;
@@ -247,7 +253,7 @@ Wallpaper composition for a phone lock screen. Date and centered clock occupy th
 export interface CodexOptions {
   /** Compiled by the runner, or once at the standalone entry point. */
   scenes?: ScenePlan;
-  resolutionProfile?: "standard" | "wallpaper";
+  resolutionProfile?: import("./resolution.ts").ResolutionProfile;
   artDirection?: ArtDirection;
   referenceLibrary?: boolean;
   onContext?: (context: PlanningContext) => Promise<void>;
@@ -302,6 +308,7 @@ export function execArgs(schemaFile: string, outFile: string, sel: CodexSelectio
 
 /** Exactly one Codex process. No retries: any failure throws CodexError. Returns the parsed final message. */
 interface ExecutionOptions {
+  resolutionProfile?: CodexOptions["resolutionProfile"];
   onAttempt?: BatchOptions["onAttempt"];
   /** Sanitized release previews in display order. */
   previews?: Buffer[];
@@ -328,7 +335,7 @@ export async function runCodex(prompt: string, schema: object, timeoutMs: number
       "--disable", "multi_agent", "-c", 'web_search="disabled"', "-C", dir);
     if (enhanced) {
       try {
-        full.splice(full.length - 1, 0, ...await prepareSkill(dir));
+        full.splice(full.length - 1, 0, ...await prepareSkill(dir, undefined, options.resolutionProfile));
       } catch {
         throw new CodexError(skillError, "CODEX_SKILL_UNAVAILABLE");
       }
@@ -445,7 +452,7 @@ export async function generatePlan(opts: CodexOptions = {}): Promise<CodexResult
   const r = await checkedPlan([
     prompt,
     await planSchema(models, SCHEMA, undefined, director),
-    timeout(opts, 1), opts.launcher, selection(opts), { enhanced },
+    timeout(opts, 1), opts.launcher, selection(opts), { enhanced, resolutionProfile:opts.resolutionProfile },
   ], json => validatePlan(json, {
     scenes, requireIntent: true, lightFreedom: director === "freedom" && !enhanced,
     models, requireFrameProfiles: director === "freedom", requireAge: director === "classic",
@@ -530,7 +537,7 @@ Customer message (JSON): ${JSON.stringify(opts.theme ?? "")}`;
     preferences:opts.order?.taste, visualHistory:opts.order?.shotHistory, director:"freedom", orderBrief:brief });
   await opts.onContext?.({ prompt, library, libraryVersion, instructionChars: freedom.length + positiveDescription.length + artContract.length });
   const r = await checkedPlan([prompt, { ...schema, properties, required: Object.keys(properties) },
-    timeout(opts, Math.ceil(models.length / MAX_FRAMES)), opts.launcher, selection(opts), { isolated: true, enhanced: opts.enhanced, image, signal: opts.signal, onAttempt: opts.onAttempt }], json => {
+    timeout(opts, Math.ceil(models.length / MAX_FRAMES)), opts.launcher, selection(opts), { isolated: true, enhanced: opts.enhanced, resolutionProfile:opts.resolutionProfile, image, signal: opts.signal, onAttempt: opts.onAttempt }], json => {
     const data = json as { status: string; requestedFrames: number | null };
     if (data?.status === "unavailable") throw new CodexError("Reference unavailable", "CODEX_VISION_FAILED");
     if (data?.status === "conflict") throw new CodexError("Conflicting frame counts", "CODEX_COUNT_CONFLICT");
@@ -571,7 +578,7 @@ export async function generateBatch(opts: BatchOptions): Promise<BatchResult> {
   const r = await checkedPlan([
     prompt,
     await batchSchema(opts.count, SCHEMA, models, poseIds, director),
-    timeout(opts, opts.count), opts.launcher, selection(opts), { enhanced, signal: opts.signal, onAttempt: opts.onAttempt },
+    timeout(opts, opts.count), opts.launcher, selection(opts), { enhanced, resolutionProfile:opts.resolutionProfile, signal: opts.signal, onAttempt: opts.onAttempt },
   ], json => validateBatch(json, opts.count, {
     scenes, requireIntent: true, lightFreedom: director === "freedom" && !enhanced,
     models, requireFrameProfiles: director === "freedom", requireAge: director === "classic",

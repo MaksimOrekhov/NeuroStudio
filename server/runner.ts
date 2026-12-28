@@ -219,6 +219,10 @@ export class AutopilotRunner {
   async start(...args: Parameters<typeof prepareSettings>): Promise<RunState> {
     const {settings,order,total} = prepareSettings(...args);
     const { collections: count, variations, poseSelection, depth, theme, collectionFormat } = settings;
+    if (settings.resolutionProfile === "desktop") {
+      try { withResolution(this.deps.baseGraph, settings.resolutionProfile); }
+      catch (e) { throw new RunError("INVALID_GENERATION_SETTINGS", (e as Error).message, 400); }
+    }
     if (this.deps.replaySeeds && (count!==1 || variations!==1))
       throw new RunError("INVALID_GENERATION_SETTINGS", "Seed replay requires one collection and one variant", 400);
     if (depth === "auto" && poseSelection !== "auto") throw new RunError("INVALID_GENERATION_SETTINGS", 'depth conditioning needs poseSelection "auto"', 400);
@@ -485,7 +489,7 @@ export class AutopilotRunner {
     const memory = await this.memory(cfg,!!order,run,true);
     const depth = cfg.depth === "auto" ? this.localDepth() : null;
     const compatible = depth?.ok && depth.library.maps.some(map =>
-      map.status === "verified" && cfg.imageModels.models.some(id => map.models.includes(id)));
+      map.status === "verified" && map.size[0] === run.resolution.width && map.size[1] === run.resolution.height && cfg.imageModels.models.some(id => map.models.includes(id)));
     const frames = scenes.frames.map(scene => describeScene(scene, cfg.imageModels.models[scene.frame-1], cfg.composition));
     return {
       total, collections:cfg.collections, variations:cfg.variations, size:graphImageSize(run.baseGraph),
@@ -655,6 +659,8 @@ export class AutopilotRunner {
         throw new CodexError("Missing required Anima reference result", "CODEX_REFERENCE_MISSING");
       }
       await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: true }, null, 2));
+      // Keep the validated plan identity (frame snapshots are keyed by it).
+      for (const plan of r.plans) plan.resolutionProfile = cfg.resolutionProfile;
       batch.plans = r.plans;
       this.state = { ...this.state, titles: r.plans.map(p => titleOf(p.concept)) };
       await saveBatch();

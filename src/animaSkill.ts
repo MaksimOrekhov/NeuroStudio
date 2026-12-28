@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../skills/anima");
@@ -12,7 +12,9 @@ export const skillVersion = {
 export const skillError = "Справочник Enhanced недоступен. Выберите Creative Freedom в настройках генерации.";
 export const topics = ["tags", "fashion", "pose", "view", "light", "setting", "gesture", "materials", "composition", "expression", "catalog"];
 
-export async function prepareSkill(dir: string, source = root): Promise<string[]> {
+export const desktopComposition = "Horizontal 16:9 canvas. Adapt Anima composition and view examples to the wide frame. Use the environment to fill the width, never stretch anatomy or add unrequested figures. Keep the left quieter for icons and important details above the bottom taskbar. Describe only the artwork, without interface elements. Prefer literal descriptions of visible color, light and form over metaphors that could introduce unintended objects. Explicit author instructions, requested framing and verbatim prompts take priority.";
+
+export async function prepareSkill(dir: string, source = root, profile?: import("./resolution.ts").ResolutionProfile): Promise<string[]> {
   try {
     const script = join(source, "reference.mjs");
     const refs = JSON.parse(await readFile(join(source, "reference.json"), "utf8"));
@@ -23,7 +25,9 @@ export async function prepareSkill(dir: string, source = root): Promise<string[]
     if (!manifest.replaceAll("\r\n", "\n").startsWith(`---\nname: ${skillVersion.name}\n`) || !manifest.includes("\ndescription: ")) throw Error();
     const local = join(dir, ".agents/skills", skillVersion.name);
     await mkdir(local, { recursive: true });
-    await copyFile(join(source, "SKILL.md"), join(local, "SKILL.md"));
+    // Only the isolated copy for this planning attempt receives the canvas hint.
+    const extra = profile === "desktop" ? "\n\n" + desktopComposition + "\n" : "";
+    await writeFile(join(local, "SKILL.md"), manifest + extra);
     const privateScript = join(dir, "skills/anima/reference.mjs");
     await mkdir(join(dir, "skills/anima"), { recursive: true });
     await mkdir(join(dir, "prompts"), { recursive: true });
