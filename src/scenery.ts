@@ -39,18 +39,85 @@ export function sceneryInstructions(r: SceneryRequirements) {
   ].join("\n");
 }
 
-// Check combinations with a clear visual meaning. A cliff face, an empty
-// pedestrian bridge and a mountain silhouette are all valid environments.
+// Consume only negated nouns. A comma can introduce a new prompt tag,
+// so extend a comma list only when a final conjunction confirms it.
+const people = /^(?:people|persons?|humans|women|men|woman|man|girls?|boys?|crowds?|tourists?|pedestrians|travell?ers?|[1-9]\d*(?:girls?|boys?))$/;
+const action = /^(?:(?:walk|stand|sit|gather)s?|(?:cross|watch)(?:es)?|is|are)$/;
+
+function nounEnd(words: string[], i: number) {
+  const word = words[i], next = words[i + 1];
+  if (word === "human" && /^(?:silhouettes?|figures?|faces?|presence)$/.test(next)) return i + 2;
+  if ((word === "desktop" && /^icons?$/.test(next)) || (word === "interface" && next === "elements")) return i + 2;
+  if (/^(?:groups?|crowds?)$/.test(word) && next === "of" && people.test(words[i + 2])) return i + 3;
+  if (people.test(word) || /^(?:human|pedestrian|figures?|faces?|silhouettes?|logos?|watermarks?|text|taskbar)$/.test(word)) return i + 1;
+  return i;
+}
+
+function visibleWords(text: string) {
+  const words: string[] = text.toLowerCase().match(/[a-z0-9]+|[^\s]/g) ?? [];
+  for (let i = 0; i < words.length; i++) {
+    const freeOf = words[i] === "free" && words[i + 1] === "of";
+    if (!freeOf && words[i] !== "no" && words[i] !== "without") continue;
+    let first = i + (freeOf ? 2 : 1);
+    if (words[first] === "any" || words[first] === "a") first++;
+    if (words[first] === "single") first++;
+    let end = nounEnd(words, first);
+    if (end === first) continue;
+    let cursor = end;
+    while (cursor < words.length) {
+      const comma = words[cursor] === ",";
+      if (comma) cursor++;
+      const joined = /^(?:and|or|nor)$/.test(words[cursor]);
+      if (!comma && !joined) break;
+      if (joined) cursor++;
+      const next = nounEnd(words, cursor);
+      // A subject with its own verb starts a new clause.
+      if (next === cursor || (words[cursor - 1] === "and" && action.test(words[next]))) break;
+      if (joined) end = next;
+      cursor = next;
+    }
+    words.fill("", i, end);
+    i = end - 1;
+  }
+  return words.filter(Boolean);
+}
+
+function hasPeople(tokens: string[]) {
+  return tokens.some((word, i) => {
+    const prev = tokens[i - 1], next = tokens[i + 1];
+    if (word === "pedestrian") {
+      // A crossing can be infrastructure or an action.
+      if (next === "crossing") return ["a", "the"].includes(tokens[i + 2]);
+      return !next || !/^[a-z]/.test(next) || action.test(next) || /^(?:walking|standing|sitting|in|on|at|near|by)$/.test(next);
+    }
+    if (/^(?:figures?|silhouettes?|faces?)$/.test(word)) {
+      if (prev === "human") return true;
+      if (word.startsWith("face") || next === "of") return false;
+      if (word.startsWith("figure") && next === "in" && tokens[i + 2] === "the" &&
+          ["foreground", "distance"].includes(tokens[i + 3])) return true;
+      return /^(?:lone|single|hooded|solitary)$/.test(prev) ||
+        /^(?:walking|standing|sitting|walks|stands)$/.test(next);
+    }
+    if (word === "human" && next === "presence") return true;
+    if (next === "-" && tokens[i + 2] === "free") return false;
+    if (word === "man" && next === "-" && tokens[i + 2] === "made") return false;
+    return people.test(word);
+  });
+}
+
 const conflicts: [RegExp,string][] = [
   [/\bcurtains?\s+of\s+[^.,;\n]*\baurora\b/i,"Describe the light in the open sky literally."],
   [/\b(?:taskbar|desktop icons?|app icons?|lock[- ]screen clock|phone interface|windows 11|watermark|logo|user interface|(?:digital|smartphone|overlay) clock|clock overlay|on[- ]screen icons?|text overlay|visible lettering|written text)\b/i,"Remove interface elements and branding."],
-  [/(?:^|[,.;])\s*(?:people|person|humans?|women|men|woman|man|girl|boy|crowd|pedestrians?|portrait|face|text|letters|icons?|clock)\s*(?:[,.;]|$)/i,"Remove unintended subjects and interface overlays."],
-  [/\b(?:[1-9]\d*(?:girls?|boys?)|(?:adult|young|lone|single|a|an|two|one|beautiful|distant|hooded)\s+(?:woman|women|man|men|girl|boy|person|people|pedestrians?|travell?er|human (?:figure|silhouette))|human (?:silhouettes?|figures?|faces?)|crowd of people|(?:people|pedestrians|woman|man|girl|boy|figure) (?:walking|standing|sitting|in the (?:foreground|distance))|large breasts|looking at the viewer)\b/i,"Show only the environment."],
+  [/(?:^|[,.;])\s*(?:human|portrait|face|text|letters|icons?|clock)\s*(?:[,.;]|$)/i,"Remove unintended subjects and interface overlays."],
+  [/\b(?:large breasts|looking at the viewer)\b/i,"Show only the environment."],
 ];
 
 export function sceneryErrors(positive: string) {
-  const visible = positive.replace(/\b(?:no|without|free of)\s+(?:any\s+)?(?:human (?:silhouettes?|figures?|faces?)|people|humans?|logos?|watermarks?|text|interface elements|desktop icons?|taskbar)\b/gi,"");
-  return conflicts.filter(([pattern])=>pattern.test(visible)).map(([,reason])=>reason);
+  const words = visibleWords(positive);
+  const visible = words.join(" ").replace(/ - /g, "-");
+  const errors = conflicts.filter(([pattern]) => pattern.test(visible)).map(([, reason]) => reason);
+  if (hasPeople(words)) errors.push("Show only the environment.");
+  return errors;
 }
 
 const string = {type:"string"};
