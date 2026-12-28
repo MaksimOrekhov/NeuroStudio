@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isLandscape } from "../../../src/resolution";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { imageUrl, type Collection, type Frame } from "../api";
 import { badgeOf, descriptionOf, isRegenerating, pad2, scenesOf, titleOf, unknownFrames, type Scene } from "../lib";
@@ -111,7 +112,7 @@ onBeforeUnmount(() => {
       </p>
 
       <LiveGrid v-if="live && run" :c="c" :run="run" @move="move" @panel="show" />
-      <div v-else class="scenes" :class="'n' + c.frameCount">
+      <div v-else class="scenes" :class="['n' + c.frameCount, { wide: isLandscape(c.generation) }]">
         <section v-for="s in scenes" :key="s.frame" class="scene">
           <template v-for="f in [current(s)]" :key="f?.variant">
             <button v-if="f?.image" class="img" :aria-label="'Открыть кадр ' + s.frame + ', вариант ' + f.variant" @click="move(s.frame, f.variant)">
@@ -198,6 +199,7 @@ summary { cursor: pointer; }
 .scenes.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .scenes.n1 { grid-template-columns: minmax(0, 1fr); }
 .scene { width: 100%; max-width: max(360px, calc((100dvh - 260px) * .662)); justify-self: center; min-width: 0; }
+.wide .img { aspect-ratio:16/9; }
 .img { display: block; position: relative; border: 0; padding: 0; width: 100%; aspect-ratio: 45/68; border-radius: 10px; overflow: hidden; background: #101115; }
 .img :deep(img) { position: absolute; inset: 0; }
 button.img { cursor: zoom-in; }

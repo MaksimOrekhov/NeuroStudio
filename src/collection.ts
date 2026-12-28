@@ -5,14 +5,21 @@ import { resolveNegative, executablePrompt, type NegativeState } from "./negativ
 import { randomInt, randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { ResolutionProfile } from "./resolution.ts";
+import { resolutions, type ResolutionProfile } from "./resolution.ts";
 import { modelIndex, type ImageModelAssignment } from "./imageModels.ts";
 import type { Resolved } from "./composition.ts";
-import { ComfyUnavailableError, FIELDS, MODELS, applyDepth, applyParams, type ComfyClient, type DepthParams, type Graph, type ImageRef } from "./comfy.ts";
+import { pngSize } from "./depthLibrary.ts";
+import { checkDesktopGraph, ComfyUnavailableError, FIELDS, MODELS, applyDepth, applyParams, type ComfyClient, type DepthParams, type Graph, type ImageRef } from "./comfy.ts";
 import type { Conditioning } from "./depth.ts";
 import { frameSnapshot, PlanError, type PromptPlan } from "./promptPlan.ts";
 import { writeAtomic } from "./persistence.ts";
 import { framePose, type FramePose } from "./poses.ts";
+
+export function checkDesktopPng(png: Buffer) {
+  const [width,height] = pngSize(png) ?? [];
+  if (width !== resolutions.desktop.width || height !== resolutions.desktop.height)
+    throw new PlanError("Desktop: размер PNG не соответствует запрошенному QHD");
+}
 
 export function checkArtwork(graph: Graph, rules?: Requirements | FrameRules, expected?: {positive:string; frame?:number}) {
   const text = graph[FIELDS.positive.node]?.inputs[FIELDS.positive.input];
@@ -193,6 +200,8 @@ export async function runCollection(opts: {
   onProgress?: (m: Manifest) => void;
 }): Promise<Manifest> {
   const { plan, jobs, dir, client } = opts;
+  const desktop = opts.generation?.resolutionProfile === "desktop" || plan.resolutionProfile === "desktop";
+  if (desktop) for (const job of jobs) checkDesktopGraph(job.graph);
   const log = opts.log ?? (() => {});
   const frameTimeoutMs = opts.frameTimeoutMs ?? 20 * 60_000;
   await mkdir(dir, { recursive: true });
@@ -260,6 +269,7 @@ export async function runCollection(opts: {
         throw e;
       }
       const png = await client.download(images[0]);
+      if (desktop) checkDesktopPng(png);
       const seconds = (Date.now() - tj) / 1000;
       await writeAtomic(join(dir, `${name}.png`), png);
       await writeAtomic(

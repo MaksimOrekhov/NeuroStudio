@@ -32,7 +32,7 @@ const status = (h: RunRecord) => h.status === "completed" ? "Завершено"
       </div>
       <div class="links">
         <button v-for="c in h.results" :key="c.id" @click="go('library', c.id)">
-          <span v-if="c.preview" class="mini"><Thumb :id="c.id" :file="c.preview" /></span>
+          <span v-if="c.preview" class="mini" :class="{ wide:c.landscape }"><Thumb :id="c.id" :file="c.preview" /></span>
           <span>{{ c.title }}</span>
         </button>
       </div>
@@ -67,6 +67,7 @@ h3 { font-size:16px; margin:4px 0 6px; }
 button { padding:4px 10px 4px 4px; background:var(--panel); border:1px solid var(--line); border-radius:9px; color:var(--text); font-size:13px; text-align:left; gap:9px; max-width:100%; }
 button:hover { border-color:var(--accent-2); }
 button span:last-child { max-width:15ch; }
+.mini.wide { width:90px; aspect-ratio:16/9; }
 .mini { width:42px; aspect-ratio:45/68; flex:none; position:relative; border-radius:5px; overflow:hidden; }
 .more summary { font-size:14px; font-weight:400; }
 .more[open] { grid-column:1/-1; }

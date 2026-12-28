@@ -1,6 +1,6 @@
 import { executablePrompt } from "./negativePrompt.ts";
 import { readFile } from "node:fs/promises";
-import type { ResolutionProfile } from "./resolution.ts";
+import { parseResolutionProfile, resolutions, type ResolutionProfile } from "./resolution.ts";
 import { IMAGE_MODELS, type ImageModelId } from "./imageModels.ts";
 
 // ---------- Types ----------
@@ -59,14 +59,37 @@ function emptyLatent(graph: Graph) {
 }
 
 export function withResolution(graph: Graph, profile: ResolutionProfile): Graph {
-  if (profile === "standard") return graph;
+  const { width, height } = resolutions[parseResolutionProfile(profile)];
+  // Standard uses the original selector, including on legacy workflow templates.
+  if (profile === "standard") {
+    const current = emptyLatent(graph)?.inputs;
+    const wasPreset = [resolutions.wallpaper, resolutions.desktop].some(
+      preset => current?.width === preset.width && current.height === preset.height
+    );
+    if (!wasPreset) return graph;
+  }
   const copy = structuredClone(graph);
   const latent = emptyLatent(copy);
-  if (!latent) throw new WorkflowError("Wallpaper requires EmptyLatentImage");
-  // Bypass ResolutionSelector rounding for exact 9:16 pixels.
-  latent.inputs.width = 1440;
-  latent.inputs.height = 2560;
+  if (!latent) throw new WorkflowError("Resolution requires EmptyLatentImage");
+  // Set the active latent directly so selector rounding cannot change the canvas.
+  Object.assign(latent.inputs, { width, height });
+  if (profile === "desktop") checkDesktopGraph(copy);
   return copy;
+}
+
+export function checkDesktopGraph(graph: Graph) {
+  const latent = emptyLatent(graph)?.inputs;
+  const target = resolutions.desktop;
+  const output = graph[FIELDS.filenamePrefix.node];
+  const decode = linkOf(output?.inputs.images);
+  const decoder = decode && graph[decode[0]];
+  const samples = linkOf(decoder?.inputs.samples);
+  if (output?.class_type !== FIELDS.filenamePrefix.cls || decode?.[1] !== 0 ||
+      graph[FIELDS.seed.node]?.class_type !== FIELDS.seed.cls ||
+      latent?.width !== target.width || latent.height !== target.height ||
+      linkOf(graph[FIELDS.seed.node].inputs.latent_image)?.[1] !== 0 ||
+      decoder?.class_type !== "VAEDecode" || samples?.[0] !== FIELDS.seed.node || samples[1] !== 0)
+    throw new WorkflowError("Desktop requires a native QHD latent and direct VAE decode");
 }
 
 /** True only when the graph has the Smooth Booster switch and it is off. */

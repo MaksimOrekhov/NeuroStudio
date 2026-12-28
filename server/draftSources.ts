@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
+import { pngSize } from "../src/depthLibrary.ts";
+import { desktopPublishingNotice, isLandscape } from "../src/resolution.ts";
 import type { DraftPick, DraftView, PendingBest, Privacy } from "../src/releaseDraft.ts";
 import { loadSelections, readCollection, safeImagePath } from "./collections.ts";
 
@@ -50,6 +52,11 @@ class SourceError extends DraftError {
   constructor(message:string, readonly reason:PendingBest["reason"]) { super(message); }
 }
 
+function checkOrientation(bytes: Buffer) {
+  const [width,height] = pngSize(bytes) ?? [];
+  if (isLandscape({width,height})) throw new DraftError(desktopPublishingNotice);
+}
+
 async function fingerprint(dir: string, id: string, option: Option, expected?: string) {
   const path = safeImagePath(dir,id,option.image);
   if (!path || !(await lstat(path).catch(() => null))?.isFile())
@@ -57,6 +64,7 @@ async function fingerprint(dir: string, id: string, option: Option, expected?: s
   const bytes = await readFile(path).catch(() => { throw new SourceError("Не удалось прочитать файл.","unavailable"); });
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   // Only previously decoded bytes can take the fast path.
+  checkOrientation(bytes);
   if (sha256 !== expected) {
     try {
       const png = sharp(bytes, { failOn:"warning" });
@@ -73,6 +81,7 @@ export async function draftSources(dir: string, batches: string, id: string) {
   const local = (await lstat(folder).catch(() => null))?.isDirectory() &&
     (await lstat(join(folder,"collection.json")).catch(() => null))?.isFile();
   const c = local ? await readCollection(dir,id) : null;
+  if (isLandscape(c?.generation)) throw new DraftError(desktopPublishingNotice);
   const options: Option[] = [];
   for (const f of c?.frames ?? []) {
     if (!positive(f.frame) || !positive(f.variant) || !f.image || typeof f.image !== "string") continue;
@@ -143,7 +152,10 @@ export async function draftSources(dir: string, batches: string, id: string) {
     const path = option && safeImagePath(dir,id,option.image);
     if (path && (await lstat(path).catch(() => null))?.isFile()) {
       const bytes = await readFile(path);
-      if (createHash("sha256").update(bytes).digest("hex") === p.sha256) return bytes;
+      if (createHash("sha256").update(bytes).digest("hex") === p.sha256) {
+        checkOrientation(bytes);
+        return bytes;
+      }
     }
     throw new DraftError("Исходник изменился. Откройте черновик заново.",409);
   }

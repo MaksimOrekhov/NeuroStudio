@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isLandscape } from "../../../src/resolution";
 import { computed, reactive } from "vue";
 import type { Collection, Frame, RunState } from "../api";
 import { pad2 } from "../lib";
@@ -29,7 +30,7 @@ const slots = computed(() => {
 </script>
 
 <template>
-  <div class="slots" :class="'n' + slots.length">
+  <div class="slots" :class="['n' + slots.length, { wide: isLandscape(c?.generation) }]">
     <article v-for="{ frame, variant, f, failed, active, text } in slots" :key="frame + '-' + variant">
       <button v-if="c && f?.image && f.status === 'done'" class="picture" :aria-disabled="!loaded.has(f.image)" :aria-label="'Открыть кадр ' + frame + ', вариант ' + variant" @click="loaded.has(f.image) && $emit('move', frame, variant)">
         <Thumb :id="c.id" :file="f.image" @ready="loaded.add(f.image)" :alt="'Кадр ' + frame" />
@@ -54,6 +55,7 @@ const slots = computed(() => {
 .n2 { grid-template-columns:repeat(2,minmax(0, 440px)); }
 .n3 { grid-template-columns:repeat(3,minmax(0, 440px)); }
 article { width:100%; min-width:0; max-width:max(360px,calc((100dvh - 292px) * .662)); justify-self:center; }
+.wide .picture { aspect-ratio:16/9; }
 .picture { display:block; position:relative; width:100%; padding:0; border:0; border-radius:12px; overflow:hidden; background:#101115; aspect-ratio:45/68; }
 .picture :deep(img) { position:absolute; inset:0; }
 button.picture[aria-disabled=false] { cursor:zoom-in; }

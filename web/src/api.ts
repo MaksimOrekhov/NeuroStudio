@@ -80,6 +80,9 @@ export interface ExportStatus {
 }
 
 export interface GenerationMeta {
+  resolutionProfile?: ResolutionProfile;
+  width?: number;
+  height?: number;
   theme: string | null;
   imageModels: ImageModelAssignment;
   /** Resolved composition per frame (after inheritance); {} = Auto. */
@@ -169,7 +172,7 @@ export interface RunRecord {
   imageModels: ImageModelAssignment | null;
   collectionIds: string[];
   finishedAt?: string;
-  results?: { id: string; title: string; count: number; preview?: string }[];
+  results?: { id: string; title: string; count: number; preview?: string; landscape?: true }[];
   personalized?: boolean;
   error?: string;
   errorCode?: ErrorCode;

@@ -27,6 +27,7 @@ export interface Frame {
   poseId?: string;
 }
 export interface PromptPlan {
+  resolutionProfile?: import("./resolution.ts").ResolutionProfile;
   artRequirements?: Requirements;
   outfits?: { id: string; description: string; requestedFrames: number | null }[];
   allocation?: "free" | "partial" | "full";

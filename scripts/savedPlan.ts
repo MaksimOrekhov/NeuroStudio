@@ -1,3 +1,4 @@
+import { parseResolutionProfile } from "../src/resolution.ts";
 import { readFile } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import { linkedBatches } from "../server/history.ts";
@@ -54,6 +55,7 @@ export async function savedPlan(file: string) {
   }
   const offer = raw.frames.some(f => f.poseId !== undefined && f.poseId !== FREE_POSE)
     ? await poseOffer(file,raw) : undefined;
+  if (raw.resolutionProfile !== undefined) parseResolutionProfile(raw.resolutionProfile);
   const plan = validatePlan(raw, { ...opts, ...offer });
   const generation: Generation | undefined = custom || offer ? {
     theme:null, imageModels:{mode:"custom",models}, composition:null,

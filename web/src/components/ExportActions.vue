@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { desktopPublishingNotice, isLandscape } from "../../../src/resolution";
 import { computed } from "vue";
 import { exportUrl, type Collection } from "../api";
 import { exportInfo, selectableSingles } from "../lib";
@@ -14,7 +15,8 @@ const count = computed(() => pending.value ?? info.value.resolved);
 
 <template>
   <div class="exports">
-    <ReleaseDrafts v-if="c.status === 'done'" :collection-id="c.id" />
+    <span v-if="isLandscape(c.generation)" class="small muted">{{ desktopPublishingNotice }}</span>
+    <ReleaseDrafts v-else-if="c.status === 'done'" :collection-id="c.id" />
     <span v-if="!count || (!info.ready && pending == null)" class="small muted">
       {{ pending === 0 ? "Выберите изображения для скачивания" : info.message }}
     </span>
