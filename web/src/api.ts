@@ -80,6 +80,7 @@ export interface ExportStatus {
 }
 
 export interface GenerationMeta {
+  contentMode?: import("../../src/contentMode").ContentMode;
   resolutionProfile?: ResolutionProfile;
   width?: number;
   height?: number;
@@ -172,7 +173,7 @@ export interface RunRecord {
   imageModels: ImageModelAssignment | null;
   collectionIds: string[];
   finishedAt?: string;
-  results?: { id: string; title: string; count: number; preview?: string; landscape?: true }[];
+  results?: { id: string; title: string; count: number; preview?: string; landscape?: true; scenery?: true }[];
   personalized?: boolean;
   error?: string;
   errorCode?: ErrorCode;
@@ -240,6 +241,7 @@ export const getRuns = (limit = RUNS_LIMIT) => json<RunRecord[]>(`/api/runs?limi
 
 /** Body of POST /api/autopilot/start (NS-014 contract). */
 export interface StartRequest {
+  contentMode?: import("../../src/contentMode").ContentMode;
   customCollection?: true;
   reference?: string;
   artDirection?: import("../../src/artDirection").ArtDirection;

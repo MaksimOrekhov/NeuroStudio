@@ -81,6 +81,8 @@ export async function draftSources(dir: string, batches: string, id: string) {
   const local = (await lstat(folder).catch(() => null))?.isDirectory() &&
     (await lstat(join(folder,"collection.json")).catch(() => null))?.isFile();
   const c = local ? await readCollection(dir,id) : null;
+  if (c?.generation?.contentMode === "scenery")
+    throw new DraftError("Публикация локаций пока не поддерживается. Оригиналы можно скачать.");
   if (isLandscape(c?.generation)) throw new DraftError(desktopPublishingNotice);
   const options: Option[] = [];
   for (const f of c?.frames ?? []) {

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { resolutions } from "../../../src/resolution";
-import { onMounted, toRef } from "vue";
+import { sceneryHint } from "../../../src/contentMode";
+import { computed, onMounted, toRef } from "vue";
 import { AUTO_MIX_MODELS } from "../../../src/imageModels";
 import { modelName, modelById } from "../models";
 import { app, go, order, applyPlannerDefaults, form, planner, resetSettings, ui } from "../store";
 import AdvancedSettings from "./AdvancedSettings.vue";
 import PublishingSettings from "./PublishingSettings.vue";
 
+const scenery = computed(()=>form.contentMode==="scenery");
 const sections = {
   generation: "Генерация",
   models: "Модели изображений",
@@ -48,7 +50,7 @@ function restore() {
               </select>
             </label>
             <p class="intro">Кадры и варианты <button class="link" @click="go('create')">на экране создания</button>.</p>
-            <template v-if="app.status?.director !== 'classic'">
+            <template v-if="scenery || app.status?.director !== 'classic'">
               <label>Планирование
                 <select v-model="planner.mode" class="resolution">
                   <option value="enhanced">Enhanced Creative Freedom</option>
@@ -57,14 +59,21 @@ function restore() {
               </label>
               <small>{{ planner.mode === "enhanced" ? "Enhanced добавляет материалы Anima и больше контекста. Подходит для сложной сцены." : "Creative Freedom подходит для повседневных серий. Codex сам выбирает детали в рамках темы." }}</small>
               <label>Art Direction
-                <select v-model="planner.artDirection" class="resolution">
+                <select v-if="scenery" v-model="form.sceneryDirection" class="resolution"><option value="auto">Auto</option><option value="cinematic">Cinematic</option></select>
+                <select v-else v-model="planner.artDirection" class="resolution">
                   <option value="character">Character Focus</option>
                   <option value="cinematic">Cinematic</option>
                   <option value="auto">Auto</option>
                 </select>
               </label>
-              <small>{{ planner.artDirection === "character" ? "Character Focus выделяет героиню, её образ и выражение лица." : planner.artDirection === "cinematic" ? "Cinematic даёт больше места окружению, движению и сюжету." : "Авто оставляет выбор направления за Codex." }}</small>
-              <details><summary>Материалы Anima и рекомендации</summary>
+              <small v-if="scenery">Auto оставляет выбор за Codex. Cinematic подчёркивает свет, масштаб и глубину. {{ sceneryHint }}</small>
+              <small v-else>{{ planner.artDirection === "character" ? "Character Focus выделяет героиню, её образ и выражение лица." : planner.artDirection === "cinematic" ? "Cinematic даёт больше места окружению, движению и сюжету." : "Авто оставляет выбор направления за Codex." }}</small>
+              <details v-if="scenery && planner.mode==='enhanced'"><summary>Материалы Anima для локаций</summary>
+                <label>Примеры окружения, света и перспективы<input type="checkbox" v-model="planner.referenceLibrary" :disabled="planner.requireReference" /></label>
+                <label>Обязательные материалы Anima<input type="checkbox" v-model="planner.requireReference" /></label>
+                <small>При обязательном использовании подборка включается независимо от переключателя примеров.</small>
+              </details>
+              <details v-else-if="!scenery"><summary>Материалы Anima и рекомендации</summary>
               <button class="link" @click="applyPlannerDefaults">Применить рекомендации Creative Freedom</button>
               <small>Включит Creative Freedom, Character Focus и обе модели. Отключит обязательные Skills, Prompt Evolution, каталог поз и Depth. Память и профиль сохранятся.</small>
               <template v-if="planner.mode === 'enhanced'">
@@ -82,7 +91,8 @@ function restore() {
               <label>Creative Memory
                 <input type="checkbox" v-model="planner.memory" />
               </label>
-              <small>Подсказывает, что уже встречалось в недавних сериях. В обычном режиме с темой используется только для тематической серии. В заказе учитывает только ракурсы и позы.</small>
+              <small v-if="scenery">Учитывает только недавние серии локаций без частных заказов.</small>
+              <small v-else>Подсказывает, что уже встречалось в недавних сериях. В обычном режиме с темой используется только для тематической серии. В заказе учитывает только ракурсы и позы.</small>
             </template>
             <p v-else class="intro">На сервере выбран Classic. Сохранённые настройки Creative Freedom временно не применяются.</p>
           </div>
@@ -98,6 +108,7 @@ function restore() {
             </label>
           </div>
           <PublishingSettings v-else-if="section === 'publishing'" />
+          <p v-else-if="scenery && (section==='personal' || section==='experimental')" class="intro">{{ sceneryHint }}</p>
           <AdvancedSettings v-else :section="section" />
         </section>
         <footer v-if="section !== 'publishing'">

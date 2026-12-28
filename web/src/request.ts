@@ -9,6 +9,10 @@ export type Fields = Record<CompositionField, string>;
 export const blank = (v: string): Fields => ({ pose: v, orientation: v, framing: v, viewpoint: v });
 
 export interface FormState {
+  contentMode: import("../../src/contentMode").ContentMode;
+  sceneryTheme: string;
+  sceneryFormat: "thematic" | "free";
+  sceneryDirection: "cinematic" | "auto";
   collectionFormat: CollectionFormat;
   theme: string;
   collections: number;
@@ -33,6 +37,7 @@ export interface FormState {
 
 export function defaultForm(): FormState {
   return {
+    contentMode:"character", sceneryTheme:"", sceneryFormat:"free", sceneryDirection:"auto",
     collectionFormat: "free",
     theme: "",
     collections: 1,
@@ -81,6 +86,10 @@ export function buildStartRequest(f: FormState, order?: { text: string; referenc
   if (f.resolutionProfile !== "standard") req.resolutionProfile = f.resolutionProfile;
   if (f.codexModel) req.codexModel = f.codexModel;
   if (f.codexEffort) req.codexReasoningEffort = f.codexEffort;
+  if (f.contentMode === "scenery") {
+    if (order) throw new Error("Заказ доступен только для персонажей");
+    return freeze({...req,contentMode:"scenery" as const,theme:f.sceneryTheme.trim(),collectionFormat:f.sceneryFormat,artDirection:f.sceneryDirection});
+  }
   if (order) {
     req.customCollection = true;
     req.collectionFormat = "same-heroine";

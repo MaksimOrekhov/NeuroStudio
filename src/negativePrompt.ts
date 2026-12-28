@@ -1,9 +1,11 @@
+import { sceneryNegative } from "./scenery.ts";
 import type { Graph } from "./comfy.ts";
 import type { NegativeInput } from "./generationPreview.ts";
 
 export const ANIMA_NEGATIVE = "worst quality, low quality, score_1, score_2, score_3, blurry, jpeg artifacts, sepia,bad hands,bad fingers,glowing eyes,censored, worst quality, low quality, displeasing, ugly, grainy, bad anatomy, jpeg artifacts, poorly drawn, signature, bad hands, mutated hands, missing fingers, fused fingers, too many fingers, fat belly,crossed hips,crossed legs, one leg forward, tilted head";
 
-export function resolveNegative(policy?: "anima-034e", override?: string) {
+export function resolveNegative(policy?: "anima-034e", override?: string, contentMode?: import("./contentMode.ts").ContentMode) {
+  if (contentMode === "scenery" && override === undefined) return {source:"scenery",text:sceneryNegative} as const;
   const source = override !== undefined ? (override === "" ? "empty" : "manual")
     : policy === "anima-034e" ? "standard" : "legacy";
   return {source, text:override ?? (policy === "anima-034e" ? ANIMA_NEGATIVE : "")} as const;
@@ -12,6 +14,7 @@ export function resolveNegative(policy?: "anima-034e", override?: string) {
 export type { NegativeInput } from "./generationPreview.ts";
 
 export interface SavedNegative {
+  contentMode?: import("./contentMode.ts").ContentMode;
   negativeOverride?: unknown;
   negativeSource?: unknown;
   negativeInput?: unknown;
@@ -23,7 +26,7 @@ export interface SavedNegative {
 // when it came from the standard or an absent policy. Its origin is lost.
 export function repeatNegative(side: SavedNegative, repeated = false): NegativeInput {
   const override = typeof side.negativeOverride === "string" ? side.negativeOverride : undefined;
-  const resolved = resolveNegative(side.artRequirements?.negativePolicy, override);
+  const resolved = resolveNegative(side.artRequirements?.negativePolicy, override, side.contentMode);
   const marker = side.negativeSource;
   if (marker === undefined) {
     return override !== undefined && (repeated || side.sourceVariant != null)
@@ -31,7 +34,7 @@ export function repeatNegative(side: SavedNegative, repeated = false): NegativeI
   }
   if (override !== undefined) return { text: override, source: marker === resolved.source ? resolved.source : "unknown" };
   if (typeof side.negativeInput === "string") {
-    return { text: side.negativeInput, source: marker === "standard" || marker === "legacy" ? marker : "unknown" };
+    return { text: side.negativeInput, source: marker === "scenery" || marker === "standard" || marker === "legacy" ? marker : "unknown" };
   }
   return { text: resolved.text, source: marker === resolved.source ? resolved.source : "unknown" };
 }

@@ -390,7 +390,7 @@ const store = {
   },
 };
 
-export const form = reactive(Object.assign(defaultForm(), restoreGeneration(store.get(SETTINGS_KEY))));
+export const form = reactive({ ...defaultForm(), ...restoreGeneration(store.get(SETTINGS_KEY)) });
 // Separate in-memory draft, never persisted to browser settings.
 export const order = reactive({
   active: false, text: "", reference: "", loading: false, error: "",
@@ -562,7 +562,8 @@ const classicDirector = computed(() => app.status?.director === "classic");
 export function generationRequest() {
   return {
     ...buildStartRequest(form, order.active ? order : undefined),
-    ...(classicDirector.value ? {} : { planningMode: planner.mode, creativeMemory: planner.memory, artDirection: planner.artDirection,
+    ...(classicDirector.value && form.contentMode !== "scenery" ? {} : { planningMode: planner.mode, creativeMemory: planner.memory,
+      ...(form.contentMode === "scenery" ? {} : { artDirection: planner.artDirection }),
       ...(planner.mode === "enhanced" ? { referenceLibrary: planner.referenceLibrary } : {}),
       ...(planner.mode === "enhanced" && planner.requireReference ? { requireReference: true } : {}) }),
   };

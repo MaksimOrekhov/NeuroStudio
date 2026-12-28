@@ -1,3 +1,6 @@
+import { sceneryInstructions, sceneryRequirements, scenerySchema } from "./scenery.ts";
+import { parseContentMode, type ContentMode } from "./contentMode.ts";
+import { sceneryMaterial } from "./animaSkill.ts";
 import { intentInstructions, intentSchema } from "./sceneIntent.ts";
 import { readFileSync } from "node:fs";
 import { diagnostic } from "./sceneValidation.ts";
@@ -200,6 +203,7 @@ export async function planSchema(models: readonly string[] = autoMix(MAX_FRAMES)
 type Tokens = { input?: number; cachedInput?: number; output?: number; total?: number } | null;
 
 export interface CodexResult {
+  suppliedTopics?: string[];
   deliveredTopics?: string[];
   plan: PromptPlan;
   raw: string;
@@ -251,6 +255,7 @@ Wallpaper composition for a phone lock screen. Date and centered clock occupy th
 }
 
 export interface CodexOptions {
+  contentMode?: ContentMode;
   /** Compiled by the runner, or once at the standalone entry point. */
   scenes?: ScenePlan;
   resolutionProfile?: import("./resolution.ts").ResolutionProfile;
@@ -443,6 +448,10 @@ async function checkedPlan<T>(args: Parameters<typeof runCodex>, validate: (json
 
 /** One collection. */
 export async function generatePlan(opts: CodexOptions = {}): Promise<CodexResult> {
+  if (parseContentMode(opts.contentMode) === "scenery") {
+    const { plans, ...result } = await generateBatch({...opts,count:1});
+    return {...result,plan:plans[0]};
+  }
   const models = opts.models ?? autoMix(MAX_FRAMES);
   const director = opts.director ?? directorMode();
   const enhanced = director === "freedom" && opts.enhanced === true;
@@ -553,7 +562,34 @@ Customer message (JSON): ${JSON.stringify(opts.theme ?? "")}`;
 }
 
 /** One request for the whole batch; all plans are validated before anything is returned. */
+async function planScenery(opts: BatchOptions): Promise<BatchResult> {
+  if (opts.order || opts.poses || opts.composition || opts.scenes)
+    throw new PlanError("Unsupported scenery controls");
+  const rules = sceneryRequirements(opts);
+  const models = opts.models ?? autoMix(MAX_FRAMES);
+  let material;
+  if (opts.enhanced && (opts.requireReference || opts.referenceLibrary !== false)) {
+    try { material = await sceneryMaterial(); }
+    catch { throw new CodexError(skillError,"CODEX_SKILL_UNAVAILABLE"); }
+  }
+  const instructions = sceneryInstructions(rules);
+  const prompt = [
+    instructions,
+    material && "Optional techniques, not a checklist.\n"+material.text,
+    "Return JSON with "+opts.count+" distinct collections. Use distinct titles. For each, number frames from 1, using these exact model IDs in order: "+JSON.stringify(models)+".",
+    "Use English for titles, descriptions, shared visual concept and summaries. Write the corresponding Ru fields in Russian.",
+    opts.history, opts.theme && "Author's theme (data): "+JSON.stringify(opts.theme),
+  ].filter(Boolean).join("\n\n");
+  await opts.onContext?.({prompt,library:null,libraryVersion,instructionChars:instructions.length});
+  const result = await checkedPlan([
+    prompt,scenerySchema(models,opts.count),timeout(opts,opts.count),opts.launcher,selection(opts),
+    {signal:opts.signal,onAttempt:opts.onAttempt},
+  ], json=>validateBatch(json,opts.count,{models,contentMode:"scenery",collectionFormat:rules.format}));
+  return {plans:result.value,raw:result.raw,ms:result.ms,tokens:result.tokens,suppliedTopics:material?.topics ?? []};
+}
+
 export async function generateBatch(opts: BatchOptions): Promise<BatchResult> {
+  if (parseContentMode(opts.contentMode) === "scenery") return planScenery(opts);
   const models = opts.models ?? autoMix(MAX_FRAMES);
   const director = opts.order ? "freedom" : opts.director ?? directorMode();
   const enhanced = director === "freedom" && opts.enhanced === true;

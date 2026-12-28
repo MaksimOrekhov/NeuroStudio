@@ -75,7 +75,7 @@ const releases=vueRef<InstanceType<typeof ReleaseDrafts>>()
           <span v-if="c.status !== 'done'" class="status" :class="badgeOf(c).cls">{{ badgeOf(c).text }}</span>
         </span>
         <span class="caption">
-          <b>{{ titleOf(c) }}</b>
+          <b>{{ titleOf(c) }}{{ c.generation?.contentMode==='scenery' ? " · Локации" : "" }}</b>
           <span v-if="c.feedback?.rating" class="rating" :aria-label="'Оценка ' + c.feedback.rating">★ {{ c.feedback.rating }}</span>
         </span>
         <time :datetime="c.createdAt">{{ dateRu(c.createdAt) }}</time>

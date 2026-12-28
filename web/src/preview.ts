@@ -2,7 +2,7 @@ import type { GenerationPreview, NegativeSource, PreviewField, SceneNote } from 
 import { FIELD_RU, optionRu } from "./ru";
 
 export const negativeLabels: Record<NegativeSource,string> = {
-  standard:"Стандарт NS-034E", manual:"Ручной текст", unknown:"Источник не сохранён",
+  scenery:"Локации · NS-067B", standard:"Стандарт NS-034E", manual:"Ручной текст", unknown:"Источник не сохранён",
   empty:"Явно оставлен пустым", legacy:"Без текста по правилам исходной работы",
 };
 export const memoryLabels = {

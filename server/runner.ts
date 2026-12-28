@@ -8,6 +8,8 @@ import { mkdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { CodexSelection } from "../src/codexModels.ts";
 import { MODELS, applyParams, graphImageSize, withResolution, type ComfyClient, type Graph } from "../src/comfy.ts";
+import { parseContentMode, type ContentMode } from "../src/contentMode.ts";
+import { sceneryMemory, sceneryRequirements } from "../src/scenery.ts";
 import type { ResolutionProfile } from "../src/resolution.ts";
 import { skillVersion } from "../src/animaSkill.ts";
 import { CodexError, directorMode, type BatchOptions, type BatchResult } from "../src/codex.ts";
@@ -117,6 +119,7 @@ const idle = (): RunState => ({ status: "idle", done: 0, total: MAX_FRAMES, coll
 
 /** Everything a run needs, validated once at start and frozen: later changes to the request or the UI form cannot affect it. */
 export interface RunSettings {
+  contentMode?: ContentMode;
   enhanced?: boolean;
   requireReference?: boolean;
   artDirection?: ArtDirection;
@@ -166,28 +169,39 @@ function prepareSettings(
   enhanced = false,
   useMemory = !enhanced,
   requireReference = false,
-  artDirection: ArtDirection = "character",
+  artDirection: ArtDirection | undefined = undefined,
   referenceLibrary = true,
   order?: { image?: Buffer },
+  contentMode: ContentMode = "character",
 ) {
+  if (parseContentMode(contentMode) === "scenery") {
+    if (order || composition || poseSelection !== "free" || depth !== "off" || promptEvolution)
+      throw new RunError("INVALID_GENERATION_SETTINGS","Настройки персонажей недоступны для локаций",400);
+    artDirection = sceneryRequirements({collectionFormat,artDirection}).direction;
+  } else artDirection ??= "character";
   const imageModels: ImageModelAssignment = images ?? { mode: "auto", models: autoMix(MAX_FRAMES) as ImageModelId[] };
   const settings: RunSettings = deepFreeze(
-    structuredClone({ enhanced, requireReference, artDirection, referenceLibrary, creativeMemory: useMemory, collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
+    structuredClone({ contentMode, enhanced, requireReference, artDirection, referenceLibrary, creativeMemory: useMemory, collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
   );
   return {settings,order,total:settings.frames * variations * count};
 }
 
+function noTaste(format: CollectionFormat): Awaited<ReturnType<typeof tasteContext>> {
+  return {enabled:false,built:false,reason:"disabled",format,selected:[],text:"",error:undefined};
+}
+
 function resolveRun(cfg: RunSettings, order: boolean, graph: Graph) {
   const {collectionFormat,theme,frames} = cfg;
-  const director = order ? "freedom" : directorMode();
+  const director = order || cfg.contentMode === "scenery" ? "freedom" : directorMode();
   const enhanced = director === "freedom" && cfg.enhanced === true;
   const requireReference = enhanced && cfg.requireReference === true;
-  const scenes = compileScenes(theme ?? "", { count:frames, composition:cfg.composition, collectionFormat:order ? "same-heroine" : collectionFormat });
-  const resolved = cfg.composition || scenes.resolved.some(s => Object.keys(s).length) ? scenes.resolved : null;
+  const scenes = cfg.contentMode === "scenery" ? undefined : compileScenes(theme ?? "", { count:frames, composition:cfg.composition, collectionFormat:order ? "same-heroine" : collectionFormat });
+  const resolved = scenes && (cfg.composition || scenes.resolved.some(s => Object.keys(s).length)) ? scenes.resolved : null;
   const baseGraph = withResolution(graph, cfg.resolutionProfile);
   const [width, height] = graphImageSize(baseGraph) ?? [];
-  const resolution = { resolutionProfile: cfg.resolutionProfile, width, height };
-  return { director, enhanced, requireReference, scenes, resolved, baseGraph, resolution };
+  const resolution = { ...(cfg.contentMode === "scenery" ? { contentMode:cfg.contentMode } : {}), resolutionProfile: cfg.resolutionProfile, width, height };
+  const libraryEnabled = enhanced && (cfg.referenceLibrary !== false || (!scenes && requireReference));
+  return { director, enhanced, requireReference, scenes, resolved, baseGraph, resolution, libraryEnabled };
 }
 
 /** Runs at most one batch at a time, in the background. Nothing is ever resumed or resubmitted automatically. */
@@ -449,7 +463,7 @@ export class AutopilotRunner {
     // Never reintroduce excluded or stale observations via the legacy path.
     if (taste.enabled !== false && promptEvolution) evo.reason = "Профиль вкуса заменяет Prompt Evolution";
     let ctx: Awaited<ReturnType<typeof buildPreferenceContext>> | null = null;
-    if (promptEvolution && taste.enabled === false) {
+    if (scenes && promptEvolution && taste.enabled === false) {
       try {
         ctx = await (this.deps.preferenceContext ?? buildPreferenceContext)(collectionsDir, undefined, enhanced, batchesDir);
         preferences = plannerHints(ctx.text, scenes.guidance);
@@ -467,6 +481,12 @@ export class AutopilotRunner {
     const {collectionsDir,batchesDir} = this.deps;
     const {theme,collectionFormat} = cfg;
     const thematic = collectionFormat === "thematic";
+    if (cfg.contentMode === "scenery") {
+      const recent = cfg.creativeMemory === false ? [] : (await planningHistory(collectionsDir,20,batchesDir,"scenery")).collections;
+      const memory = sceneryMemory(recent);
+      const state: GenerationPreview["memory"] = cfg.creativeMemory === false ? "off" : memory.text ? "recent" : "empty";
+      return { recent, history:memory.text, memory, state };
+    }
     const skipped = !order && themeSkipsMemory(theme,enhanced,thematic);
     // Launch also needs recent plans for pose selection. A summary never samples poses.
     const omit = order && !cfg.creativeMemory || preview && director !== "classic" && (!cfg.creativeMemory || skipped);
@@ -484,23 +504,24 @@ export class AutopilotRunner {
     const run = resolveRun(cfg,!!order,this.deps.baseGraph);
     const {scenes,enhanced,director,requireReference} = run;
     const {collectionsDir,batchesDir} = this.deps;
-    const taste = await tasteContext(collectionsDir,cfg.collectionFormat,batchesDir,scenes.guidance,false);
+    const taste = scenes ? await tasteContext(collectionsDir,cfg.collectionFormat,batchesDir,scenes.guidance,false) : noTaste(cfg.collectionFormat);
     const {evo} = await this.preferences(cfg,run,taste);
     const memory = await this.memory(cfg,!!order,run,true);
     const depth = cfg.depth === "auto" ? this.localDepth() : null;
     const compatible = depth?.ok && depth.library.maps.some(map =>
       map.status === "verified" && map.size[0] === run.resolution.width && map.size[1] === run.resolution.height && cfg.imageModels.models.some(id => map.models.includes(id)));
-    const frames = scenes.frames.map(scene => describeScene(scene, cfg.imageModels.models[scene.frame-1], cfg.composition));
+    const frames = scenes ? scenes.frames.map(scene => describeScene(scene, cfg.imageModels.models[scene.frame-1], cfg.composition))
+      : cfg.imageModels.models.map((model,i)=>({frame:i+1,model,fields:[],notes:[],conflict:false}));
     return {
-      total, collections:cfg.collections, variations:cfg.variations, size:graphImageSize(run.baseGraph),
+      contentMode:cfg.contentMode, total, collections:cfg.collections, variations:cfg.variations, size:graphImageSize(run.baseGraph),
       custom:!!order, format:cfg.collectionFormat, mode:enhanced ? "enhanced" : director,
       direction:director === "classic" ? undefined : cfg.artDirection,
-      library:enhanced && cfg.referenceLibrary !== false, requireReference,
+      library:run.libraryEnabled, requireReference,
       poses:cfg.poseSelection, depth:!depth ? "off" : compatible ? "conditional" : "unavailable",
       memory:memory.state, taste:taste.enabled === false ? "off" : taste.reason === "error" ? "error" : taste.text ? "used" : "empty",
       evolution:order ? "custom" : !evo.enabled ? "off" : taste.enabled !== false ? "profile" : evo.error ? "error" : evo.applied ? "used" : "empty",
-      negative:resolveNegative(scenes.contract.negativePolicy).source,
-      frames, explicitCast: scenes.frames.some(f => f.decisions.cast?.source !== "default" || !!f.decisions.order?.value),
+      negative:resolveNegative(scenes?.contract.negativePolicy,undefined,cfg.contentMode).source,
+      frames, explicitCast: !!scenes && scenes.frames.some(f => f.decisions.cast?.source !== "default" || !!f.decisions.order?.value),
     };
   }
 
@@ -527,10 +548,10 @@ export class AutopilotRunner {
       director,
       planningMode: enhanced ? "enhanced" : director,
       artDirection: director === "classic" ? null : cfg.artDirection ?? "character",
-      referenceLibrary: { enabled: enhanced && cfg.referenceLibrary !== false, version: libraryVersion,
+      referenceLibrary: { enabled: run.libraryEnabled, version: libraryVersion,
         categories: [] as string[], count: 0, seed: null as number | null },
       contextChars: 0, instructionChars: 0,
-      cleanFace: true,
+      cleanFace: !!scenes,
       skills: enhanced ? { ...skillVersion, requireReference, requested: true, available: false, suppliedTopics: [] as string[], deliveredTopics: [] as string[] } : null,
       personalization: { memoryEnabled: cfg.creativeMemory !== false, memoryApplied: false, tasteApplied: false },
       poseMode: poseSelection,
@@ -560,7 +581,7 @@ export class AutopilotRunner {
 
       // NS-020: Preference Memory is built by local code only (no Codex). If that fails the run goes on WITHOUT it and says so
       // (state.evolution + the snapshot); it never pretends to have been applied.
-      const taste = await tasteContext(collectionsDir, collectionFormat, batchesDir, scenes.guidance);
+      const taste = scenes ? await tasteContext(collectionsDir, collectionFormat, batchesDir, scenes.guidance) : noTaste(collectionFormat);
       await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: false }, null, 2));
       batch.personalization.tasteApplied = !!taste.text;
       this.state = { ...this.state, taste };
@@ -596,6 +617,7 @@ export class AutopilotRunner {
         const seed = this.deps.poseSeed?.() ?? randomInt(0, 2 ** 31);
         const used = countPoseUses(plans);
         const cautious = !enhanced && anatomyCaution(ctx?.memory);
+        if (!scenes) throw new Error("Missing pose requirements");
         const req = scenes.resolved;
         const sample = selectPoses({ catalog, resolved: req, frames, collections: count, seed, recent: used, cautious });
         const offer = poseOffer(sample,catalog.version,enhanced,req);
@@ -627,7 +649,7 @@ export class AutopilotRunner {
             await saveBatch();
           },
           ...(order ? { order: { ...order, shotHistory: history, taste: preferences } } : {}),
-          director, artDirection: cfg.artDirection, resolutionProfile: cfg.resolutionProfile,
+          contentMode:cfg.contentMode, director, artDirection: cfg.artDirection, resolutionProfile: cfg.resolutionProfile,
           ...(enhanced ? { enhanced, requireReference, referenceLibrary: cfg.referenceLibrary } : {}),
           onContext: async context => {
             const lib = context.library;
@@ -651,6 +673,10 @@ export class AutopilotRunner {
         batch.skills.available = true;
         batch.skills.deliveredTopics = r.deliveredTopics ?? [];
         batch.skills.suppliedTopics = r.suppliedTopics ?? [];
+        if (!scenes) {
+          batch.referenceLibrary.categories = batch.skills.suppliedTopics;
+          batch.referenceLibrary.count = batch.skills.suppliedTopics.length;
+        }
       }
       codexMeta.seconds = r.ms / 1000;
       codexMeta.tokens = r.tokens;
@@ -660,7 +686,11 @@ export class AutopilotRunner {
       }
       await writeAtomic(join(batchDir, "taste-context.json"), JSON.stringify({ ...taste, planningSucceeded: true }, null, 2));
       // Keep the validated plan identity (frame snapshots are keyed by it).
-      for (const plan of r.plans) plan.resolutionProfile = cfg.resolutionProfile;
+      for (const plan of r.plans) {
+        if (parseContentMode(plan.contentMode) !== parseContentMode(cfg.contentMode))
+          throw new CodexError("Content mode mismatch","CODEX_INVALID_JSON");
+        plan.resolutionProfile = cfg.resolutionProfile;
+      }
       batch.plans = r.plans;
       this.state = { ...this.state, titles: r.plans.map(p => titleOf(p.concept)) };
       await saveBatch();
@@ -673,7 +703,7 @@ export class AutopilotRunner {
         this.state = { ...this.state, status: "generating", collectionId: id, manifestReady: false, title: titleOf(plan.concept), collection: i + 1, currentFrame: undefined };
         batch.collectionIds.push(id);
         await saveBatch();
-        const frameDepth = depthRun ? await this.decideDepth(plan, scenes.resolved, depthRun, baseGraph) : undefined;
+        const frameDepth = depthRun && scenes ? await this.decideDepth(plan, scenes.resolved, depthRun, baseGraph) : undefined;
         if (frameDepth) {
           (batch.depth as { collections: unknown[] }).collections.push({ collectionId: id, frames: [...frameDepth].map(([frame, d]) => ({ frame, ...d.conditioning })) });
           await saveBatch(); // the decisions are on disk before the first job of this collection is submitted

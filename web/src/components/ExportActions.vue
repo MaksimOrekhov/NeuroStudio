@@ -15,7 +15,8 @@ const count = computed(() => pending.value ?? info.value.resolved);
 
 <template>
   <div class="exports">
-    <span v-if="isLandscape(c.generation)" class="small muted">{{ desktopPublishingNotice }}</span>
+    <span v-if="c.generation?.contentMode==='scenery'" class="small muted">Публикация локаций пока не поддерживается. Оригиналы можно скачать.</span>
+    <span v-else-if="isLandscape(c.generation)" class="small muted">{{ desktopPublishingNotice }}</span>
     <ReleaseDrafts v-else-if="c.status === 'done'" :collection-id="c.id" />
     <span v-if="!count || (!info.ready && pending == null)" class="small muted">
       {{ pending === 0 ? "Выберите изображения для скачивания" : info.message }}

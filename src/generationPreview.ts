@@ -3,7 +3,7 @@ import type { CollectionFormat } from "./collectionFormat";
 import type { ArtDirection } from "./artDirection";
 
 // Display contract. No titles, prompts, examples, profile text or filesystem paths.
-export type NegativeSource = "standard" | "manual" | "empty" | "legacy" | "unknown";
+export type NegativeSource = "scenery" | "standard" | "manual" | "empty" | "legacy" | "unknown";
 export interface NegativeInput {
   source: NegativeSource;
   text: string;
@@ -23,6 +23,7 @@ export interface SceneNote {
   source: PreviewField["source"];
 }
 export interface GenerationPreview {
+  contentMode?: import("./contentMode").ContentMode;
   mode: "classic" | "freedom" | "enhanced";
   direction?: ArtDirection;
   library: boolean;

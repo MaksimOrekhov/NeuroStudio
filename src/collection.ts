@@ -1,3 +1,4 @@
+import { sceneryErrors } from "./scenery.ts";
 import type { FrameRules } from "./sceneRules.ts";
 import { readPositive, type Requirements } from "./sceneLanguage.ts";
 import { checkFrame, diagnostic } from "./sceneValidation.ts";
@@ -82,7 +83,7 @@ export function buildJobs(plan: PromptPlan, base: Graph, slug: string, variation
       const file = variations === 1 ? `scene-${pad(f.frame)}` : `scene-${pad(f.frame)}-v${pad(variant)}`;
       const params = applyParams(base, {
         positive: f.positive,
-        negative: resolveNegative(plan.artRequirements?.negativePolicy,negativeOverride).text,
+        negative: resolveNegative(plan.artRequirements?.negativePolicy,negativeOverride,plan.contentMode).text,
         seed,
         unet: MODELS[f.model],
         filenamePrefix: `NeuroStudio/${slug}/${file}`,
@@ -146,6 +147,7 @@ export interface RepairSummary {
 export interface Generation {
   /** Private orders require manual selection for a local release. */
   customCollection?: boolean;
+  contentMode?: import("./contentMode.ts").ContentMode;
   resolutionProfile?: ResolutionProfile;
   width?: number;
   height?: number;
@@ -200,6 +202,8 @@ export async function runCollection(opts: {
   onProgress?: (m: Manifest) => void;
 }): Promise<Manifest> {
   const { plan, jobs, dir, client } = opts;
+  if (opts.generation?.contentMode && opts.generation.contentMode !== (plan.contentMode ?? "character"))
+    throw new PlanError("Content mode mismatch");
   const desktop = opts.generation?.resolutionProfile === "desktop" || plan.resolutionProfile === "desktop";
   if (desktop) for (const job of jobs) checkDesktopGraph(job.graph);
   const log = opts.log ?? (() => {});
@@ -217,7 +221,10 @@ export async function runCollection(opts: {
     codex: opts.codex,
     variations: Math.max(1, ...jobs.map((j) => j.variant)),
     frameCount: plan.frames.length,
-    generation: opts.generation,
+    generation: plan.contentMode === "scenery" ? {
+      ...(opts.generation ?? {theme:null,composition:null,imageModels:{mode:"custom",models:plan.frames.map(f=>f.model)}}),
+      contentMode:"scenery",
+    } : opts.generation,
     frames: jobs.map((j) => ({ frame: j.frame, variant: j.variant, model: j.model, seed: j.seed, status: "pending", ...(j.pose ? { pose: j.pose } : {}), ...(j.conditioning ? { conditioning: j.conditioning } : {}) })),
   };
   const save = async () => {
@@ -248,10 +255,15 @@ export async function runCollection(opts: {
       const name = job.file;
       const tj = Date.now();
       log(`[${i + 1}/${jobs.length}] ${name} ${job.model}: submitting`);
-      const { text: negative, source: negativeSource } = resolveNegative(plan.artRequirements?.negativePolicy, job.negativeOverride);
+      const { text: negative, source: negativeSource } = resolveNegative(plan.artRequirements?.negativePolicy, job.negativeOverride,plan.contentMode);
       const checkedPrompt = executablePrompt(job.graph, negative);
       if (negative && (!checkedPrompt.state.encoders || checkedPrompt.graph[FIELDS.negative.node]?.inputs.text !== negative))
         throw new PlanError("Negative Prompt mismatch before submission");
+      if (plan.contentMode === "scenery") {
+        const original = plan.frames[job.frame-1].positive;
+        if (checkedPrompt.graph[FIELDS.positive.node]?.inputs.text !== original || sceneryErrors(original).length)
+          throw new PlanError("Invalid scenery positive before submission");
+      }
       const snapshot = frameSnapshot(plan,job.frame);
       const artRequirements = snapshot?.scene.contract;
       checkArtwork(checkedPrompt.graph,snapshot?.scene,snapshot);
@@ -274,7 +286,7 @@ export async function runCollection(opts: {
       await writeAtomic(join(dir, `${name}.png`), png);
       await writeAtomic(
         join(dir, `${name}.json`),
-        JSON.stringify({ artRequirements, negativeSource, negativeOverride: job.negativeOverride, frame: job.frame, model: job.model, summary: job.summary, variant: job.variant, seed: job.seed, ...(job.pose ? { pose: job.pose } : {}), ...(job.conditioning ? { conditioning: job.conditioning } : {}), promptId: rec.promptId, seconds, image: images[0], graph: checkedPrompt.graph, negativePrompt: rec.negativePrompt, history }, null, 2),
+        JSON.stringify({ contentMode:plan.contentMode, artRequirements, negativeSource, negativeOverride: job.negativeOverride, frame: job.frame, model: job.model, summary: job.summary, variant: job.variant, seed: job.seed, ...(job.pose ? { pose: job.pose } : {}), ...(job.conditioning ? { conditioning: job.conditioning } : {}), promptId: rec.promptId, seconds, image: images[0], graph: checkedPrompt.graph, negativePrompt: rec.negativePrompt, history }, null, 2),
       );
       rec.png = `${name}.png`;
       rec.seconds = seconds;

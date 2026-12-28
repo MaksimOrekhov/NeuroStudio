@@ -1,3 +1,5 @@
+import { parseContentMode, sceneryFormat, type ContentMode } from "./contentMode.ts";
+import { sceneryErrors } from "./scenery.ts";
 import type { Composition } from "./composition.ts";
 import { type Intent, validIntent } from "./sceneIntent.ts";
 import { bindIntent, compileScenes, savedFrame, type FrameRules, type ScenePlan } from "./sceneRules.ts";
@@ -27,6 +29,7 @@ export interface Frame {
   poseId?: string;
 }
 export interface PromptPlan {
+  contentMode?: ContentMode;
   resolutionProfile?: import("./resolution.ts").ResolutionProfile;
   artRequirements?: Requirements;
   outfits?: { id: string; description: string; requestedFrames: number | null }[];
@@ -50,6 +53,7 @@ export class PlanError extends Error {}
 export class ArtworkError extends PlanError {}
 
 export interface ValidateOptions {
+  contentMode?: ContentMode;
   scenes?: ScenePlan;
   /** Present only for newly composed plans, including an empty brief. */
   brief?: string;
@@ -129,7 +133,8 @@ function checkStructure(p: PromptPlan, opts: ValidateOptions) {
   // Saved Classic and pre-format plans use a single concept.heroine.
   const profiles = opts.requireFrameProfiles || p.concept?.shared !== undefined
     || (p.collectionFormat !== undefined && p.collectionFormat !== "same-heroine");
-  const profileKey = profiles ? "shared" : "heroine";
+  const scenery = opts.contentMode === "scenery";
+  const profileKey = scenery || profiles ? "shared" : "heroine";
   for (const k of ["title", "description", profileKey] as const) {
     if (!str(p.concept?.[k])) errs.push(`concept.${k} missing`);
   }
@@ -150,7 +155,7 @@ function checkStructure(p: PromptPlan, opts: ValidateOptions) {
         if (f.model !== opts.models![i]) errs.push(`frames[${i}].model must be ${opts.models![i]} (assigned), got ${JSON.stringify(f.model)}`);
       } else if (!isModelId(f.model)) errs.push(`frames[${i}].model invalid`);
       for (const k of ["summary", "positive"] as const) if (!str(f[k])) errs.push(`frames[${i}].${k} missing`);
-      if (profiles && !str(f.heroine)) errs.push(`frames[${i}].heroine missing`);
+      if (profiles && !scenery && !str(f.heroine)) errs.push(`frames[${i}].heroine missing`);
       ru(f.summaryRu, `frames[${i}].summaryRu`);
       if (f.negative !== undefined && typeof f.negative !== "string") errs.push(`frames[${i}].negative must be a string`);
       const poseError = checkPose(f,i,opts);
@@ -193,7 +198,18 @@ function inspectScenes(p: PromptPlan, opts: ValidateOptions, artRequirements: Re
 /** Structure errors are terminal. Only artwork errors allow one correction. */
 export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan {
   const p = x as PromptPlan;
-  checkStructure(p,opts);
+  const mode = parseContentMode(opts.contentMode ?? (opts.scenes || opts.brief !== undefined ? "character" : p?.contentMode));
+  if (p?.contentMode !== undefined && p.contentMode !== mode) throw new PlanError("Content mode mismatch");
+  checkStructure(p,{...opts,contentMode:mode});
+  if (mode === "scenery") {
+    const collectionFormat = sceneryFormat(opts.collectionFormat ?? p.collectionFormat);
+    if (p.artRequirements || p.concept.heroine || p.allocation || p.outfits || opts.custom ||
+        p.frames.some(f => f.heroine || f.intent || f.poseId || f.outfitId || f.negative !== undefined))
+      throw new PlanError("Unexpected fields in scenery plan");
+    const errors = p.frames.flatMap(f=>sceneryErrors(f.positive).map(reason=>"Frame "+f.frame+": "+reason));
+    if (errors.length) throw new ArtworkError(errors.join("\n"));
+    return {...p, contentMode:mode, collectionFormat};
+  }
   const scenes = requestScenes(opts);
   const artRequirements = scenes?.contract ?? p.artRequirements;
   if (!artRequirements) {
@@ -231,7 +247,7 @@ export function validateBatch(x: unknown, count: number, opts: ValidateOptions =
   if (!Array.isArray(list) || list.length !== count) {
     throw new PlanError(`Batch plan must contain exactly ${count} collections, got ${Array.isArray(list) ? list.length : "none"}`);
   }
-  const options = { ...opts, scenes:requestScenes(opts) };
+  const options = { ...opts, scenes:opts.contentMode === "scenery" ? undefined : requestScenes(opts) };
   const plans = list.map((p, i) => {
     try {
       return validatePlan(p, options);

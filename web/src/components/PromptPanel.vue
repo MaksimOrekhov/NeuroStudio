@@ -8,7 +8,7 @@ import { directions, modes, negativeLabels } from "../preview";
 import { modelName } from "../models";
 import { formats } from "../formats";
 
-const props = defineProps<{ id: string; f: Frame }>();
+const props = defineProps<{ id: string; f: Frame; scenery?: boolean }>();
 const data = ref<VariantDetails>();
 const error = ref(false);
 const result = ref("");
@@ -60,7 +60,7 @@ async function copy(i: number) {
 <template>
   <p v-if="error" class="note warn">Не удалось загрузить сведения о варианте.</p>
   <section v-else-if="data" class="applied">
-    <strong>{{ label(data.model, id => modelName(id)) }}</strong>
+    <strong v-if="scenery">Локации · </strong><strong>{{ label(data.model, id => modelName(id)) }}</strong>
     <small v-if="data.model?.from === 'graph' && data.size?.from === 'graph' && data.seed?.from === 'graph'" class="badge">Из графа</small>
     <p class="meta">Seed {{ label(data.seed, String) }} · {{ label(data.size, s => sizeLabel(s) + " пикс.") }}</p>
     <p v-if="data.repair">Исправление области · исходный вариант {{ data.sourceVariant ?? missing }}</p>
@@ -82,7 +82,7 @@ async function copy(i: number) {
       <summary>При повторе Negative Prompt изменится · {{ negativeLabels[data.repeat.source] }}</summary>
       <pre>{{ data.repeat.text || "Пустая строка" }}</pre>
     </details>
-    <dl>
+    <dl v-if="!scenery">
       <dt>Поза по плану</dt>
       <dd>{{ data.pose ? (data.pose.id === "free" ? "Свободная" : data.pose.id + " · каталог v" + data.pose.version) : missing }}<template v-if="data.pose && !data.pose.asPlanned"> · промпт изменён</template></dd>
       <dt>Depth</dt>
