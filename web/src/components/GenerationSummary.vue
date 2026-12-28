@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { sizeLabel } from "../../../src/resolution";
+import { sceneryHint } from "../../../src/contentMode";
 import { computed, ref, watch } from "vue";
 import type { GenerationPreview } from "../../../src/generationPreview";
 import { previewRun } from "../api";
@@ -31,13 +32,14 @@ watch([generationRequest, revision, running], ([request], _, cleanup) => {
   });
 }, { immediate: true });
 
-const composer = computed(() => !preview.value?.custom && compositionGuided(form));
+const scenery = computed(()=>preview.value?.contentMode==="scenery");
+const composer = computed(() => !scenery.value && !preview.value?.custom && compositionGuided(form));
 const highlights = computed(() => {
   const p = preview.value;
   if (!p) return [];
   return [
     ...modelUsage(p.frames.map(f => f.model)).map(({model, scenes}) => model.name + " × " + scenes.length),
-    modes[p.mode], p.direction && directions[p.direction],
+    scenery.value && "Локации", modes[p.mode], p.direction && directions[p.direction],
     p.mode === "enhanced" && !p.library && "Без библиотеки Anima",
     p.requireReference && "Skills обязательны",
     p.memory === "off" && "Без памяти",
@@ -77,11 +79,14 @@ function changeFrame(index: number) {
       <dl>
         <dt><button type="button" class="link" @click="editSettings('generation')">Планирование ↗</button></dt>
         <dd>{{ modes[preview.mode] }}<template v-if="preview.direction"> · Art Direction — {{ directions[preview.direction] }}</template>.
-          <template v-if="preview.mode === 'enhanced'">Примеры Anima {{ preview.library ? "включены" : "выключены" }}. Skills {{ preview.requireReference ? "обязательны" : "на выбор Codex" }}.</template>
+          <template v-if="scenery && preview.mode==='enhanced'">{{ preview.library || preview.requireReference ? "Материалы Anima для локаций включены." : "Без примеров Anima." }}</template>
+          <template v-else-if="preview.mode === 'enhanced'">Примеры Anima {{ preview.library ? "включены" : "выключены" }}. Skills {{ preview.requireReference ? "обязательны" : "на выбор Codex" }}.</template>
           <template v-else>Настройки материалов Enhanced не применяются.</template>
         </dd>
         <dt><button type="button" class="link" @click="editSettings('generation')">Creative Memory ↗</button></dt>
         <dd>Недавние серии · {{ memoryLabels[preview.memory] }}</dd>
+        <template v-if="scenery"><dt>Локации</dt><dd>{{ sceneryHint }}</dd></template>
+        <template v-else>
         <dt><button type="button" class="link" @click="editSettings('personal')">Профиль вкуса ↗</button></dt>
         <dd>Личные предпочтения · {{ tasteLabels[preview.taste] }}</dd>
         <dt><button type="button" class="link" @click="editSettings('personal')">Prompt Evolution ↗</button></dt>
@@ -92,16 +97,18 @@ function changeFrame(index: number) {
           {{ preview.depth === 'conditional' ? 'Depth возможен при наличии подходящей карты и поддержке ComfyUI.' :
              preview.depth === 'unavailable' ? 'Depth включён, нет подходящих проверенных карт.' :
              form.depthMode === 'auto' ? 'Depth сохранён, но требует каталога поз.' : 'Depth выключен.' }}</dd>
+        </template>
         <dt>Negative Prompt</dt><dd>{{ negativeLabels[preview.negative] }}</dd>
         <dt><button type="button" class="link" @click="editSettings('codex')">Codex ↗</button></dt>
         <dd>{{ form.codexModel || 'Модель по умолчанию' }} · {{ form.codexEffort || 'Глубина по умолчанию' }}</dd>
       </dl>
       <button v-if="!preview.custom" type="button" class="link" @click="editSettings('models')">Модели изображений ↗</button>
       <button type="button" class="link brief" @click="editBrief">{{ preview.custom ? "К брифу" : "К теме" }} ↑</button>
-      <p v-if="!preview.custom">«Как в общих» наследует общее поле. «Авто» в кадре его отменяет. Явные указания в теме учитываются отдельно.</p>
+      <p v-if="!preview.custom && !scenery">«Как в общих» наследует общее поле. «Авто» в кадре его отменяет. Явные указания в теме учитываются отдельно.</p>
       <div v-for="f in preview.frames" :key="f.frame" class="frame">
-        <button type="button" class="link" @click="changeFrame(f.frame - 1)">Кадр {{ f.frame }} ↗</button>
-        <span>{{ modelName(f.model) }} · {{ sceneText(f) }}<strong v-if="f.conflict"> · Уточните противоречие в брифе</strong></span>
+        <span v-if="scenery">Кадр {{ f.frame }}</span>
+        <button v-else type="button" class="link" @click="changeFrame(f.frame - 1)">Кадр {{ f.frame }} ↗</button>
+        <span>{{ modelName(f.model) }} · {{ scenery ? "Локация" : sceneText(f) }}<strong v-if="f.conflict"> · Уточните противоречие в брифе</strong></span>
       </div>
       <button v-if="preview.poses === 'auto' || composer" type="button" class="link" @click="resetConstraints">Сбросить ограничения</button>
       <p>Это условия планирования. Вид готового изображения может отличаться.</p>

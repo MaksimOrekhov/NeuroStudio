@@ -22,7 +22,8 @@ const codexWarning = computed(() => {
   if (unverifiedEffort.value) return "Каталог Codex недоступен. Не удалось проверить глубину рассуждений.";
   return "";
 });
-const classic = computed(() => app.status?.director === "classic");
+const scenery = computed(()=>form.contentMode === "scenery");
+const classic = computed(() => !scenery.value && app.status?.director === "classic");
 const picker = ref<HTMLInputElement>();
 async function attach() {
   const input = picker.value!;
@@ -57,9 +58,15 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
   <div class="create">
     <h1>Создание</h1>
     <form @submit.prevent="canStart && startGeneration()">
+      <div class="row">
       <div class="modes">
         <button type="button" class="link" :aria-pressed="!order.active" @click="order.active = false">Autopilot</button>
-        <button type="button" class="link" :aria-pressed="order.active" @click="order.active = true">Custom Collection · заказ</button>
+        <button type="button" class="link" :aria-pressed="order.active" :disabled="scenery" @click="order.active = true">Custom Collection · заказ</button>
+      </div>
+      <div class="modes" role="group" aria-label="Содержание">
+        <button type="button" class="link" :aria-pressed="!scenery" @click="form.contentMode = 'character'">Персонажи</button>
+        <button type="button" class="link" :aria-pressed="scenery" @click="order.active = false; form.contentMode = 'scenery'">Локации</button>
+      </div>
       </div>
       <template v-if="order.active">
         <label for="brief">Сообщение заказчика</label>
@@ -92,12 +99,18 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
         <label for="theme">Тема коллекции</label>
         <small id="optional">Необязательно</small>
       </div>
-      <textarea id="theme" v-model="form.theme" rows="2" aria-describedby="optional"
+      <textarea v-if="scenery" id="theme" v-model="form.sceneryTheme" rows="2" aria-describedby="optional"
+        placeholder="Например, замок у ледяного озера под северным сиянием. Без темы Codex придумает локации." />
+      <textarea v-else id="theme" v-model="form.theme" rows="2" aria-describedby="optional"
         placeholder="Например, древние богини. Оставьте пустым, и Codex предложит идею." />
 
       <div class="grid">
         <label>Формат
-          <select id="format" v-model="form.collectionFormat" :disabled="classic">
+          <select v-if="scenery" id="format" v-model="form.sceneryFormat">
+            <option value="free">Свободный</option>
+            <option value="thematic">Тематический</option>
+          </select>
+          <select v-else id="format" v-model="form.collectionFormat" :disabled="classic">
             <option v-for="(format, id) in formats" :key="id" :value="id">{{ format.name }}</option>
           </select>
         </label>
@@ -112,7 +125,8 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
         </fieldset>
       </div>
 
-      <small>{{ classic ? "В Classic доступна только одна героиня." : formats[form.collectionFormat].hint }}</small>
+      <small v-if="scenery">{{ form.sceneryFormat === "thematic" ? "Сцены объединяет общая идея." : "Codex свободно выбирает связь между сценами." }} Без людей. Заказы и референсы доступны для персонажей.</small>
+      <small v-else>{{ classic ? "В Classic доступна только одна героиня." : formats[form.collectionFormat].hint }}</small>
       </template>
       <div class="grid output">
         <label>Размер

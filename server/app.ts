@@ -23,6 +23,7 @@ import { parseComposition } from "../src/composition.ts";
 import { loadCatalog, resolveSelection, CodexSelectionError, effortLabel, type Catalog } from "../src/codexModels.ts";
 import { parseCount, parseFrames, parseVariations } from "../src/promptPlan.ts";
 import { parsePoseMode, type PoseMode } from "../src/poses.ts";
+import { parseContentMode, sceneryFormat } from "../src/contentMode.ts";
 import { parseResolutionProfile, type ResolutionProfile } from "../src/resolution.ts";
 import { resolveImageModels } from "../src/imageModels.ts";
 import type { ErrorCode } from "../src/errors.ts";
@@ -108,6 +109,8 @@ export function buildApp(d: AppDeps) {
   const generation = (preview: boolean) => async (req: import("fastify").FastifyRequest, reply: FastifyReply) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const custom = body.customCollection === true;
+    if (body.contentMode === "scenery" && (custom || body.reference !== undefined))
+      return fail(reply,400,"INVALID_GENERATION_SETTINGS","Заказы и референсы доступны для персонажей.");
     const theme = typeof body.theme === "string" ? body.theme.trim() : "";
     let order: { image?: Buffer } | undefined;
     if (custom) {
@@ -121,6 +124,7 @@ export function buildApp(d: AppDeps) {
     } else if (body.reference !== undefined || (body.customCollection !== undefined && body.customCollection !== false)) {
       return fail(reply, 400, "INVALID_REQUEST", "Референс поддерживается только в Custom Collection");
     }
+    let contentMode: ReturnType<typeof parseContentMode>;
     let resolutionProfile: ResolutionProfile;
     let collectionFormat: CollectionFormat;
     let count: number;
@@ -139,7 +143,15 @@ export function buildApp(d: AppDeps) {
       if (body.referenceLibrary !== undefined && typeof body.referenceLibrary !== "boolean") throw new Error("Invalid reference library");
       if (body.requireReference !== undefined && typeof body.requireReference !== "boolean") throw new Error("Invalid reference switch");
       if (body.creativeMemory !== undefined && typeof body.creativeMemory !== "boolean") throw new Error("Invalid creative memory switch");
-      collectionFormat = custom ? "same-heroine" : resolveCollectionFormat(body.collectionFormat, directorMode());
+      contentMode = parseContentMode(body.contentMode);
+      const scenery = contentMode === "scenery";
+      collectionFormat = custom ? "same-heroine" : resolveCollectionFormat(body.collectionFormat, scenery ? "freedom" : directorMode());
+      if (scenery) {
+        sceneryFormat(collectionFormat);
+        if (body.artDirection === "character" || body.composition || body.poseSelection === "auto" ||
+            body.depthConditioning === "auto" || body.promptEvolution === true)
+          throw new Error("Для локаций отключите Character Focus, позы, Depth, настройки персонажа и Prompt Evolution.");
+      }
       resolutionProfile = parseResolutionProfile(body.resolutionProfile);
       count = parseCount(body.collections);
       frames = parseFrames(body.frames, custom ? CUSTOM_FRAMES : undefined);
@@ -159,7 +171,7 @@ export function buildApp(d: AppDeps) {
     }
     try {
       const args: Parameters<AutopilotRunner["start"]> = [theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth, collectionFormat, resolutionProfile,
-        body.planningMode === "enhanced" && directorMode() === "freedom", custom ? body.creativeMemory === true : body.creativeMemory as boolean | undefined, body.requireReference === true, body.artDirection, body.referenceLibrary !== false, order];
+        body.planningMode === "enhanced" && (contentMode === "scenery" || directorMode() === "freedom"), custom ? body.creativeMemory === true : body.creativeMemory as boolean | undefined, body.requireReference === true, body.artDirection, body.referenceLibrary !== false, order, contentMode];
       if (preview) return reply.header("Cache-Control","no-store").send(await d.runner.preview(...args));
       return reply.code(202).send(await d.runner.start(...args));
     } catch (e) {

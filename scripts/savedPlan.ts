@@ -56,7 +56,7 @@ export async function savedPlan(file: string) {
   const offer = raw.frames.some(f => f.poseId !== undefined && f.poseId !== FREE_POSE)
     ? await poseOffer(file,raw) : undefined;
   if (raw.resolutionProfile !== undefined) parseResolutionProfile(raw.resolutionProfile);
-  const plan = validatePlan(raw, { ...opts, ...offer });
+  const plan = validatePlan(raw, { ...opts, ...offer, contentMode:raw.contentMode });
   const generation: Generation | undefined = custom || offer ? {
     theme:null, imageModels:{mode:"custom",models}, composition:null,
     ...(custom ? {customCollection:true} : {}),

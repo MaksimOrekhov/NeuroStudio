@@ -369,7 +369,7 @@ export async function listCollections(dir: string, limit = 20, activeId?: string
 }
 
 /** Selection for automatic reuse only. Library and explicit replay keep every work. */
-export async function planningHistory(dir:string, limit = Infinity, batches?:string) {
+export async function planningHistory(dir:string, limit = Infinity, batches?:string, contentMode: import("../src/contentMode.ts").ContentMode = "character") {
   const blocked = new Set<string>();
   for await (const batch of linkedBatches(dir, batches)) {
     const all = privateSource(batch);
@@ -378,7 +378,9 @@ export async function planningHistory(dir:string, limit = Infinity, batches?:str
     }
   }
   const all = await listCollections(dir,Infinity);
-  for (const c of all) if (c.privateSource) blocked.add(c.id);
+  for (const c of all) {
+    if (c.privateSource || (c.generation?.contentMode ?? "character") !== contentMode) blocked.add(c.id);
+  }
   return { collections: all.filter(c => !blocked.has(c.id)).slice(0,limit), blocked };
 }
 

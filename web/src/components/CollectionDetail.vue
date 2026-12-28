@@ -89,7 +89,7 @@ onBeforeUnmount(() => {
       <template v-if="!live">
       <button class="backlink" @click="go('library')"><ReviewIcon name="left" /> Библиотека</button>
       <div class="head">
-        <h1>{{ titleOf(c) }}</h1>
+        <h1>{{ titleOf(c) }}</h1><small v-if="c.generation?.contentMode==='scenery'">Локации</small>
         <button v-if="descriptionOf(c) || c.shared" class="icon" title="О коллекции" aria-label="О коллекции" @click="panel = 'concept'"><ReviewIcon name="info" /></button>
         <span v-if="c.status !== 'done'" class="badge" :class="badge.cls">{{ badge.text }}</span>
         <div class="tools">
@@ -168,7 +168,7 @@ onBeforeUnmount(() => {
         <button :disabled="busyRegen || !repairable(item)" @click="startRepair(item)"><ReviewIcon name="repair" /> Исправить область</button>
         <small v-if="!repairable(item)" class="muted">Ремонт доступен только для Crimson Oath v0.3.</small>
       </div>
-      <PromptPanel v-else-if="panel === 'prompt'" :key="[c.id,item.frame,item.variant].join(':')" :id="c.id" :f="item" />
+      <PromptPanel :scenery="c.generation?.contentMode==='scenery'" v-else-if="panel === 'prompt'" :key="[c.id,item.frame,item.variant].join(':')" :id="c.id" :f="item" />
       <GenerationInfo v-else-if="panel === 'info'" :c="c" :f="item" />
       <ImageRating v-else :c="c" :frame="item.frame" :variant="item.variant" />
     </ReviewPanel>

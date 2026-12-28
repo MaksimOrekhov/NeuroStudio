@@ -1,3 +1,5 @@
+import { parseContentMode, sceneryFormat } from "../src/contentMode.ts";
+import { sceneryMemory } from "../src/scenery.ts";
 import { savedPlan } from "./savedPlan.ts";
 import { resolveCollectionFormat } from "../src/collectionFormat.ts";
 import { tasteContext, tasteView, updateTaste } from "../server/taste.ts";
@@ -23,6 +25,7 @@ const USAGE = `Usage: npm run autopilot -- [--execute] [--theme "text"] [--plan 
   --taste     show [--format name] | on | off | local | rebuild (standalone, shared with Web UI; rebuild sends reasons to Codex).
   --theme     Optional theme hint for Codex.
   --plan      Use this plan file instead of calling Codex.
+  --content   character | scenery (new plans only)
   --resolution standard | wallpaper | desktop (defaults to saved plan or standard)
   --variations 1|2|4  Seed variants per scene (default 1).
   --frames 1-4        Frames in the collection (default 4; Auto Mix of the image models).`;
@@ -58,8 +61,14 @@ async function main() {
   const requested = !sizes.length ? undefined : parseResolutionProfile(
     sizes[0] === "--resolution" ? opt("--resolution") ?? "" : sizes[0].slice("--resolution=".length)
   );
+  const contents = argv.filter(a => a === "--content" || a.startsWith("--content="));
+  if (contents.length > 1) throw new Error("Specify --content only once");
+  const contentMode = parseContentMode(contents.length === 0 ? undefined :
+    contents[0] === "--content" ? opt("--content") ?? "" : contents[0].slice("--content=".length));
+  if (contents.length && (!execute || planFile)) throw new Error("--content applies only to new plans");
+  const scenery = contentMode === "scenery";
   const enhanced = argv.includes("--enhanced");
-  if ((enhanced && (!execute || planFile || directorMode() !== "freedom")) || (argv.includes("--memory") && !enhanced)) throw new Error(USAGE);
+  if ((enhanced && (!execute || planFile || (!scenery && directorMode() !== "freedom"))) || (argv.includes("--memory") && !enhanced)) throw new Error(USAGE);
   const t0 = Date.now();
   let codex: { director: string; seconds: number; tokens: unknown } | undefined;
   let plan;
@@ -71,9 +80,10 @@ async function main() {
     console.log(`Plan loaded from ${file}`);
   } else {
     console.log("Asking Codex for a plan (1 request)...");
-    const director = directorMode();
+    const director = scenery ? "freedom" : directorMode();
     const collectionFormat = resolveCollectionFormat(opt("--format"), director);
-    const taste = await tasteContext(collectionsDir, collectionFormat, undefined, theme);
+    if (scenery) sceneryFormat(collectionFormat);
+    const taste = scenery ? {reason:"disabled",text:"",enabled:false} : await tasteContext(collectionsDir, collectionFormat, undefined, theme);
     const traces = join(root, "output/cli-planning");
     await mkdir(traces, { recursive: true });
     const trace = await mkdtemp(join(traces, Date.now().toString(36) + "-"));
@@ -85,20 +95,20 @@ async function main() {
     let history = "";
     const memoryEnabled = director === "freedom" && (!enhanced || argv.includes("--memory"));
     if (memoryEnabled) {
-      const recent = theme && !enhanced && collectionFormat !== "thematic" ? [] : (await planningHistory(collectionsDir, MEMORY_LIMIT)).collections;
-      const memory = await creativeMemory(collectionsDir, recent, theme, enhanced, collectionFormat === "thematic");
+      const recent = !scenery && theme && !enhanced && collectionFormat !== "thematic" ? [] : (await planningHistory(collectionsDir, MEMORY_LIMIT, undefined, contentMode)).collections;
+      const memory = scenery ? sceneryMemory(recent) : await creativeMemory(collectionsDir, recent, theme, enhanced, collectionFormat === "thematic");
       await saveCreativeMemory(trace, memory);
       console.log("Creative memory:", trace);
       history = memory.text;
     }
-    const r = await generatePlan({ resolutionProfile:requested, enhanced, onContext: context => writeAtomic(join(trace, "planning-context.json"), JSON.stringify(context, null, 2)), director, collectionFormat, theme, history, preferences: taste.text, models: autoMix(frames) });
+    const r = await generatePlan({ contentMode, resolutionProfile:requested, enhanced, onContext: context => writeAtomic(join(trace, "planning-context.json"), JSON.stringify(context, null, 2)), director, collectionFormat, theme, history, preferences: taste.text, models: autoMix(frames) });
     await snapshot(true);
     plan = r.plan;
     codex = { director, seconds: r.ms / 1000, tokens: r.tokens };
     await writeAtomic(join(trace, "planning.json"), JSON.stringify({ ...codex,
-      planningMode: enhanced ? "enhanced" : director, cleanFace: true, poseMode: "free",
+      planningMode: enhanced ? "enhanced" : director, cleanFace: !scenery, poseMode: "free",
       personalization: { memoryEnabled, memoryApplied: !!history, tasteApplied: !!taste.text },
-      skills: enhanced ? { ...skillVersion, available: true, deliveredTopics: r.deliveredTopics ?? [] } : null,
+      skills: enhanced ? { ...skillVersion, available: true, ...(scenery ? {suppliedTopics:r.suppliedTopics} : {}), deliveredTopics: r.deliveredTopics ?? [] } : null,
     }, null, 2));
     console.log(`Codex: ${(r.ms / 1000).toFixed(1)}s, tokens: ${r.tokens ? JSON.stringify(r.tokens) : "n/a"}`);
   }
@@ -108,8 +118,9 @@ async function main() {
   plan.resolutionProfile = profile;
   const { width, height } = resolutions[profile];
   generation = { ...(generation ?? { theme:theme ?? null, imageModels:{ mode:"custom" as const, models:plan.frames.map(f=>f.model) }, composition:null }),
-    resolutionProfile:profile, width, height };
+    contentMode:plan.contentMode, resolutionProfile:profile, width, height };
   const base = withResolution(await loadWorkflow(join(root, "workflows/anima-crimson-oath.api.json")), profile);
+  console.log("Content:",parseContentMode(plan.contentMode));
   console.log("Resolution:", profile, width, height);
   const slug = slugify(plan.concept.title);
   const jobs = buildJobs(plan, base, slug, variations, generation?.pose?.catalogVersion);

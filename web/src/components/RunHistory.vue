@@ -33,7 +33,7 @@ const status = (h: RunRecord) => h.status === "completed" ? "Завершено"
       <div class="links">
         <button v-for="c in h.results" :key="c.id" @click="go('library', c.id)">
           <span v-if="c.preview" class="mini" :class="{ wide:c.landscape }"><Thumb :id="c.id" :file="c.preview" /></span>
-          <span>{{ c.title }}</span>
+          <span>{{ c.title }}{{ c.scenery ? " · Локации" : "" }}</span>
         </button>
       </div>
       <details class="more">

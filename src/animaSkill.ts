@@ -57,6 +57,25 @@ export function deliveredTopics(jsonl: string): string[] {
   return [...found];
 }
 
+// Inline a small, reviewed subset. The full MCP library also exposes cast,
+// fashion and pose examples, so it is never mounted for an environment.
+export async function sceneryMaterial(source = root) {
+  const data = JSON.parse(await readFile(join(source,"reference.json"),"utf8"));
+  const selection = {
+    composition: ["diagonal composition","negative space","flowing S-curve"],
+    view: ["wide shot","perspective","atmospheric perspective","vanishing point","panorama"],
+    light: ["backlighting","chiaroscuro","golden hour","blue hour","moonlight","fog","steam"],
+    setting: ["gradient background","city street","forest","ocean"],
+    materials: ["brushed metal"],
+  };
+  const lines = Object.entries(selection).map(([topic,terms])=>{
+    if (!terms.every(term=>data[topic]?.includes(term))) throw new Error(skillError);
+    return "Anima/"+topic+": "+terms.join(" · ");
+  });
+  return {topics:Object.keys(selection),text:lines.join("\n")+
+    "\nUse near texture and distant haze to suggest depth. Separate reflected color from transmitted light. Preserve quiet areas and harmonious gradients."};
+}
+
 export const requiredTopics = ["composition","pose","view","light","materials","expression","fashion"] as const;
 
 /** Required mode sends the local material even when the CLI chooses no MCP calls. */
