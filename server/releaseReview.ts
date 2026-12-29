@@ -8,7 +8,7 @@ import { createInterface } from "node:readline";
 import { pipeline } from "node:stream/promises";
 import { isDeepStrictEqual } from "node:util";
 import type { DraftPick, ReleaseDraft } from "../src/releaseDraft.ts";
-import { crop, effective, releaseFields, workFields, type Field, type Point } from "../src/releaseMetadata.ts";
+import { crop, effective, themeList, releaseFields, workFields, type Field, type Point } from "../src/releaseMetadata.ts";
 import { downloadSize, issues, type Review } from "../src/releaseReview.ts";
 import { MainChanged } from "./publicationGuard.ts";
 import { DraftError } from "./draftSources.ts";
@@ -46,11 +46,15 @@ export function projection(d: ReleaseDraft) {
     if (w.sha256 !== p.sha256) throw new DraftError("Обновите локальный анализ.");
     return { key: "scene-" + p.frame, scene: p.frame, ...values(w.fields, workFields) };
   });
+  const { theme, ...copy } = values(m.fields, releaseFields);
+  const themes = themeList(theme);
   const cover = m.works[d.cover!];
   const swatches = (effective(cover.fields.palette) as string[]).map((name) => c.colors[name]);
   return {
     key: d.draftId,
-    ...values(m.fields, releaseFields),
+    ...copy,
+    theme: themes[0],
+    ...(themes.length > 1 ? {themes} : {}),
     publishedAt: d.publishedAt,
     swatches: [...new Set(swatches)],
     cover: "scene-" + d.cover,
@@ -81,11 +85,12 @@ export function verifyReview(d: ReleaseDraft, r: Review, base: string) {
   )
     throw invalid();
   const m = d.metadata!;
-  for (const key of releaseFields)
-    if (Reflect.get(r.entry.release, key) !== effective(m.fields[key])) throw invalid();
+  const expected = projection(d);
+  for (const key of [...releaseFields, "themes"])
+    if (!isDeepStrictEqual(Reflect.get(r.entry.release, key), Reflect.get(expected,key))) throw invalid();
   if (
     r.entry.release.publishedAt !== d.publishedAt ||
-    !isDeepStrictEqual(r.entry.release.swatches, projection(d).swatches) ||
+    !isDeepStrictEqual(r.entry.release.swatches, expected.swatches) ||
     new Set(r.assets.map((a) => a.url)).size !== r.assets.length
   )
     throw invalid();
@@ -93,6 +98,9 @@ export function verifyReview(d: ReleaseDraft, r: Review, base: string) {
     const item = r.entry.works[i],
       fields = m.works[p.frame].fields,
       frame = r.frames[i];
+    // The site derives each work's scalar from the collection. Membership belongs to the release.
+    if (Object.hasOwn(item,"themes") || (Object.hasOwn(item,"theme") && Reflect.get(item,"theme") !== expected.theme))
+      throw invalid();
     const { width, height } = item.variants.download;
     const meta = m.works[p.frame];
     const size = downloadSize(meta.width, meta.height, m.contract!.catalog.ratios);
@@ -104,11 +112,11 @@ export function verifyReview(d: ReleaseDraft, r: Review, base: string) {
     }
     for (const k of workFields) {
       const value = effective(fields[k]);
-      const expected =
+      const expectedValue =
         k === "portrait" || k === "landscape"
           ? (value as Point).map((n) => Math.round(n * 100) + "%").join(" ")
           : value;
-      if (!isDeepStrictEqual(Reflect.get(item, k), expected)) throw invalid();
+      if (!isDeepStrictEqual(Reflect.get(item, k), expectedValue)) throw invalid();
     }
     const ratios = m.contract!.catalog.ratios;
     if (frame.id !== item.id || frame.crops.length !== ratios.length) throw invalid();

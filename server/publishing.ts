@@ -59,6 +59,21 @@ function validateData(data: unknown) {
 
   const keys = ["themes","colors","lighting","hair","limits","ratios","format","maxSceneBytes",
     "focus","text","slug","asset","roles","operations","withdraw"];
+  const descriptions = data.themeDescriptions, rules = data.collectionThemes;
+  const themes = data.themes as string[];
+  if (descriptions !== undefined) {
+    if (!record(descriptions) || !themes.every(k => Object.hasOwn(descriptions,k) && label(descriptions[k])))
+      throw new Failure("cli");
+    keys.push("themeDescriptions");
+  }
+  if (rules !== undefined) {
+    if (!record(rules) || rules.field !== "themes" || rules.primary !== "theme" ||
+        typeof rules.primaryFirst !== "boolean" || rules.unique !== true ||
+        !record(rules.legacy) || !Object.entries(rules.legacy).every(([old,key]) =>
+          label(old) && !themes.includes(old) && typeof key === "string" && themes.includes(key)))
+      throw new Failure("cli");
+    keys.push("collectionThemes");
+  }
   if (data.tags !== undefined) {
     if (!catalog(data.tags)) throw new Failure("cli");
     keys.push("tags");

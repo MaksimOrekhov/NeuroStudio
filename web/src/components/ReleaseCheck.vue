@@ -26,7 +26,9 @@ function confirm() {
         <b>Что изменилось после подтверждения</b>
         <ul><li v-for="line in view.changes" :key="line">{{ line }}</li></ul>
       </div>
-      <small>Финальная проверка · {{ release.publishedAt }} · {{ release.theme }}</small>
+      <small>Финальная проверка · {{ release.publishedAt }}</small>
+      <p>Основная тема · <b>{{ release.theme }}</b></p>
+      <p v-if="release.themes?.length">Дополнительные · {{ release.themes.slice(1).join(" · ") }}</p>
       <h2>{{ release.title }}</h2>
       <p>{{ release.description }}</p>
       <p>{{ release.swatches.join(" · ") }}</p>

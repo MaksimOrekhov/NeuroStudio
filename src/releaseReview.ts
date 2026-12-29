@@ -1,5 +1,5 @@
 import type { ReleaseDraft } from "./releaseDraft";
-import { choices, crop, effective, releaseFields, workFields, type Point } from "./releaseMetadata";
+import { choices, crop, effective, themeIssue, releaseFields, workFields, type Point } from "./releaseMetadata";
 
 export interface Review {
   base: string;
@@ -24,6 +24,7 @@ export interface Review {
       description: string;
       publishedAt: string;
       theme: string;
+      themes?: string[];
       cover: number;
       swatches: string[];
     };
@@ -63,6 +64,14 @@ export function issues(d: ReleaseDraft) {
     for (const field of target ? workFields : releaseFields) {
       const v = effective(fields?.[field]),
         allowed = choices(c, field);
+      if (field === "theme") {
+        const theme = fields?.theme;
+        const message = theme?.local !== undefined && theme.manual === undefined && theme.vision === undefined
+          ? "Источник тем неизвестен. Повторите подготовку выпуска."
+          : themeIssue(v,c);
+        if (message) out.push({target,field,message});
+        continue;
+      }
       if (!v?.length || (allowed && ![v].flat().every((item) => allowed.includes(String(item)))))
         out.push({ target, field, message: v?.length ? "Вне каталога" : "Заполните поле" });
     }
