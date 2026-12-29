@@ -8,7 +8,7 @@ import { CodexError } from "../src/codex.ts";
 import { savedCapabilities } from "./publishing.ts";
 import { DraftError } from "./draftSources.ts";
 import { pixels,preview,warnings,wideFocus } from "./releasePixels.ts";
-import { validateValue,validateVision,validateField,instructions,type Vision } from "./releaseVision.ts";
+import { validateThemeField,validateValue,validateVision,validateField,instructions,type Vision } from "./releaseVision.ts";
 
 export interface AnalysisCommand {
   target:number;
@@ -36,7 +36,9 @@ export function invalidate(d:ReleaseDraft) {
   for(const field of Object.values(m.fields)) {
     delete field.vision;
     delete field.suggestion;
+    delete field.advice;
   }
+  if(m.fields.theme) delete m.fields.theme.local;
   delete m.recommended;
   if(d.coverSource==="vision" || !d.picks.some(p=>p.frame===d.cover)) {
     d.cover=d.picks[0]?.frame??null;
@@ -55,7 +57,7 @@ function assess(m:Metadata,d:ReleaseDraft) {
     try { validateValue(k,v,c); return false; } catch { return true; }
   });
   let partial=missing(m.fields,releaseFields);
-  let review=!c || incompatible(m.fields);
+  let review=!c || incompatible(m.fields) || !!(m.fields.theme?.manual===undefined && m.fields.theme?.advice?.review);
   const titles=new Set<string>();
   for(const p of d.picks) {
     const w=m.works[p.frame];
@@ -74,13 +76,15 @@ function assess(m:Metadata,d:ReleaseDraft) {
 async function currentContract(publishingDir:string|undefined, fallback:Metadata["contract"]) {
   const saved=await savedCapabilities(publishingDir);
   if(!saved) return fallback;
-  const {themes,lighting,hair,ratios,colors,tags}=saved.data as unknown as Catalog;
-  const catalog:Catalog={themes,lighting,hair,ratios,colors,...(tags?{tags}:{})};
+  const {themes,lighting,hair,ratios,colors,tags,themeDescriptions,collectionThemes}=saved.data as unknown as Catalog;
+  const catalog:Catalog={themes,lighting,hair,ratios,colors,...(tags?{tags}:{}),
+    ...(themeDescriptions?{themeDescriptions}:{}),...(collectionThemes?{collectionThemes}:{})};
   return {version:1 as const,sha:saved.sha,catalog};
 }
 
 export async function verifyContract(m:Metadata,publishingDir?:string) {
-  const latest=await currentContract(publishingDir,m.contract);
+  // A stale dictionary cannot certify a multi-theme release after capability discovery fails.
+  const latest=await currentContract(publishingDir,m.contract?.catalog.collectionThemes ? null : m.contract);
   if(JSON.stringify(latest)!==JSON.stringify(m.contract))
     throw new DraftError("Каталог сайта изменился. Повторите подготовку выпуска.",409);
 }
@@ -106,7 +110,19 @@ export async function localAnalysis(d:ReleaseDraft,ctx:AnalysisContext) {
   const m:Metadata={schema:1,contract,works,fields:old?.fields ?? {},recommended:old?.recommended,state:"local",
     stats:old?.stats ?? {at:new Date().toISOString(),ms:Date.now()-start,requests:0,tokens:null,cached:false}};
   d.metadata=m;
-  if(old && !sameContract) invalidate(d);
+  if(old && !sameContract) {
+    const field=m.fields.theme;
+    const previous=effective(field);
+    invalidate(d);
+    // Migrate only the editable draft, never receipts, jobs or historical proofs.
+    if(field && previous!==undefined) {
+      const aliases=contract?.catalog.collectionThemes?.legacy;
+      const canonical=typeof previous==="string" && aliases && Object.hasOwn(aliases,previous)
+        ? aliases[previous] : previous;
+      if(field.manual!==undefined) field.manual=canonical;
+      else field.local=canonical;
+    }
+  }
   assess(m,d);
   if(!old) m.state="local";
 }
@@ -129,10 +145,14 @@ export function editMetadata(d:ReleaseDraft,cmd:AnalysisCommand) {
   }
   else if(cmd.operation==="accept" && f.vision!==undefined) {
     f.suggestion=f.vision;
-    f.manual=f.vision;
+    f.manual=validateValue(cmd.field,f.vision,m.contract?.catalog);
     delete f.vision;
   } else if(cmd.operation==="set") {
-    if(cmd.value===null) delete f.manual;
+    if(cmd.value===null) {
+      if(cmd.field==="theme" && f.vision===undefined && f.suggestion!==undefined)
+        f.vision=validateValue("theme",f.suggestion,m.contract?.catalog);
+      delete f.manual;
+    }
     else f.manual=validateValue(cmd.field,cmd.value,m.contract?.catalog);
   } else throw new DraftError("Предложение недоступно.");
   assess(m,d);
@@ -236,11 +256,14 @@ export async function analyzeVision(d:ReleaseDraft,cmd:AnalysisCommand,ctx:Analy
       };
       if(cmd.field) {
         const fields=cmd.target?m.works[cmd.target].fields:m.fields;
-        const value=validateField(json,cmd.field,c);
-        if(cmd.target && cmd.field==="title" && seen.has(String(value).toLowerCase()))
-          throw new DraftError("Vision повторил название. Проверьте работы.");
-        if(cmd.field==="landscape") applyLandscape(m.works[cmd.target],value as Point);
-        else (fields[cmd.field]??={}).vision=value;
+        if(cmd.field==="theme") Object.assign(fields.theme??={},validateThemeField(json,c));
+        else {
+          const value=validateField(json,cmd.field,c);
+          if(cmd.target && cmd.field==="title" && seen.has(String(value).toLowerCase()))
+            throw new DraftError("Vision повторил название. Проверьте работы.");
+          if(cmd.field==="landscape") applyLandscape(m.works[cmd.target],value as Point);
+          else (fields[cmd.field]??={}).vision=value;
+        }
         store();
         completed=picks.length;
         break;
@@ -253,7 +276,8 @@ export async function analyzeVision(d:ReleaseDraft,cmd:AnalysisCommand,ctx:Analy
       }
       store();
       if(!cmd.target && offset===0) {
-        for(const field of ["title","theme","description"] as const)
+        Object.assign(m.fields.theme??={},answer.theme);
+        for(const field of ["title","description"] as const)
           (m.fields[field]??={}).vision=answer[field];
         m.recommended=picks[answer.cover-1].frame;
         if(d.coverSource==="local" || d.coverSource==="vision") {

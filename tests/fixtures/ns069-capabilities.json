@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "ok": true,
+  "data": {
+    "themes": [
+      "Fantasy",
+      "Mythology",
+      "Celestial",
+      "Gothic",
+      "Nature",
+      "Fashion",
+      "Cyberpunk",
+      "Sci-Fi",
+      "Warriors",
+      "Royalty",
+      "Urban",
+      "Seasonal"
+    ],
+    "themeDescriptions": {
+      "Fantasy": "Imaginary worlds, magic, elves and other fantasy characters.",
+      "Mythology": "Myths, folklore, deities and legendary creatures. Elves or magic alone are insufficient.",
+      "Celestial": "Space, stars, moons or other astronomical motifs central to the series. A circular backdrop, halo or title alone is insufficient.",
+      "Gothic": "Dark romantic imagery, gothic dress, architecture or supernatural horror.",
+      "Nature": "Plants, wildlife or landscapes central to the series.",
+      "Fashion": "The series foregrounds styling, outfits, fabrics or accessories.",
+      "Cyberpunk": "High-tech dystopias, cybernetics or futuristic street culture.",
+      "Sci-Fi": "Science fiction, advanced technology, spacecraft or speculative futures.",
+      "Warriors": "Fighters, martial roles, weapons or armour central to the series.",
+      "Royalty": "Queens, princesses, regalia, thrones or court life.",
+      "Urban": "City life, street scenes or metropolitan settings.",
+      "Seasonal": "A distinct season, holiday or seasonal tradition."
+    },
+    "collectionThemes": {
+      "field": "themes",
+      "primary": "theme",
+      "primaryFirst": true,
+      "unique": true,
+      "legacy": {
+        "Myth": "Mythology"
+      }
+    },
+    "colors": {
+      "Violet": "#a689ff",
+      "Blue": "#7cb7ff",
+      "Green": "#65cd99",
+      "Gold": "#ffcc76",
+      "Rose": "#fa92b4",
+      "Red": "#e55164",
+      "Silver": "#d5deef"
+    },
+    "lighting": [
+      "Bright",
+      "Soft",
+      "Dark"
+    ],
+    "hair": [
+      "Silver",
+      "Black",
+      "Blonde",
+      "Auburn",
+      "Violet"
+    ],
+    "limits": {
+      "master": 48000000,
+      "download": 16000000,
+      "output": 12000000,
+      "edge": 8192
+    },
+    "ratios": [
+      19.5,
+      20,
+      16,
+      18
+    ],
+    "format": "NS-007",
+    "maxSceneBytes": 100663296,
+    "focus": "[x,y] in 0..1 rounded to percent",
+    "text": "English, 1..300, editorial only",
+    "slug": "^[a-z][a-z0-9-]{0,59}$",
+    "asset": "./releases/{release}/{work}-v1-{role}.webp",
+    "roles": [
+      "thumb",
+      "preview",
+      "download"
+    ],
+    "operations": [
+      "capabilities",
+      "status",
+      "prepare",
+      "review",
+      "validate",
+      "activate"
+    ],
+    "withdraw": false
+  }
+}

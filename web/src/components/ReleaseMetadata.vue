@@ -2,6 +2,7 @@
 import { computed,ref,watch,nextTick,onBeforeUnmount } from "vue";
 import type { DraftView } from "../../../src/releaseDraft";
 import { choices,effective,origin,releaseFields,workFields,previewEdge,chunkSize,type Point,type Value } from "../../../src/releaseMetadata";
+import ReleaseThemes from "./ReleaseThemes.vue";
 import ReleaseCanvas from "./ReleaseCanvas.vue";
 import {imageUrl} from "../api";
 import {issues} from "../../../src/releaseReview";
@@ -93,7 +94,7 @@ watch(editing,v=>{
 onBeforeUnmount(()=>{window.removeEventListener("beforeunload",guard);emit("editing",false);});
 watch(()=>d.value.revision,()=>{editing.value=undefined;});
 const sections=computed(()=>[
-  {name:"Выпуск",target:0,keys:releaseFields,fields:m.value.fields},
+  {name:"Выпуск",target:0,keys:catalog.value ? releaseFields.filter(k=>k!=="theme") : releaseFields,fields:m.value.fields},
   {name:"Сцена "+frame.value,target:frame.value,keys:workFields,fields:work.value.fields},
 ]);
 </script>
@@ -199,6 +200,9 @@ const sections=computed(()=>[
               <button v-if="catalog && key!=='palette'" class="link" :disabled="locked" @click="ask(s.target,key)">Обновить</button>
             </div>
           </div>
+          <ReleaseThemes v-if="!s.target && catalog" :field="m.fields.theme" :catalog="catalog" :locked="locked"
+            @set="change(0,'theme','set',$event)" @refresh="ask(0,'theme')"
+            @accept="change(0,'theme','accept')" @reject="change(0,'theme','reject')" />
         </div>
         <details><summary>Об анализе</summary>
           <p>{{ (m.stats.ms/1000).toFixed(1) }} с · запросов {{m.stats.requests}} · токенов {{m.stats.tokens??'—'}} {{m.stats.cached?'· кэш':''}}</p>

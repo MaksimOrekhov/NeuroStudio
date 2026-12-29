@@ -1,6 +1,12 @@
 export type Point = [number,number];
 export type Value = string | string[] | Point;
+export interface ThemeAdvice {
+  reason: string;
+  confidence: "high" | "medium" | "low";
+  review: boolean;
+}
 export interface Field {
+  advice?: ThemeAdvice;
   suggestion?: Value;
   local?: Value;
   vision?: Value;
@@ -12,11 +18,32 @@ export const releaseFields = ["title","description","theme"];
 export const workFields = ["title","alt","tags","light","hair","portrait","landscape","palette"];
 export interface Catalog {
   themes:string[];
+  themeDescriptions?: Record<string,string>;
+  collectionThemes?: {
+    field: "themes";
+    primary: "theme";
+    primaryFirst: boolean;
+    unique: boolean;
+    legacy: Record<string,string>;
+  };
   colors:Record<string,string>;
   hair:string[];
   lighting:string[];
   ratios:number[];
   tags?:string[];
+}
+// A theme edit is one ordered decision. A scalar is the original single-theme draft format.
+export function themeList(value: unknown): string[] {
+  return typeof value === "string" ? [value] :
+    Array.isArray(value) && value.every(v => typeof v === "string") ? value : [];
+}
+export function themeIssue(value: unknown, c?: Catalog) {
+  const keys = themeList(value);
+  if (!keys.length || keys.some(k => !k || k.trim() !== k)) return "Выберите основную тему.";
+  if (new Set(keys).size !== keys.length) return "Уберите повторяющиеся темы.";
+  if (keys.length > 1 && !c?.collectionThemes?.primaryFirst)
+    return "Этот сайт принимает одну тему. Оставьте одну или обновите подключение.";
+  if (c && keys.some(k => !c.themes.includes(k))) return "Выберите темы из актуального словаря сайта.";
 }
 export interface WorkMeta {
   sha256:string;

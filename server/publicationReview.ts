@@ -9,7 +9,7 @@ export function snapshot({ entry, assets, frames, bytes }: Review) {
 
 const labels: Record<string,string> = {
   title:"название", description:"описание", number:"номер выпуска", slug:"адрес", cover:"ID обложки",
-  publishedAt:"дата", theme:"тема", swatches:"цвета", alt:"описание изображения", tags:"теги",
+  publishedAt:"дата", theme:"основная тема", themes:"темы по порядку", swatches:"цвета", alt:"описание изображения", tags:"теги",
   hair:"волосы", light:"свет", portrait:"портрет", landscape:"альбом", palette:"палитра",
 };
 export function differences(previous: Job, current: Review): string[] {
@@ -19,7 +19,7 @@ export function differences(previous: Job, current: Review): string[] {
   ];
   if (!before) return [...lines, "Прежний просмотр не сохранён. Проверьте все поля и изображения."];
   const changed = (name: string, a: unknown, b: unknown) => {
-    if (!same(a, b)) lines.push(name + " · " + JSON.stringify(a) + " → " + JSON.stringify(b));
+    if (!same(a, b)) lines.push(name + " · " + (JSON.stringify(a) ?? "—") + " → " + (JSON.stringify(b) ?? "—"));
   };
   const fields = (prefix: string, a: object, b: object, skip: string[] = []) => {
     for (const k of new Set([...Object.keys(a), ...Object.keys(b)]))
