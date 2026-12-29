@@ -1,6 +1,5 @@
-import { snapshotReader } from "./publicationSnapshot.ts";
+import { gitBlob, pagesJson, snapshotReader } from "./publicationSnapshot.ts";
 import { desktopActions, desktopLive } from "./desktopLive.ts";
-import { createHash } from "node:crypto";
 import { catalogDifference, validateEvidence } from "./releaseEvidence.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -346,21 +345,20 @@ export class GitHub {
         "Ревизия сайта не входит в main.");
       const blobs = new Map<string,string>();
       for (const rev of new Set([merge,main,pages.revision])) {
-        const data = await this.api(s,"/contents/"+index+"?ref="+rev,".content");
-        const catalog = JSON.parse(Buffer.from(data,"base64").toString());
         const id = Reflect.get(proof.entry.release,"id");
+        // Scope the inventory to this release, retaining the NS-066 extra-file check.
+        const {text,blobs:files}=await this.snapshot(s,rev,index,["app/public/releases/"+id+"/"]);
+        const catalog = JSON.parse(text);
         const matches = catalog.filter((x:any)=>x.release.id===id);
         ensure(matches.length===1,"Каталог "+rev.slice(0,8)+" содержит записей выпуска — "+matches.length);
         if (!same(matches[0],proof.entry))
           throw new Changed("Каталог "+rev.slice(0,8)+" отличается от proof. Проверьте "+catalogDifference(proof.entry,matches[0])+".");
-        const tree = await this.api(s,"/git/trees/"+rev+"?recursive=1",
-          '{truncated,tree:[.tree[]|select(.path|startswith("app/public/releases/'+id+'/"))|{type,path,sha}]}');
-        ensure(tree.truncated===false && tree.tree.length===proof.assets.length,"Отличается состав WebP в "+rev.slice(0,8));
+        ensure(files.size===proof.assets.length,"Отличается состав WebP в "+rev.slice(0,8));
         for (const a of proof.assets) {
-          const file=tree.tree.find((x:any)=>x.path==="app/public/"+a.url.slice(2));
-          ensure(file?.type==="blob" && sha(file.sha) && (!blobs.has(a.url)||blobs.get(a.url)===file.sha),
+          const oid=files.get("app/public/"+a.url.slice(2));
+          ensure(sha(oid) && (!blobs.has(a.url)||blobs.get(a.url)===oid),
             "Отличается WebP "+a.url+" в "+rev.slice(0,8));
-          blobs.set(a.url,file.sha);
+          blobs.set(a.url,oid);
         }
       }
       const result=await this.live({...j,merged:merge},s,{main,blobs,...pages});
@@ -405,11 +403,14 @@ export class GitHub {
       )
     )
       return { message: "Ожидаем deployment и проверку маршрутов" };
-    const content = await this.api(s, "/contents/" + index + "?ref=" + rev, ".content");
-    const catalog = JSON.parse(Buffer.from(content, "base64").toString());
-    if (!catalog.some((e: unknown) => same(e, proof.entry)))
-      throw new Stop("Утверждённый выпуск отсутствует в каталоге main.");
-    const marker = await (await this.get("revision.json?rev=" + rev, s)).json();
+    // Manual recovery has already matched this immutable revision in published().
+    if (!audit) {
+      const {text}=await this.snapshot(s,rev,index,[]);
+      const catalog=JSON.parse(text);
+      if (!catalog.some((e: unknown) => same(e, proof.entry)))
+        throw new Stop("Утверждённый выпуск отсутствует в каталоге main.");
+    }
+    const marker = await pagesJson(await this.get("revision.json?rev=" + rev, s),s);
     if (marker.revision !== rev) return { message: "Ожидаем обновление кеша Pages" };
     if (
       !marker.releases.some(
@@ -432,12 +433,12 @@ export class GitHub {
       if (!bytes || bytes.length !== a.bytes || hash(bytes) !== a.sha256)
         return { message: "Часть изображений недоступна или изменилась" };
       if (audit) {
-        const blob=createHash("sha1").update("blob "+bytes.length+"\0").update(bytes).digest("hex");
+        const blob=gitBlob(bytes);
         ensure(blob===audit.blobs.get(a.url),"WebP на сайте отличается от Git. Проверьте "+a.url);
       }
     }
     if (audit && (!same(await this.latestPages(s),{deployment:audit.deployment,revision:rev}) ||
-        (await (await this.get("revision.json?check="+rev,s)).json()).revision!==rev))
+        (await pagesJson(await this.get("revision.json?check="+rev,s),s)).revision!==rev))
       return {message:"Сайт обновился. Повторите сверку."};
     if ((await this.api(s, "/branches/main", ".commit.sha")) !== (audit?.main ?? rev))
       return { message: "Проверяем более новую версию сайта" };

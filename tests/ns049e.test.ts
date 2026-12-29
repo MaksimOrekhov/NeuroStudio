@@ -106,6 +106,11 @@ for (const [scenario, expected] of Object.entries(scenarios))
       checks = 0,
       permissions = 0;
     class Fake extends GitHub {
+      override snapshot = async (_s:AbortSignal,rev:string,index:string) => {
+        assert.equal(index,"app/src/content/published.json");
+        assert.equal(rev,scenario==="newer" ? "4".repeat(40) : merged);
+        return {text:JSON.stringify(scenario==="missing edition" ? [] : [proof.entry]), blobs:new Map<string,string>()};
+      };
       // Test-only service that atomically compares both refs.
       override async merge(j: Job, s: AbortSignal) {
         if (scenario === "safe fallback") return super.merge(j, s);
@@ -191,10 +196,7 @@ for (const [scenario, expected] of Object.entries(scenarios))
           }));
         if (path === "/branches/main") return rev;
         if (path.startsWith("/compare/")) return "ahead";
-        if (path.startsWith("/contents/"))
-          return Buffer.from(JSON.stringify(scenario === "missing edition" ? [] : [proof.entry])).toString(
-            "base64",
-          );
+
         throw Error(path);
       }
       override async get(path: string) {
