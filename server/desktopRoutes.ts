@@ -13,7 +13,7 @@ function problem(reply: FastifyReply, e: unknown) {
 }
 
 export function desktopRoutes(app: FastifyInstance, store: DesktopStore, active: () => boolean,
-  bridge?: { batches:string; main?:(signal:AbortSignal)=>Promise<string> }) {
+  bridge?: { bridge?:import("./desktopBridge.ts").DesktopBridge; publisher?:ReturnType<typeof import("./drafts.ts").draftRoutes>; batches:string; main?:(signal:AbortSignal)=>Promise<string> }) {
   let job: AbortController | undefined;
   const starting = new Set<object>();
   const gpu = (url: string) => ["/api/autopilot/start", "/api/collections/:id/frames/:frame/regenerate",
@@ -37,7 +37,7 @@ export function desktopRoutes(app: FastifyInstance, store: DesktopStore, active:
       job = undefined;
     }
   }
-  if (bridge) desktopDraftRoutes(app,store,bridge.batches,exclusive,bridge.main);
+  if (bridge) desktopDraftRoutes(app,store,bridge.batches,exclusive,bridge.main,undefined,bridge.bridge,bridge.publisher);
 
   const base = "/api/collections/:id/desktop";
   app.post<{ Params: {id:string}; Body: {file:string; kind:Format} }>(base, async (req, reply) => {

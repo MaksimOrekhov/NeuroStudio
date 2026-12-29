@@ -18,6 +18,7 @@ import { DEPTH_DIR, adapterInstructions, depthEnvironment, loadDepthLibrary } fr
 import { loadPoseCatalog } from "../src/poses.ts";
 import { type CollectionView, FeedbackError, ImageFeedbackError, ImageFeedbackFileError, SelectionError, setImageFeedback, listCollections, readCollection, safeImagePath, setFeedback, setSelection } from "./collections.ts";
 import { ExportError, planExport, zipStream } from "./export.ts";
+import { DesktopBridge } from "./desktopBridge.ts";
 import { DesktopStore } from "./desktopExport.ts";
 import { desktopRoutes } from "./desktopRoutes.ts";
 import { getThumbnail } from "./thumbs.ts";
@@ -48,6 +49,7 @@ export interface AppDeps {
   port: number;
   webDist?: string;
   publishingDir?: string;
+  desktopBridge?: DesktopBridge;
   desktopMain?: (signal:AbortSignal)=>Promise<string>;
   publicationRemote?: import("./releaseRemote.ts").GitHub;
   releaseVision?: import("./releaseVision.ts").Vision;
@@ -86,9 +88,10 @@ export function buildApp(d: AppDeps) {
     }
   });
 
-  desktopRoutes(app, new DesktopStore(d.collectionsDir), () => d.runner.active, {batches:batchesDir,main:d.desktopMain});
-  publishing(app, d.publishingDir);
-  draftRoutes(app, d.collectionsDir, batchesDir, d.publishingDir, d.releaseVision, undefined, d.publicationRemote);
+  const bridge=d.desktopBridge ?? new DesktopBridge(new DesktopStore(d.collectionsDir),batchesDir,d.desktopMain);
+  const publisher=draftRoutes(app,d.collectionsDir,batchesDir,d.publishingDir,d.releaseVision,undefined,d.publicationRemote,bridge);
+  desktopRoutes(app,bridge.store,()=>d.runner.active,{batches:batchesDir,main:d.desktopMain,bridge,publisher});
+  publishing(app, d.publishingDir, undefined, undefined, d.desktopMain);
   app.get("/api/status", async () => {
     let comfy: Record<string, unknown>;
     try {

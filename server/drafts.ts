@@ -276,7 +276,7 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
   return { draft,options:source.options,problems,publicationId };
 }
 
-export function draftRoutes(app: FastifyInstance, dir: string, batches: string, publishingDir?:string, vision:Vision=codexVision, reviews=new Reviews(publishingDir),remote?:GitHub) {
+export function draftRoutes(app: FastifyInstance, dir: string, batches: string, publishingDir?:string, vision:Vision=codexVision, reviews=new Reviews(publishingDir),remote?:GitHub, desktop?:import("./desktopBridge.ts").DesktopBridge) {
   let db: DatabaseSync | undefined;
   const analyzing=new Set<string>();
   const checking=new Set<string>();
@@ -289,7 +289,7 @@ export function draftRoutes(app: FastifyInstance, dir: string, batches: string, 
     conn.exec("PRAGMA busy_timeout=2000; CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL, checksum TEXT NOT NULL)")
     initQueue(conn)
     db=conn
-    queue=new Queue(conn,id=>decode(conn.prepare("SELECT * FROM drafts WHERE id=?").get(id) as Row),dir,batches,publishingDir,remote)
+    queue=new Queue(conn,id=>decode(conn.prepare("SELECT * FROM drafts WHERE id=?").get(id) as Row),dir,batches,publishingDir,remote,desktop)
     queue.start()
     return conn
   }
@@ -354,4 +354,5 @@ export function draftRoutes(app: FastifyInstance, dir: string, batches: string, 
       return reply.code(500).send({ message:"Не удалось открыть или сохранить черновик. Проверьте права и свободное место." });
     }
   });
+  return async () => ({db:initialize((await import("node:sqlite")).DatabaseSync),queue:queue!});
 }

@@ -6,6 +6,7 @@ import {
   automaticVariant,
   frameKey,
   type DesktopDraft,
+  type PixelProof,
   type DesktopChoice,
   type DesktopEdition,
   type DesktopReview,
@@ -162,6 +163,27 @@ async function pixels(data: Buffer, width: number, height: number) {
   return image.raw().toBuffer();
 }
 
+export async function proveQhd(original: Buffer, cleaned: Buffer): Promise<PixelProof> {
+  // This is a QHD provenance constraint, independent from generic metadata stripping.
+  for(let i=8;i+12<=original.length;i+=original.readUInt32BE(i)+12){
+    const kind=original.toString("latin1",i+4,i+8);
+    if(kind==="gAMA") ensure(original.readUInt32BE(i)===4 && original.readUInt32BE(i+8)===45455,"Нестандартная гамма PNG.");
+    ensure(!["cICP","iCCP","mDCv","cLLi"].includes(kind),"Неоднозначный цветовой профиль PNG.");
+  }
+  const decode = async (data: Buffer) => {
+    const png = sharp(data, {limitInputPixels: 2560 * 1440, failOn: "warning", ignoreIcc:true});
+    const m = await png.metadata();
+    ensure(m.format === "png" && m.width === 2560 && m.height === 1440 && (m.pages ?? 1) === 1 &&
+      data[24] === 8 && [2,6].includes(data[25]) && !m.hasProfile && (m.orientation ?? 1) === 1,
+      "Для QHD нужен PNG RGB8 или RGBA8 без поворота и неоднозначного профиля.");
+    return png.ensureAlpha().raw({depth:"uchar"}).toBuffer();
+  };
+  const rgba = await decode(original);
+  ensure(rgba.length === 14745600 && rgba.equals(await decode(cleaned)), "Очистка изменила пиксели QHD.");
+  return {profile:"cleaned-qhd-v1", identical:true, rgbaBytes:rgba.length, publicSha256:digest(cleaned),
+    decoder:"sharp "+sharp.versions.sharp+" / libvips "+sharp.versions.vips};
+}
+
 export type Package = Pick<DesktopReview, "sources" | "edition"> & { files: Map<string, Buffer> };
 
 export async function prepareEdition(
@@ -169,7 +191,7 @@ export async function prepareEdition(
   batches: string,
   d: DesktopDraft,
   signal: AbortSignal,
-  expected?: DesktopReview,
+  expected?: Pick<DesktopReview,"sources">,
 ): Promise<Package> {
   checkDraft(d);
   ensure(d.works.length, "Добавьте хотя бы одну работу.");
@@ -219,7 +241,8 @@ export async function prepareEdition(
     const qhd = await add(input.data, "qhd", 2560, "original");
     ensure(!originals.has(qhd.sha256), "Одна работа добавлена дважды.");
     originals.add(qhd.sha256);
-    sources.push({ file, sha256, cleaned: qhd.sha256 !== sha256, privacy, variant });
+    const proof = await proveQhd(input.data, files.get(qhd.path)!);
+    sources.push({ proof, file, sha256, cleaned: qhd.sha256 !== sha256, privacy, variant });
     const resize = async (role: string, width: number) =>
       add(
         await sharp(input.data).resize({ width, kernel: "lanczos3" }).png().toBuffer(),

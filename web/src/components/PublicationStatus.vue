@@ -122,7 +122,7 @@ async function copy(url: string) {
     <p v-if="error" role="alert">{{ error }} <button class="link" @click="listen">Обновить</button></p>
     <article v-for="j in shown" :key="j.id">
       <div>
-        <b>{{ j.title }}</b> · {{ j.mode === "auto" ? "Запрошено автослияние" : "Ручное слияние" }}
+        <b>{{ j.title }}</b> · {{ j.orientation==='desktop' ? "Desktop" : "Mobile" }} · {{ j.mode === "auto" ? "Запрошено автослияние" : "Ручное слияние" }}
       </div>
       <strong role="status">
         {{ j.position ? "№ " + j.position + " · " : "" }}{{ j.needsConsent && !j.blocker ? "Нужно подтверждение" : stages[j.stage] }}
@@ -134,7 +134,7 @@ async function copy(url: string) {
       <button v-if="j.position && j.pr && j.exposed && !j.needsConsent" class="link" :disabled="busy"
         @click="audit(j)">Сверить публикацию с сайтом</button>
       <template v-if="j.blocker">
-        <span>Ждёт «{{ j.blocker.title }}» · {{ j.blocker.needsConsent ? "Нужно подтверждение" : stages[j.blocker.stage] }}
+        <span>Ждёт {{j.blocker.orientation==='desktop' ? 'Desktop' : 'Mobile'}} «{{ j.blocker.title }}» · {{ j.blocker.needsConsent ? "Нужно подтверждение" : stages[j.blocker.stage] }}
           {{ j.blocker.resume && j.blocker.stage === 'failed' ? "· " + stages[j.blocker.resume] : "" }}
         </span>
         <a v-if="j.blocker.pr" :href="pullRequestUrl(j.blocker.pr)" target="_blank" rel="noreferrer">

@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { gitBlob, pagesJson, snapshotReader } from "./publicationSnapshot.ts";
+import { desktopActions, desktopLive } from "./desktopLive.ts";
 import { catalogDifference, validateEvidence } from "./releaseEvidence.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -98,6 +99,7 @@ export async function buildRelease(
 type State = { pr?: number; head?: string; merged?: string; clean?: boolean };
 type Live = { links?: string[]; message: string };
 export class GitHub {
+  protected snapshot = snapshotReader();
   protected async api(signal: AbortSignal, path: string, filter = ".", body?: object) {
     const args = [
       "api",
@@ -198,13 +200,17 @@ export class GitHub {
         ? "PR закрыт с другим SHA. Для отмены проверьте закрытие."
         : "PR открыт с другим SHA. Для отмены закройте его без слияния.");
     }
-    if (p.merged) return { pr, merged: p.merge_commit_sha };
+    if (p.merged) {
+      if(j.desktop) ensure(p.baseSha===j.approval.base && p.commits===1,"Основание или состав слитого PR изменились.");
+      return { pr, merged: p.merge_commit_sha };
+    }
     if (closed) throw new Closed("PR закрыт без слияния. Проверьте выпуск перед новой отправкой.");
     ensure(
       p.state === "open" && !p.draft && p.commits === 1 && p.baseSha === j.approval.base,
       "PR закрыт, изменён или требует новой проверки.",
     );
     const files: { filename: string; status: string }[] = [];
+    const addedCatalog="desktop" in j.proof && j.proof.addedCatalog;
     for (let page = 1; files.length < j.proof.files.length; page++) {
       const part = await this.api(
         s,
@@ -218,7 +224,7 @@ export class GitHub {
       p.changed_files === j.proof.files.length &&
         files.length === p.changed_files &&
         j.proof.files.every((f, i) =>
-          files.some((x) => x.filename === f && x.status === (i ? "added" : "modified")),
+          files.some((x) => x.filename === f && x.status === (i || addedCatalog ? "added" : "modified")),
         ),
     );
     if (p.mergeable === false || p.mergeable_state === "dirty")
@@ -230,12 +236,19 @@ export class GitHub {
       head: j.branch,
       base: "main",
       title: "Publish reviewed gallery edition",
-      body: "Reviewed public catalog entry and WebP assets.",
+      body: j.desktop ? "Reviewed Desktop Edition v1 and public PNG files. Manual merge only." : "Reviewed public catalog entry and WebP assets.",
     });
     ensure(Number.isSafeInteger(n) && n > 0);
     return n as number;
   }
   async ci(j: Job, s: AbortSignal) {
+    if(j.desktop) {
+      const testMerge=await this.api(s,"/pulls/"+j.pr,".merge_commit_sha");
+      if(!sha(testMerge)) return "Ожидаем тестовое слияние";
+      const parents=await this.api(s,"/commits/"+testMerge,"[.parents[].sha]");
+      if(!same(parents,[j.approval.base,j.proof!.sha])) return "Ожидаем проверку слияния с актуальной main";
+      return await desktopActions(this.api.bind(this),j,s) ? "Проверки пройдены" : "Ожидаем проверки Desktop";
+    }
     const head = j.proof!.sha;
     for (const [workflow, name] of [
       ["quality", "verify"],
@@ -314,6 +327,13 @@ export class GitHub {
     try {
       const proof = j.proof;
       ensure(proof && sha(proof.sha),"Нет исходного proof. Сверьте выпуск вручную.");
+      if(j.desktop && "desktop" in proof) {
+        ensure(p.baseSha===j.approval.base && (proof.sha===head || await this.api(s,"/compare/"+proof.sha+"..."+head,".status")==="ahead"));
+        const result=await desktopLive(this.api.bind(this),this.get.bind(this),site,{...j,merged:merge},s,head,this.snapshot);
+        ensure(main===result.main,"main изменилась. Повторите сверку.");
+        return {...identity,...result,links:"links" in result?result.links:undefined};
+      }
+      ensure(!("desktop" in proof));
       validateEvidence(proof);
       ensure(proof.sha===head || await this.api(s,"/compare/"+proof.sha+"..."+head,".status")==="ahead",
         "Исходный коммит не входит в историю HEAD этого PR.");
@@ -325,21 +345,20 @@ export class GitHub {
         "Ревизия сайта не входит в main.");
       const blobs = new Map<string,string>();
       for (const rev of new Set([merge,main,pages.revision])) {
-        const data = await this.api(s,"/contents/"+index+"?ref="+rev,".content");
-        const catalog = JSON.parse(Buffer.from(data,"base64").toString());
         const id = Reflect.get(proof.entry.release,"id");
+        // Scope the inventory to this release, retaining the NS-066 extra-file check.
+        const {text,blobs:files}=await this.snapshot(s,rev,index,["app/public/releases/"+id+"/"]);
+        const catalog = JSON.parse(text);
         const matches = catalog.filter((x:any)=>x.release.id===id);
         ensure(matches.length===1,"Каталог "+rev.slice(0,8)+" содержит записей выпуска — "+matches.length);
         if (!same(matches[0],proof.entry))
           throw new Changed("Каталог "+rev.slice(0,8)+" отличается от proof. Проверьте "+catalogDifference(proof.entry,matches[0])+".");
-        const tree = await this.api(s,"/git/trees/"+rev+"?recursive=1",
-          '{truncated,tree:[.tree[]|select(.path|startswith("app/public/releases/'+id+'/"))|{type,path,sha}]}');
-        ensure(tree.truncated===false && tree.tree.length===proof.assets.length,"Отличается состав WebP в "+rev.slice(0,8));
+        ensure(files.size===proof.assets.length,"Отличается состав WebP в "+rev.slice(0,8));
         for (const a of proof.assets) {
-          const file=tree.tree.find((x:any)=>x.path==="app/public/"+a.url.slice(2));
-          ensure(file?.type==="blob" && sha(file.sha) && (!blobs.has(a.url)||blobs.get(a.url)===file.sha),
+          const oid=files.get("app/public/"+a.url.slice(2));
+          ensure(sha(oid) && (!blobs.has(a.url)||blobs.get(a.url)===oid),
             "Отличается WebP "+a.url+" в "+rev.slice(0,8));
-          blobs.set(a.url,file.sha);
+          blobs.set(a.url,oid);
         }
       }
       const result=await this.live({...j,merged:merge},s,{main,blobs,...pages});
@@ -352,9 +371,14 @@ export class GitHub {
   }
 
   async live(j: Job, s: AbortSignal, audit?: {main:string;revision:string;deployment:number;blobs:Map<string,string>}): Promise<Live> {
+    if(j.desktop){
+      const state=await this.inspect(j,s);
+      ensure(state.merged===j.merged && state.pr===j.pr);
+      return desktopLive(this.api.bind(this),this.get.bind(this),site,j,s,undefined,this.snapshot);
+    }
     const proof = j.proof!,
       rev = audit?.revision ?? await this.api(s, "/branches/main", ".commit.sha");
-    ensure(sha(rev) && sha(j.merged));
+    ensure(!("desktop" in proof) && sha(rev) && sha(j.merged));
     if (rev !== j.merged && (await this.api(s, "/compare/" + j.merged + "..." + rev, ".status")) !== "ahead")
       throw new Stop("Слияние отсутствует в main.");
     const runs = await this.api(
@@ -379,11 +403,14 @@ export class GitHub {
       )
     )
       return { message: "Ожидаем deployment и проверку маршрутов" };
-    const content = await this.api(s, "/contents/" + index + "?ref=" + rev, ".content");
-    const catalog = JSON.parse(Buffer.from(content, "base64").toString());
-    if (!catalog.some((e: unknown) => same(e, proof.entry)))
-      throw new Stop("Утверждённый выпуск отсутствует в каталоге main.");
-    const marker = await (await this.get("revision.json?rev=" + rev, s)).json();
+    // Manual recovery has already matched this immutable revision in published().
+    if (!audit) {
+      const {text}=await this.snapshot(s,rev,index,[]);
+      const catalog=JSON.parse(text);
+      if (!catalog.some((e: unknown) => same(e, proof.entry)))
+        throw new Stop("Утверждённый выпуск отсутствует в каталоге main.");
+    }
+    const marker = await pagesJson(await this.get("revision.json?rev=" + rev, s),s);
     if (marker.revision !== rev) return { message: "Ожидаем обновление кеша Pages" };
     if (
       !marker.releases.some(
@@ -406,12 +433,12 @@ export class GitHub {
       if (!bytes || bytes.length !== a.bytes || hash(bytes) !== a.sha256)
         return { message: "Часть изображений недоступна или изменилась" };
       if (audit) {
-        const blob=createHash("sha1").update("blob "+bytes.length+"\0").update(bytes).digest("hex");
+        const blob=gitBlob(bytes);
         ensure(blob===audit.blobs.get(a.url),"WebP на сайте отличается от Git. Проверьте "+a.url);
       }
     }
     if (audit && (!same(await this.latestPages(s),{deployment:audit.deployment,revision:rev}) ||
-        (await (await this.get("revision.json?check="+rev,s)).json()).revision!==rev))
+        (await pagesJson(await this.get("revision.json?check="+rev,s),s)).revision!==rev))
       return {message:"Сайт обновился. Повторите сверку."};
     if ((await this.api(s, "/branches/main", ".commit.sha")) !== (audit?.main ?? rev))
       return { message: "Проверяем более новую версию сайта" };

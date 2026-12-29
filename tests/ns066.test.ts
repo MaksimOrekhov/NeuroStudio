@@ -35,6 +35,18 @@ function setup(t:TestContext,count=2) {
       state:"closed",merged:true,merged_at:"2026-01-01T00:00:00Z",merge_commit_sha:merge};
     bad="";
     deployed=main;
+    override snapshot=async (_s:AbortSignal,rev:string,index:string,paths:string[])=>{
+      assert.equal(index,proof.files[0]);
+      assert.deepEqual(paths,["app/public/releases/test/"]);
+      const catalog=this.bad===rev?[{...entry,release:{...entry.release,cover:9}}]:[entry];
+      if(this.bad==="large") for(let i=0;i<3500;i++)catalog.push({...entry,release:{...entry.release,id:"r"+i}});
+      const text=JSON.stringify(catalog);
+      if(this.bad==="large")assert(text.length>1024*1024);
+      const blobs=new Map(proof.files.slice(1).map(path=>[path,
+        this.bad==="blob"?main:createHash("sha1").update("blob 3\0abc").digest("hex")]));
+      if(this.bad==="extra")blobs.set("app/public/releases/test/extra.webp",main);
+      return {text,blobs};
+    };
     override async api(_:AbortSignal,path:string,filter?:string,body?:object):Promise<any>{
       if(body)writes.push(path);
       if(this.bad==="offline")throw Error();
@@ -42,10 +54,6 @@ function setup(t:TestContext,count=2) {
       if(path==="/pulls/"+this.pr)return this.detail;
       if(path.startsWith("/compare/"))return this.bad==="ancestry"?"diverged":"ahead";
       if(path==="/branches/main")return main;
-      if(path.startsWith("/contents/"))return Buffer.from(JSON.stringify(
-        this.bad===path.split("=")[1]?[{...entry,release:{...entry.release,cover:9}}]:[entry])).toString("base64");
-      if(path.startsWith("/git/trees/"))return {truncated:false,tree:proof.files.slice(1).map(path=>({path,type:"blob",
-        sha:this.bad==="blob"?main:createHash("sha1").update("blob 3\0abc").digest("hex")}))};
       if(path.startsWith("/actions/workflows/"))return [{id:8,status:"completed",conclusion:"success",head_sha:this.deployed}];
       if(path.startsWith("/actions/runs/"))return (this.bad==="pages"?["verify"]:["verify","deploy","readback"])
         .map(name=>({name,conclusion:"success",head_sha:this.deployed}));
@@ -82,6 +90,10 @@ for(const count of [2,10])test("NS-066 changed PR HEAD, later deployment and dur
   assert.equal(jobs(f.db)[1].stage,"preparing");
   assert.ok(lockedDrafts(f.db).has("d0"));
   await q.close();
+});
+test("NS-071 R2 manual Mobile audit covers large catalogs and rejects extra files",async t=>{
+  const f=setup(t); f.api.bad="large";assert((await f.run()).live);
+  f.api.bad="extra";assert(!(await f.run()).live);
 });
 for(const bad of [merge,main,"blob","pages","old","webp","ancestry"])test("NS-066 refuse Live on "+bad,async t=>{
   const f=setup(t);

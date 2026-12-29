@@ -1,7 +1,7 @@
 import type { DesktopFile } from "./desktopExport";
 
 export const desktopBlock =
-  "Desktop Edition v1 поддерживает только локальный импорт. Сайт ещё не принимает такие выпуски через очередь.";
+  "Для публикации нужен предпросмотр сайта с поддержкой Desktop v1. ZIP можно скачать отдельно.";
 export type ProtectedArea = { x: number; y: number; width: number; height: number };
 export type DesktopChoice = {
   collection: string;
@@ -49,9 +49,30 @@ export type DesktopReview = {
   base: string;
   fingerprint: string;
   edition: DesktopEdition;
-  sources: { file: string; sha256: string; cleaned: boolean; privacy: string; variant: number }[];
+  site?: DesktopAssignment & {
+    preview: {url:string; release:string; expiresAt:string};
+    changes: string[];
+  };
+  sources: { proof?: PixelProof; file: string; sha256: string; cleaned: boolean; privacy: string; variant: number }[];
 };
 
+export interface PixelProof {
+  profile: "cleaned-qhd-v1";
+  decoder: string;
+  rgbaBytes: number;
+  identical: true;
+  publicSha256: string;
+}
+export interface DesktopAssignment {
+  orientation: "desktop";
+  desktopVersion: 1;
+  base: string;
+  reviewId: string;
+  catalogSha256: string;
+  revision: string;
+  entry: DesktopEdition;
+  paths: string[];
+}
 export const frameKey = (w: Pick<DesktopChoice, "collection" | "frame">) => w.collection + ":" + w.frame;
 export function automaticVariant<T extends { variant: number }>(options: T[], best?: number) {
   return options.find((o) => o.variant === best) ?? options[0];

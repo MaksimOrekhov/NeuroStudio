@@ -5,6 +5,8 @@ import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import type { FastifyInstance } from "fastify";
 
+import { checkDesktop, request, response } from "./desktopProtocol.ts";
+import { Changed } from "./publicationGuard.ts";
 import { repository } from "../src/publication.ts";
 export { repository };
 const remote = "https://github.com/" + repository;
@@ -13,7 +15,7 @@ const errors = {
   path: "Папка не найдена. Укажите существующий checkout через NDV_CHECKOUT и перезапустите сервер.",
   git: "Не найден Git или корень клона. Установите Git и выберите полный клон сайта.",
   origin: "Неверный origin. Выберите клон MaksimOrekhov/neuro-dreams-verse.",
-  main: "Нет актуальной origin/main. Выполните git fetch origin main в папке сайта.",
+  main: "main изменилась во время проверки. Повторите обновление подключения.",
   node: "Нужна Node.js 22.22+. Обновите Node и перезапустите NeuroStudio.",
   deps: "Не удалось выполнить npm ci в отдельной рабочей папке. Проверьте доступ к npm, lock-файл сайта и свободное место, затем повторите проверку.",
   cli: "Studio CLI отсутствует или вернул несовместимые capabilities v1. Обновите клон сайта до актуальной main и повторите проверку.",
@@ -72,14 +74,19 @@ export function capabilities(raw: string) {
   return validateData(reply.data);
 }
 
+// Never pass the server's credentials to the site process.
+export function commandEnv(file:string) {
+  const env: NodeJS.ProcessEnv = { GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" };
+  for (const key of ["PATH","SystemRoot","TEMP","TMP","HOME","USERPROFILE","LOCALAPPDATA","APPDATA","LANG",
+    ...(file === "gh" ? ["GH_CONFIG_DIR","GH_TOKEN","GITHUB_TOKEN"] : [])]) env[key] = process.env[key];
+  return env;
+}
+
 type Run = (file: string, args: string[], cwd: string, code: Code, input?: string) => Promise<string>;
 export function runner(signal: AbortSignal): Run {
   return (file, args, cwd, code, input) => new Promise((accept, reject) => {
     if (signal.aborted) return reject(new Failure("cancelled"));
-    // Never pass the server's credentials to the site process.
-    const env: NodeJS.ProcessEnv = { GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" };
-    for (const key of ["PATH","SystemRoot","TEMP","TMP","HOME","USERPROFILE","LOCALAPPDATA","APPDATA","LANG",
-      ...(file === "gh" ? ["GH_CONFIG_DIR","GH_TOKEN","GITHUB_TOKEN"] : [])]) env[key] = process.env[key];
+    const env = commandEnv(file);
     const child = execFile(file, args, { cwd, env, shell: false, windowsHide: true,
       timeout: 90000, maxBuffer: 256 * 1024, encoding: "utf8", killSignal: "SIGKILL" }, (err, stdout, stderr) => {
       signal.removeEventListener("abort", cancel);
@@ -107,7 +114,7 @@ async function directory(path: string) {
 }
 
 // The private bare cache owns the detached tree. Never write into the selected clone.
-export async function isolated(root: string, sha: string, run: Run) {
+export async function checkout(root: string, sha: string, run: Run) {
   const bare = join(root, "mirror.git");
   const tree = join(root, "checkout");
   const git = (...args: string[]) => run("git", ["--git-dir", bare, ...args], root, "workspace");
@@ -123,12 +130,19 @@ export async function isolated(root: string, sha: string, run: Run) {
   await run(process.execPath, [npm,"ci","--ignore-scripts","--no-audit","--no-fund","--prefer-offline","--include=dev"], app,"deps");
   const workspace = join(root, "private");
   await mkdir(workspace, { mode: 0o700 });
+  return {app,workspace};
+}
+async function mobile(app:string,workspace:string,run:Run) {
   const result = await run(process.execPath, ["--experimental-strip-types","scripts/studio.mjs",workspace],
     app, "cli", JSON.stringify({ version: 1, operation: "capabilities" }));
   return capabilities(result);
 }
 
-export async function inspect(path: string, root: string, run: Run, version = process.versions.node) {
+export async function isolated(root:string,sha:string,run:Run) {
+  const {app,workspace}=await checkout(root,sha,run);
+  return mobile(app,workspace,run);
+}
+export async function inspect(path: string, root: string, run: Run, version = process.versions.node, refresh=false) {
   if (!await directory(path)) throw new Failure("path");
   if (!await directory(join(path, ".git"))) throw new Failure("git");
   const git = (...args: string[]) => run("git", ["-C",path,...args], root, "git");
@@ -140,21 +154,28 @@ export async function inspect(path: string, root: string, run: Run, version = pr
   const [major, minor] = version.split(".").map(Number);
   if (major < 22 || major === 22 && minor < 22) throw new Failure("node");
   const app = join(path,"app");
-  if (!existsSync(join(app,"scripts/studio.mjs"))) throw new Failure("cli");
+  if (!refresh && !existsSync(join(app,"scripts/studio.mjs"))) throw new Failure("cli");
   const local = await git("rev-parse","--verify","refs/remotes/origin/main^{commit}").catch(() => "");
-  if (!local) throw new Failure("main");
+  if (!refresh && !local) throw new Failure("main");
   // Compare source as text (Git for Windows may convert LF to CRLF). Never execute local edits.
   const cli = "app/scripts/studio.mjs";
-  const expected = await git("show",local + ":" + cli).catch(() => "");
-  const installed = await readFile(join(path,cli),"utf8").catch(() => "");
-  if (!expected || installed.trim().replaceAll("\r\n","\n") !== expected.replaceAll("\r\n","\n"))
+  const expected = refresh ? "" : await git("show",local + ":" + cli).catch(() => "");
+  const installed = refresh ? "" : await readFile(join(path,cli),"utf8").catch(() => "");
+  if (!refresh && (!expected || installed.trim().replaceAll("\r\n","\n") !== expected.replaceAll("\r\n","\n")))
     throw new Failure("cli");
   await run("gh",["--version"],root,"auth");
   const api = (suffix: string, query: string) => run("gh",["api","--hostname","github.com","repos/"+repository+suffix,"--jq",query],root,"github");
   if (await api("",".permissions.push") !== "true") throw new Failure("rights");
   const sha = await api("/branches/main",".commit.sha");
-  if (!/^[a-f0-9]{40}$/.test(sha) || local !== sha) throw new Failure("main");
-  return { sha, data: await isolated(root,sha,run) };
+  if (!/^[a-f0-9]{40}$/.test(sha) || (!refresh && local !== sha)) throw new Failure("main");
+  const tree=await checkout(root,sha,run);
+  if(!refresh) return {sha,data:await mobile(tree.app,tree.workspace,run)};
+  const legacy=await mobile(tree.app,tree.workspace,run).then(data=>({data})).catch(failure);
+  const desktop=await run(process.execPath,["--experimental-strip-types","scripts/studio.mjs",tree.workspace],
+    tree.app,"cli",request("capabilities")).then(raw=>({data:checkDesktop(response(raw))}))
+    .catch(e=>({message:e instanceof Changed ? e.message : "Desktop v1 недоступен. Проверьте поддержку NDV-057."}));
+  if(await api("/branches/main",".commit.sha")!==sha) throw new Failure("main");
+  return {sha,localCurrent:local===sha,...legacy,desktop};
 }
 
 const failure = (err: unknown) => {
@@ -174,7 +195,8 @@ export async function savedCapabilities(root = publishingRoot) {
 
 export function publishing(app: FastifyInstance, root = publishingRoot,
   paths = [process.env.NDV_CHECKOUT, ...["NeuroDreamsVerse","neuro-dreams-verse"].map(name => resolve(import.meta.dirname,"../..",name))]
-    .filter((p): p is string => !!p).map(p => resolve(p)), check = inspect) {
+    .filter((p): p is string => !!p).map(p => resolve(p)), check:typeof inspect = (path,root,run)=>inspect(path,root,run,process.versions.node,true),
+  current?: (signal:AbortSignal)=>Promise<string>) {
   const file = join(root,"settings.json");
   const settings = async () => {
     const saved = await readFile(file,"utf8").then(JSON.parse).catch(() => null);
@@ -189,7 +211,15 @@ export function publishing(app: FastifyInstance, root = publishingRoot,
   };
   app.get("/api/publishing", async (req,reply) => {
     if (req.headers.origin && req.headers.origin !== "http://" + req.headers.host) return reply.code(403).send();
-    return settings();
+    const saved=await settings();
+    if((req.query as {fresh?:string}).fresh==="1" && saved.last?.sha){
+      const signal=AbortSignal.timeout(10000);
+      const sha=await (current ? current(signal) :
+        runner(signal)("gh",["api","--hostname","github.com","repos/"+repository+"/branches/main","--jq",".commit.sha"],root,"github")
+      ).catch(()=>null);
+      return {...saved,currentSha:sha};
+    }
+    return saved;
   });
   app.post("/api/publishing/check", async (req,reply) => {
     if (req.headers.origin !== "http://" + req.headers.host) return reply.code(403).send();
