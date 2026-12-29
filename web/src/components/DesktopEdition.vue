@@ -40,6 +40,7 @@ const rows = (id: string) => {
   const c = available.value.find((c) => c.id === id);
   return c ? desktopRows(c) : [];
 };
+const sourceRows = computed(() => rows(collection.value));
 const rowOf = (w: DesktopChoice) => rows(w.collection).find((r) => r.frame === w.frame);
 const selected = (w: DesktopChoice) => w.manual || rowOf(w)?.file;
 const picture = computed(() => work.value && selected(work.value));
@@ -76,14 +77,17 @@ watch(index, () => {
 function load(id: string) {
   const found = saved.value.find((d) => d.id === id);
   draft.value = found ? JSON.parse(JSON.stringify(found)) : empty();
-  index.value = 0;
-  if (!found && props.collectionId) for (const r of rows(props.collectionId)) add(r.frame);
+  if (!found && props.collectionId) {
+    collection.value = props.collectionId;
+    for (const row of sourceRows.value) add(row.frame, row.collectionId);
+  }
   index.value = 0;
 }
-function add(frame: number) {
+function add(frame: number, collectionId: string) {
+  const row = sourceRows.value.find((r) => r.collectionId === collectionId && r.frame === frame);
+  if (!row || inDraft(collectionId, frame)) return;
   const d = draft.value;
-  if (inDraft(collection.value, frame)) return;
-  const w = newChoice(collection.value, frame);
+  const w = newChoice(row.collectionId, row.frame);
   d.works.push(w);
   if (!d.cover) d.cover = frameKey(w);
   index.value = d.works.length - 1;
@@ -279,10 +283,10 @@ function open() {
                 <option v-for="c in available" :key="c.id" :value="c.id">{{ titleOf(c) }}</option>
               </select>
               <button
-                v-for="r in rows(collection)"
-                :key="r.frame"
-                :disabled="!!busy || inDraft(collection, r.frame)"
-                @click="add(r.frame)"
+                v-for="r in sourceRows"
+                :key="r.collectionId + ':' + r.frame"
+                :disabled="!!busy || inDraft(r.collectionId, r.frame)"
+                @click="add(r.frame, r.collectionId)"
               >
                 + Кадр {{ r.frame }}
               </button>
