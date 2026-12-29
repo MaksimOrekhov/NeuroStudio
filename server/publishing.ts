@@ -74,14 +74,19 @@ export function capabilities(raw: string) {
   return validateData(reply.data);
 }
 
+// Never pass the server's credentials to the site process.
+export function commandEnv(file:string) {
+  const env: NodeJS.ProcessEnv = { GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" };
+  for (const key of ["PATH","SystemRoot","TEMP","TMP","HOME","USERPROFILE","LOCALAPPDATA","APPDATA","LANG",
+    ...(file === "gh" ? ["GH_CONFIG_DIR","GH_TOKEN","GITHUB_TOKEN"] : [])]) env[key] = process.env[key];
+  return env;
+}
+
 type Run = (file: string, args: string[], cwd: string, code: Code, input?: string) => Promise<string>;
 export function runner(signal: AbortSignal): Run {
   return (file, args, cwd, code, input) => new Promise((accept, reject) => {
     if (signal.aborted) return reject(new Failure("cancelled"));
-    // Never pass the server's credentials to the site process.
-    const env: NodeJS.ProcessEnv = { GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" };
-    for (const key of ["PATH","SystemRoot","TEMP","TMP","HOME","USERPROFILE","LOCALAPPDATA","APPDATA","LANG",
-      ...(file === "gh" ? ["GH_CONFIG_DIR","GH_TOKEN","GITHUB_TOKEN"] : [])]) env[key] = process.env[key];
+    const env = commandEnv(file);
     const child = execFile(file, args, { cwd, env, shell: false, windowsHide: true,
       timeout: 90000, maxBuffer: 256 * 1024, encoding: "utf8", killSignal: "SIGKILL" }, (err, stdout, stderr) => {
       signal.removeEventListener("abort", cancel);

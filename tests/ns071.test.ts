@@ -282,12 +282,6 @@ function fixture() {
     }
     if (path.includes("/jobs"))
       return checks(path.includes("/1/") ? head : merge).filter((c) => !state.skip || c.name !== "deploy");
-    if (path.includes("/contents/")) return Buffer.from(serialize(catalog)).toString("base64");
-    if (path.includes("/trees/"))
-      return {
-        truncated: false,
-        tree: [{ type: "blob", sha: gitBlob(bytes), path: "app/desktop/" + file.path }],
-      };
     throw Error(path);
   };
   const paths: string[] = [];
@@ -304,7 +298,19 @@ function fixture() {
     if (path === catalogPath) return Response.json(state.other ? { ...catalog, editions: [] } : catalog);
     return new Response(state.badFile ? Buffer.alloc(bytes.length) : bytes);
   };
-  return { state, paths, read: () => desktopLive(api, get, "https://example.org/", job, s) };
+  const snapshot = async () => ({
+    text: serialize(catalog),
+    blobs: new Map([["app/desktop/" + file.path, gitBlob(bytes)]]),
+  });
+  return {
+    state,
+    paths,
+    job,
+    api,
+    get,
+    snapshot,
+    read: () => desktopLive(api, get, "https://example.org/", job, s, undefined, snapshot),
+  };
 }
 for (const key of ["disabled", "stale", "changed", "badFile", "other", "skip", "timeout"] as const) {
   test("NS-071 Live fails closed and recovers after " + key, async () => {
@@ -467,3 +473,280 @@ test("NS-071 mixed queue advances only after actual Live evidence and restores a
   assert.deepEqual(order, ["one", "desktop:a", "two"]);
   assert(q.list().every((j) => j.stage === "live"));
 });
+
+test("NS-071 R2 pins merge and main independently, including a newer catalog", async () => {
+  const f = fixture(),
+    newer = "4".repeat(40);
+  const api = async (signal: AbortSignal, path: string) =>
+    path === "/branches/main"
+      ? newer
+      : path.startsWith("/compare/")
+        ? "ahead"
+        : f
+            .api(signal, path.replace(newer, merge))
+            .then((v) => JSON.parse(JSON.stringify(v).replaceAll(merge, newer)));
+  const updated = {
+    ...catalog,
+    revision: "2",
+    editions: [entry, { ...entry, release: { ...entry.release, id: "another" } }],
+  };
+  const seen: string[] = [];
+  const get = async (path: string) =>
+    path === catalogPath
+      ? Response.json(updated)
+      : new Response((await (await f.get(path)).text()).replaceAll(merge, newer));
+  const read = async (text = serialize(catalog), next = serialize(updated), changed = false) =>
+    desktopLive(api, get, "https://example.org/", f.job, s, head, async (_, rev) => {
+      seen.push(rev);
+      const snapshot = await f.snapshot();
+      if (changed && rev === newer) snapshot.blobs.clear();
+      return { ...snapshot, text: rev === merge ? text : next };
+    });
+  assert("links" in (await read()));
+  assert.deepEqual(seen, [merge, newer]);
+  for (const body of [
+    "{",
+    "not JSON",
+    serialize(catalog).slice(0, -2),
+    serialize({ ...catalog, other: true }),
+  ])
+    await assert.rejects(read(body));
+  for (const next of [
+    serialize({ ...updated, editions: [] }),
+    serialize({ ...updated, revision: "1" }),
+    serialize({ ...updated, revision: "0" }),
+    serialize({ ...updated, editions: [entry, entry] }),
+  ])
+    await assert.rejects(read(undefined, next));
+  await assert.rejects(read(undefined, undefined, true));
+});
+
+test("NS-071 R2 large Git catalog is exact, sparse and pinned to the requested commit", async (t) => {
+  const { mkdtemp, mkdir, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { pathToFileURL } = await import("node:url");
+  const { execFileSync } = await import("node:child_process");
+  const { snapshotReader } = await import("../server/publicationSnapshot.ts");
+  const dir = await mkdtemp(join(tmpdir(), "ns071-git-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: dir, windowsHide: true, encoding: "utf8" }).trim();
+  git("init", "--quiet");
+  git("config", "core.autocrlf", "false");
+  git("config", "uploadpack.allowFilter", "true");
+  git("config", "uploadpack.allowAnySHA1InWant", "true");
+  const path = "app/" + catalogPath;
+  await mkdir(join(dir, "app/desktop/media"), { recursive: true });
+  const large = {
+    ...catalog,
+    editions: [
+      entry,
+      ...Array.from({ length: 900 }, (_, i) => ({
+        ...entry,
+        release: { ...entry.release, id: "other-" + i },
+      })),
+    ],
+  };
+  const text = serialize(large);
+  assert(Buffer.byteLength(text) > 1024 * 1024);
+  await writeFile(join(dir, path), text);
+  const image = "app/desktop/" + file.path;
+  await writeFile(join(dir, image), bytes);
+  await writeFile(join(dir, "app/desktop/media/other.png"), "other");
+  const commit = () => {
+    git("add", "app");
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.org",
+      "-c",
+      "commit.gpgSign=false",
+      "commit",
+      "-qm",
+      "fixture",
+    );
+    return git("rev-parse", "HEAD");
+  };
+  const sha = commit();
+  await writeFile(join(dir, path), "{");
+  commit();
+  const read = snapshotReader(pathToFileURL(dir).href);
+  const actual = await read(s, sha, path, [image]);
+  assert.equal(actual.text, text);
+  assert.deepEqual(actual.blobs, new Map([[image, gitBlob(bytes)]]));
+  const f = fixture();
+  const j = structuredClone(f.job);
+  j.desktop!.result.catalogSha256 = hash(text);
+  assert(
+    "links" in
+      (await desktopLive(
+        f.api,
+        async (path) => (path === catalogPath ? Response.json(large) : f.get(path)),
+        "https://example.org/",
+        j,
+        s,
+        head,
+        async () => actual,
+      )),
+  );
+  await assert.rejects(read(AbortSignal.abort(), sha, path, [image]));
+  await assert.rejects(read(s, "HEAD", path, [image]));
+});
+
+test("NS-071 R2 Pages rejects truncation, invalid UTF-8, oversize, timeout and cancellation", async () => {
+  const { pagesJson, catalogLimit } = await import("../server/publicationSnapshot.ts");
+  await assert.rejects(pagesJson(new Response('{"x":'), s));
+  await assert.rejects(pagesJson(new Response("{}", { headers: { "Content-Length": "3" } }), s));
+  await assert.rejects(pagesJson(new Response(Uint8Array.from([34, 255, 34])), s));
+  const chunk = new Uint8Array(1024 ** 2);
+  let count = 0;
+  await assert.rejects(
+    pagesJson(
+      new Response(
+        new ReadableStream({
+          pull(c) {
+            count++;
+            c.enqueue(chunk);
+          },
+        }),
+      ),
+      s,
+    ),
+    /32 МиБ/,
+  );
+  assert(count <= catalogLimit / chunk.length + 2);
+  const controller = new AbortController();
+  const hanging = () =>
+    new Response(
+      new ReadableStream({
+        start(c) {
+          c.enqueue(Buffer.from("{}"));
+        },
+      }),
+    );
+  const cancelled = pagesJson(hanging(), controller.signal);
+  controller.abort();
+  await assert.rejects(cancelled, { name: "AbortError" });
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    await assert.rejects(pagesJson(hanging(), AbortSignal.timeout(20)), { name: "TimeoutError" });
+  } finally {
+    clearTimeout(timer);
+  }
+});
+
+for (const manual of [false, true])
+  test("NS-071 R2 restart after Git outage, 100 FIFO jobs, no repeat PR, manual=" + manual, async (t) => {
+    const { mkdtemp, rm } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const root = await mkdtemp(join(tmpdir(), "ns071-restart-")),
+      path = join(root, "queue.sqlite");
+    let db = new DatabaseSync(path);
+    initQueue(db);
+    const first = enqueueDesktop(db, receipt);
+    const original = jobs(db)[0];
+    Object.assign(original, {
+      stage: "deploying",
+      merged: merge,
+      pr: 27,
+      exposed: true,
+      pushed: true,
+      proof: { desktop: true, sha: head, files: ["app/" + catalogPath], addedCatalog: true },
+    });
+    save(db, original);
+    const other = Array.from({ length: 99 }, (_, i) =>
+      enqueue(db, { draftId: "d" + i, approval: original.approval }, original.assignment, "next"),
+    );
+    const f = fixture();
+    f.job.branch = original.branch;
+    let offline = true,
+      writes = 0,
+      reads = 0;
+    const remote = new (class extends GitHub {
+      override snapshot = async () => {
+        reads++;
+        if (offline) throw Error("Git unavailable");
+        return f.snapshot();
+      };
+      override async api(signal: AbortSignal, path: string, _filter?: string, body?: object): Promise<any> {
+        if (body) writes++;
+        if (path.startsWith("/pulls?")) return [27];
+        if (path === "/pulls/27")
+          return {
+            number: 27,
+            repo: repository,
+            target: repository,
+            branch: original.branch,
+            base: "main",
+            baseSha: base,
+            commits: 1,
+            head,
+            state: "closed",
+            merged: true,
+            merged_at: "2026-01-01T00:00:00Z",
+            merge_commit_sha: merge,
+          };
+        return f.api(signal, path);
+      }
+      override async get(path: string) {
+        return f.get(path);
+      }
+      override async push() {
+        writes++;
+      }
+      override async create() {
+        writes++;
+        return 42;
+      }
+      override async merge() {
+        writes++;
+        return undefined;
+      }
+    })();
+    const start = () =>
+      new Queue(
+        db,
+        () => {
+          throw Error("unexpected import");
+        },
+        "",
+        "",
+        undefined,
+        remote,
+      );
+    let q = start();
+    t.after(async () => {
+      await q.close();
+      db.close();
+      await rm(root, { recursive: true, force: true });
+    });
+    await q.tick(Infinity);
+    assert.equal(jobs(db)[0].failures, 1);
+    assert.equal(q.list()[1].blocker?.id, first);
+    await q.close();
+    db.close();
+    db = new DatabaseSync(path);
+    q = start();
+    offline = false;
+    if (manual) {
+      const preview = await q.auditPublication(first, "preview");
+      assert(preview.live);
+      await q.auditPublication(first, "apply", preview.token);
+      assert(q.paused());
+      q.command(other[0], "resumeQueue");
+    } else await q.tick(Infinity);
+    assert.equal(jobs(db)[0].stage, "live");
+    assert.deepEqual(
+      q
+        .list()
+        .slice(0, 99)
+        .map((j) => j.id),
+      other,
+    );
+    assert.equal(q.list()[0].position, 1);
+    assert.equal(reads, manual ? 3 : 2);
+    assert.equal(writes, 0);
+  });

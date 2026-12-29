@@ -1,3 +1,4 @@
+import { snapshotReader } from "./publicationSnapshot.ts";
 import { desktopActions, desktopLive } from "./desktopLive.ts";
 import { createHash } from "node:crypto";
 import { catalogDifference, validateEvidence } from "./releaseEvidence.ts";
@@ -99,6 +100,7 @@ export async function buildRelease(
 type State = { pr?: number; head?: string; merged?: string; clean?: boolean };
 type Live = { links?: string[]; message: string };
 export class GitHub {
+  protected snapshot = snapshotReader();
   protected async api(signal: AbortSignal, path: string, filter = ".", body?: object) {
     const args = [
       "api",
@@ -328,7 +330,7 @@ export class GitHub {
       ensure(proof && sha(proof.sha),"Нет исходного proof. Сверьте выпуск вручную.");
       if(j.desktop && "desktop" in proof) {
         ensure(p.baseSha===j.approval.base && (proof.sha===head || await this.api(s,"/compare/"+proof.sha+"..."+head,".status")==="ahead"));
-        const result=await desktopLive(this.api.bind(this),this.get.bind(this),site,{...j,merged:merge},s,head);
+        const result=await desktopLive(this.api.bind(this),this.get.bind(this),site,{...j,merged:merge},s,head,this.snapshot);
         ensure(main===result.main,"main изменилась. Повторите сверку.");
         return {...identity,...result,links:"links" in result?result.links:undefined};
       }
@@ -374,7 +376,7 @@ export class GitHub {
     if(j.desktop){
       const state=await this.inspect(j,s);
       ensure(state.merged===j.merged && state.pr===j.pr);
-      return desktopLive(this.api.bind(this),this.get.bind(this),site,j,s);
+      return desktopLive(this.api.bind(this),this.get.bind(this),site,j,s,undefined,this.snapshot);
     }
     const proof = j.proof!,
       rev = audit?.revision ?? await this.api(s, "/branches/main", ".commit.sha");

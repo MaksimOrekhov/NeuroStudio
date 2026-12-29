@@ -1,4 +1,5 @@
-import { createHash } from "node:crypto";
+import { gitBlob } from "./publicationSnapshot.ts";
+export { gitBlob } from "./publicationSnapshot.ts";
 import { realpath, readFile, writeFile, mkdtemp, rm, lstat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,11 +36,6 @@ export type DesktopProof = {
 };
 export class ExistingEdition extends Changed {}
 export const keyFor = (id: string) => "desktop:" + id;
-export const gitBlob = (bytes: Buffer) =>
-  createHash("sha1")
-    .update("blob " + bytes.length + "\0")
-    .update(bytes)
-    .digest("hex");
 
 async function commit(
   tree: string,

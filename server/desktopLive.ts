@@ -2,7 +2,7 @@ import { isDeepStrictEqual as same } from "node:util";
 import { hash, Stop } from "./publicationGuard.ts";
 import { assets, catalogPath, requireMatch, serialize, type Catalog } from "./desktopProtocol.ts";
 import type { Job } from "./publication.ts";
-import { gitBlob } from "./desktopBridge.ts";
+import { gitBlob, pagesJson, snapshotReader, type ReadSnapshot } from "./publicationSnapshot.ts";
 
 type Api = (signal: AbortSignal, path: string, filter: string) => Promise<any>;
 type Check = { name: string; head_sha: string; conclusion: string; steps: string[] };
@@ -100,6 +100,7 @@ export async function desktopLive(
   j: Job,
   s: AbortSignal,
   head = j.proof!.sha,
+  read: ReadSnapshot = snapshotReader(),
 ) {
   const current = () => api(s, "/branches/main", ".commit.sha");
   const main: string = await current();
@@ -119,17 +120,30 @@ export async function desktopLive(
   const info = { main, revision: main, deployment };
   const retry = { ...info, message: "Ожидаем актуальный Desktop на Pages" };
   const files = assets(entry);
+  const paths = files.map((f) => {
+    requireMatch(f.path === "media/" + f.sha256 + ".png" && /^[a-f0-9]{64}$/.test(f.sha256));
+    return "app/desktop/" + f.path;
+  });
   let snapshot: Catalog | undefined;
+  let media: Map<string, string> | undefined;
   for (const rev of new Set([merge, main])) {
-    const raw = await api(s, "/contents/app/" + catalogPath + "?ref=" + rev, ".content");
-    const data = Buffer.from(raw, "base64").toString();
+    const { text: data, blobs } = await read(s, rev, "app/" + catalogPath, paths);
+    s.throwIfAborted();
+    requireMatch(
+      paths.every((p) => blobs.has(p) && (!media || blobs.get(p) === media.get(p))),
+      "Состав PNG в Git изменился.",
+    );
+    media = blobs;
     const catalog: Catalog = JSON.parse(data);
     requireMatch(
       catalog.schemaVersion === 1 &&
         serialize(catalog) === data &&
-        /^[1-9]\d*$/.test(catalog.revision) &&
-        BigInt(catalog.revision) >= BigInt(result.revision) &&
-        (rev !== merge || hash(data) === result.catalogSha256) &&
+        typeof catalog.revision === "string" &&
+        /^[1-9]\d{0,18}$/.test(catalog.revision) &&
+        BigInt(catalog.revision) <= 9223372036854775807n &&
+        (catalog.revision === result.revision
+          ? hash(data) === result.catalogSha256
+          : rev !== merge && BigInt(catalog.revision) > BigInt(result.revision)) &&
         same(
           catalog.editions.filter((e) => e.release.id === entry.release.id),
           [entry],
@@ -138,13 +152,7 @@ export async function desktopLive(
     );
     snapshot = catalog;
   }
-  const tree = await api(
-    s,
-    "/git/trees/" + main + "?recursive=1",
-    '{truncated,tree:[.tree[]|select(.path|startswith("app/desktop/media/"))|{type,path,sha}]}',
-  );
-  requireMatch(tree.truncated === false);
-  const marker = async () => (await (await get("revision.json?check=" + main, s)).json()).revision;
+  const marker = async () => (await pagesJson(await get("revision.json?check=" + main, s), s)).revision;
   if ((await marker()) !== main) return retry;
   const routes = ["#/desktop", ...entry.works.map((w) => "#/desktop?view=" + w.slug)];
   // Hash navigation runs in the browser. Actions readback verifies routing; here verify its exact shell and data.
@@ -157,21 +165,19 @@ export async function desktopLive(
     )
       return retry;
   }
-  if (!same(await (await get(catalogPath, s)).json(), snapshot)) return retry;
+  if (!same(await pagesJson(await get(catalogPath, s), s), snapshot)) return retry;
   for (const f of files) {
-    requireMatch(f.path === "media/" + f.sha256 + ".png" && /^[a-f0-9]{64}$/.test(f.sha256));
     const bytes = Buffer.from(await (await get("desktop/" + f.path, s)).arrayBuffer());
     if (
       bytes.length !== f.bytes ||
       hash(bytes) !== f.sha256 ||
-      !tree.tree.some(
-        (b: any) => b.type === "blob" && b.path === "app/desktop/" + f.path && b.sha === gitBlob(bytes),
-      )
+      media?.get("app/desktop/" + f.path) !== gitBlob(bytes)
     )
       return { ...info, message: "Проверяем длины и SHA-256 изображений Desktop" };
   }
   if ((await marker()) !== main || (await current()) !== main)
     return { ...info, message: "Проверяем новую версию main" };
+  s.throwIfAborted();
   return {
     ...info,
     message: "Desktop проверен на Pages. PostgreSQL проверяется отдельно.",
