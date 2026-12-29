@@ -1,3 +1,4 @@
+import { automaticVariant } from "../../src/desktopEdition";
 import type { Collection, Frame } from "./api";
 
 type Source = Pick<Collection, "id" | "selections"> & {
@@ -30,7 +31,7 @@ export function desktopRows(c: Source, previous: DesktopRow[] = []): DesktopRow[
       collectionId: c.id, frame, options,
       enabled: old?.enabled ?? true,
       method: old?.method ?? "ai",
-      automatic: options.find(o => o.variant === c.selections[frame]) ?? options[0],
+      automatic: automaticVariant(options, c.selections[frame]),
       manual: options.find(o => o.file === old?.manual)?.file ?? "",
       get file() { return this.manual || this.automatic.file; },
     };

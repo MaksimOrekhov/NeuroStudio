@@ -18,7 +18,7 @@ export class DraftError extends Error {
 
 // Only an explicit origin or a complete, linked historical run can enable preselection.
 // Check every matching run: a private marker takes precedence over public evidence.
-async function privacyOf(batches: string, id: string, meta: Record<string,unknown>): Promise<Privacy> {
+export async function privacyOf(batches: string, id: string, meta: Record<string,unknown>): Promise<Privacy> {
   if (privateMarker(meta) || privateMarker(meta.generation as Record<string,unknown>)) return "private";
   let confirmed = meta.releasePrivacy === "public";
   const entries = await readdir(batches,{withFileTypes:true}).catch((e: NodeJS.ErrnoException) =>

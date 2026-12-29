@@ -48,6 +48,7 @@ export interface AppDeps {
   port: number;
   webDist?: string;
   publishingDir?: string;
+  desktopMain?: (signal:AbortSignal)=>Promise<string>;
   publicationRemote?: import("./releaseRemote.ts").GitHub;
   releaseVision?: import("./releaseVision.ts").Vision;
   /** Thumbnail cache (default: ../thumbs next to the collections folder, inside output/). */
@@ -85,7 +86,7 @@ export function buildApp(d: AppDeps) {
     }
   });
 
-  desktopRoutes(app, new DesktopStore(d.collectionsDir), () => d.runner.active);
+  desktopRoutes(app, new DesktopStore(d.collectionsDir), () => d.runner.active, {batches:batchesDir,main:d.desktopMain});
   publishing(app, d.publishingDir);
   draftRoutes(app, d.collectionsDir, batchesDir, d.publishingDir, d.releaseVision, undefined, d.publicationRemote);
   app.get("/api/status", async () => {
