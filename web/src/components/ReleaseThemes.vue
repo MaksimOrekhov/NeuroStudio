@@ -92,6 +92,9 @@ function move(index: number, to: number) {
     </div>
     <small v-if="problem && selected.length" class="warn" role="alert">{{ problem }}</small>
     <small v-else-if="selected.length > 1">★ Основная. Нажмите на другую тему, чтобы сделать её основной.</small>
+    <small v-if="field?.staleVision" role="alert" class="warn">
+      Прежняя рекомендация Vision больше недоступна. Проверьте темы вручную или обновите Vision.
+    </small>
     <div v-if="adding" class="choices">
       <button
         v-for="key in problem ? catalog.themes : options"

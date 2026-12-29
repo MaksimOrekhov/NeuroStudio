@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import type { DatabaseSync } from "node:sqlite";
 import type { DraftPick, ReleaseDraft } from "../src/releaseDraft.ts";
-import type { Point, WorkMeta } from "../src/releaseMetadata.ts";
-import { chunkSize, previewEdge, effective, releaseFields, workFields, type Field, type Catalog, type Metadata } from "../src/releaseMetadata.ts";
+import type { Point, Value, WorkMeta } from "../src/releaseMetadata.ts";
+import { chunkSize, previewEdge, effective, themeIssue, releaseFields, workFields, type Field, type Catalog, type Metadata } from "../src/releaseMetadata.ts";
 import { CodexError } from "../src/codex.ts";
 import { savedCapabilities } from "./publishing.ts";
 import { DraftError } from "./draftSources.ts";
@@ -37,6 +37,7 @@ export function invalidate(d:ReleaseDraft) {
     delete field.vision;
     delete field.suggestion;
     delete field.advice;
+    delete field.staleVision;
   }
   if(m.fields.theme) delete m.fields.theme.local;
   delete m.recommended;
@@ -89,16 +90,55 @@ export async function verifyContract(m:Metadata,publishingDir?:string) {
     throw new DraftError("Каталог сайта изменился. Повторите подготовку выпуска.",409);
 }
 
+// Theme vocabulary changes do not invalidate unrelated pixel analysis or editorial fields.
+function workContract(c?: Catalog) {
+  if (!c) return;
+  const { colors, lighting, hair, ratios, tags } = c;
+  return JSON.stringify({ colors, lighting, hair, ratios, tags });
+}
+
+function reconcileTheme(previous: Field, catalog: Catalog): Field {
+  const aliases = catalog.collectionThemes?.legacy;
+  const canonical = (value: Value) =>
+    typeof value === "string" && aliases && Object.hasOwn(aliases, value) ? aliases[value] : value;
+
+  // Preserve even incompatible author decisions so the editor can explain and block them.
+  const next: Field = {};
+  if (previous.manual !== undefined) next.manual = canonical(previous.manual);
+
+  // Only the latest proposal owns the advice. A rejected one remains opt-in.
+  const slot = previous.vision !== undefined ? "vision" : "suggestion";
+  const proposal = previous[slot];
+  if (proposal !== undefined) {
+    const value = canonical(proposal);
+    if (themeIssue(value, catalog)) next.staleVision = true;
+    else {
+      next[slot] = value;
+      if (previous.advice) next.advice = previous.advice;
+    }
+  } else if (previous.staleVision || previous.local !== undefined) {
+    // R1 could leave only a local copy. Its lost provenance cannot be reconstructed.
+    next.staleVision = true;
+  }
+  return next;
+}
+
+function applyTheme(fields: Metadata["fields"], proposal: ReturnType<typeof validateThemeField>) {
+  // Replace, rather than overlay, the previous proposal and any legacy fallback.
+  const manual = fields.theme?.manual;
+  fields.theme = manual === undefined ? proposal : { manual, ...proposal };
+}
+
 export async function localAnalysis(d:ReleaseDraft,ctx:AnalysisContext) {
   const start=Date.now();
   const old=d.metadata;
   const contract=await currentContract(ctx.publishingDir,old?.contract ?? null);
   const works:Metadata["works"]={};
   // A new commit often changes only published content. Preserve compatible metadata and cover.
-  const sameContract=JSON.stringify(old?.contract?.catalog)===JSON.stringify(contract?.catalog);
+  const sameWorkContract=workContract(old?.contract?.catalog)===workContract(contract?.catalog);
   for(const p of d.picks) {
     const prior=old?.works[p.frame];
-    if(prior?.sha256===p.sha256 && sameContract) works[p.frame]=prior;
+    if(prior?.sha256===p.sha256 && sameWorkContract) works[p.frame]=prior;
     else {
       const w=await pixels(await ctx.read(p),p.sha256,contract?.catalog);
       if(prior?.sha256===p.sha256) for(const [key,f] of Object.entries(prior.fields)) {
@@ -110,19 +150,9 @@ export async function localAnalysis(d:ReleaseDraft,ctx:AnalysisContext) {
   const m:Metadata={schema:1,contract,works,fields:old?.fields ?? {},recommended:old?.recommended,state:"local",
     stats:old?.stats ?? {at:new Date().toISOString(),ms:Date.now()-start,requests:0,tokens:null,cached:false}};
   d.metadata=m;
-  if(old && !sameContract) {
-    const field=m.fields.theme;
-    const previous=effective(field);
-    invalidate(d);
-    // Migrate only the editable draft, never receipts, jobs or historical proofs.
-    if(field && previous!==undefined) {
-      const aliases=contract?.catalog.collectionThemes?.legacy;
-      const canonical=typeof previous==="string" && aliases && Object.hasOwn(aliases,previous)
-        ? aliases[previous] : previous;
-      if(field.manual!==undefined) field.manual=canonical;
-      else field.local=canonical;
-    }
-  }
+  const theme = m.fields.theme && contract && reconcileTheme(m.fields.theme, contract.catalog);
+  if(old && !sameWorkContract) invalidate(d);
+  if(theme) m.fields.theme=theme;
   assess(m,d);
   if(!old) m.state="local";
 }
@@ -139,6 +169,7 @@ export function editMetadata(d:ReleaseDraft,cmd:AnalysisCommand) {
   checkTarget(m,cmd);
   const fields=cmd.target ? m.works[cmd.target].fields : m.fields;
   const f=fields[cmd.field]??={};
+  if(cmd.field==="theme") delete f.local;
   if(cmd.operation==="reject") {
     if(f.vision!==undefined) f.suggestion=f.vision;
     delete f.vision;
@@ -153,7 +184,10 @@ export function editMetadata(d:ReleaseDraft,cmd:AnalysisCommand) {
         f.vision=validateValue("theme",f.suggestion,m.contract?.catalog);
       delete f.manual;
     }
-    else f.manual=validateValue(cmd.field,cmd.value,m.contract?.catalog);
+    else {
+      f.manual=validateValue(cmd.field,cmd.value,m.contract?.catalog);
+      if(cmd.field==="theme") delete f.staleVision;
+    }
   } else throw new DraftError("Предложение недоступно.");
   assess(m,d);
 }
@@ -256,7 +290,7 @@ export async function analyzeVision(d:ReleaseDraft,cmd:AnalysisCommand,ctx:Analy
       };
       if(cmd.field) {
         const fields=cmd.target?m.works[cmd.target].fields:m.fields;
-        if(cmd.field==="theme") Object.assign(fields.theme??={},validateThemeField(json,c));
+        if(cmd.field==="theme") applyTheme(fields,validateThemeField(json,c));
         else {
           const value=validateField(json,cmd.field,c);
           if(cmd.target && cmd.field==="title" && seen.has(String(value).toLowerCase()))
@@ -276,7 +310,7 @@ export async function analyzeVision(d:ReleaseDraft,cmd:AnalysisCommand,ctx:Analy
       }
       store();
       if(!cmd.target && offset===0) {
-        Object.assign(m.fields.theme??={},answer.theme);
+        applyTheme(m.fields,answer.theme);
         for(const field of ["title","description"] as const)
           (m.fields[field]??={}).vision=answer[field];
         m.recommended=picks[answer.cover-1].frame;

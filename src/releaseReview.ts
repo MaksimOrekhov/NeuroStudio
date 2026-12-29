@@ -65,7 +65,10 @@ export function issues(d: ReleaseDraft) {
       const v = effective(fields?.[field]),
         allowed = choices(c, field);
       if (field === "theme") {
-        const message = themeIssue(v,c);
+        const theme = fields?.theme;
+        const message = theme?.local !== undefined && theme.manual === undefined && theme.vision === undefined
+          ? "Источник тем неизвестен. Повторите подготовку выпуска."
+          : themeIssue(v,c);
         if (message) out.push({target,field,message});
         continue;
       }

@@ -7,6 +7,7 @@ export interface ThemeAdvice {
 }
 export interface Field {
   advice?: ThemeAdvice;
+  staleVision?: boolean;
   suggestion?: Value;
   local?: Value;
   vision?: Value;
