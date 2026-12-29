@@ -18,6 +18,8 @@ import { DEPTH_DIR, adapterInstructions, depthEnvironment, loadDepthLibrary } fr
 import { loadPoseCatalog } from "../src/poses.ts";
 import { type CollectionView, FeedbackError, ImageFeedbackError, ImageFeedbackFileError, SelectionError, setImageFeedback, listCollections, readCollection, safeImagePath, setFeedback, setSelection } from "./collections.ts";
 import { ExportError, planExport, zipStream } from "./export.ts";
+import { DesktopStore } from "./desktopExport.ts";
+import { desktopRoutes } from "./desktopRoutes.ts";
 import { getThumbnail } from "./thumbs.ts";
 import { parseComposition } from "../src/composition.ts";
 import { loadCatalog, resolveSelection, CodexSelectionError, effortLabel, type Catalog } from "../src/codexModels.ts";
@@ -83,6 +85,7 @@ export function buildApp(d: AppDeps) {
     }
   });
 
+  desktopRoutes(app, new DesktopStore(d.collectionsDir), () => d.runner.active);
   publishing(app, d.publishingDir);
   draftRoutes(app, d.collectionsDir, batchesDir, d.publishingDir, d.releaseVision, undefined, d.publicationRemote);
   app.get("/api/status", async () => {
