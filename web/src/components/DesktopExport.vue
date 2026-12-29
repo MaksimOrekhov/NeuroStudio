@@ -2,13 +2,12 @@
 import { computed, onBeforeUnmount, reactive, ref } from "vue";
 import { formats, type Format, type Prepared } from "../../../src/desktopExport";
 import { thumbUrl, type Collection } from "../api";
+import { desktopRows, type DesktopRow as Row } from "../desktopSelection";
 import DesktopCompare from "./DesktopCompare.vue";
 
-const props = defineProps<{ c: Collection }>();
+const props = defineProps<{ c: Collection; pending: boolean }>();
 const dialog = ref<HTMLDialogElement>();
 const hd = ref(true), original = ref(true), uhd = ref(false);
-type Method = "ai" | "classic" | "off";
-type Row = { frame:number; file:string; enabled:boolean; method:Method; options:{file:string; variant:number}[] };
 const rows = ref<Row[]>([]);
 const ready = reactive<Record<string,Partial<Record<Format, Prepared>>>>({});
 const busy = ref(false), message = ref(""), completed = ref(0), total = ref(0);
@@ -17,18 +16,8 @@ let controller: AbortController | undefined;
 const endpoint = computed(() => "/api/collections/"+encodeURIComponent(props.c.id)+"/desktop");
 
 function open() {
-  const groups = new Map<number,Row>();
-  for (const f of props.c.frames) {
-    if (!f.image) continue;
-    const previous = rows.value.find(r => r.frame===f.frame);
-    if (!groups.has(f.frame)) groups.set(f.frame, {
-      frame:f.frame, file:f.image, enabled:previous?.enabled ?? true, method:previous?.method ?? "ai", options:[]
-    });
-    const row = groups.get(f.frame)!;
-    row.options.push({file:f.image,variant:f.variant});
-    if (previous ? previous.file===f.image : props.c.selections[f.frame]===f.variant) row.file=f.image;
-  }
-  rows.value = [...groups.values()];
+  rows.value = desktopRows(props.c, rows.value);
+  message.value = "";
   comparing.value=undefined;
   dialog.value?.showModal();
 }
@@ -95,7 +84,7 @@ async function prepare(row?: Row) {
 </script>
 
 <template>
-  <button class="btn sm" @click="open">Экспорт Desktop</button>
+  <button class="btn sm" :disabled="pending" @click="open">Экспорт Desktop</button>
   <Teleport to="body">
     <dialog ref="dialog" class="desktop-export" aria-label="Экспорт Desktop" @close="stop">
       <header><strong>Экспорт Desktop</strong>
@@ -121,7 +110,8 @@ async function prepare(row?: Row) {
           <p v-if="uhd">AI Enhanced — RealESRGAN ×4 и уменьшение Lanczos3. Classic — прямой Lanczos3. «Сравнить» подготовит оба метода локально.</p>
           <div v-for="r in rows" :key="r.frame" class="work">
             <label><input type="checkbox" v-model="r.enabled"><img :src="thumbUrl(c.id,r.file)" alt=""> Кадр {{ r.frame }}</label>
-            <select v-if="r.options.length>1" v-model="r.file" :aria-label="'Вариант кадра '+r.frame">
+            <select v-if="r.options.length>1 || r.manual" v-model="r.manual" :aria-label="'Вариант кадра '+r.frame" @change="message=''">
+              <option value="">Авто · {{ c.selections[r.frame] === r.automatic.variant ? 'Лучший' : 'Первый доступный' }} №{{ r.automatic.variant }}</option>
               <option v-for="v in r.options" :key="v.file" :value="v.file">Вариант {{ v.variant }}</option>
             </select>
             <template v-if="uhd">
