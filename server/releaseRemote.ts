@@ -1,3 +1,4 @@
+import { desktopActions, desktopLive } from "./desktopLive.ts";
 import { createHash } from "node:crypto";
 import { catalogDifference, validateEvidence } from "./releaseEvidence.ts";
 import { tmpdir } from "node:os";
@@ -198,13 +199,17 @@ export class GitHub {
         ? "PR закрыт с другим SHA. Для отмены проверьте закрытие."
         : "PR открыт с другим SHA. Для отмены закройте его без слияния.");
     }
-    if (p.merged) return { pr, merged: p.merge_commit_sha };
+    if (p.merged) {
+      if(j.desktop) ensure(p.baseSha===j.approval.base && p.commits===1,"Основание или состав слитого PR изменились.");
+      return { pr, merged: p.merge_commit_sha };
+    }
     if (closed) throw new Closed("PR закрыт без слияния. Проверьте выпуск перед новой отправкой.");
     ensure(
       p.state === "open" && !p.draft && p.commits === 1 && p.baseSha === j.approval.base,
       "PR закрыт, изменён или требует новой проверки.",
     );
     const files: { filename: string; status: string }[] = [];
+    const addedCatalog="desktop" in j.proof && j.proof.addedCatalog;
     for (let page = 1; files.length < j.proof.files.length; page++) {
       const part = await this.api(
         s,
@@ -218,7 +223,7 @@ export class GitHub {
       p.changed_files === j.proof.files.length &&
         files.length === p.changed_files &&
         j.proof.files.every((f, i) =>
-          files.some((x) => x.filename === f && x.status === (i ? "added" : "modified")),
+          files.some((x) => x.filename === f && x.status === (i || addedCatalog ? "added" : "modified")),
         ),
     );
     if (p.mergeable === false || p.mergeable_state === "dirty")
@@ -230,12 +235,19 @@ export class GitHub {
       head: j.branch,
       base: "main",
       title: "Publish reviewed gallery edition",
-      body: "Reviewed public catalog entry and WebP assets.",
+      body: j.desktop ? "Reviewed Desktop Edition v1 and public PNG files. Manual merge only." : "Reviewed public catalog entry and WebP assets.",
     });
     ensure(Number.isSafeInteger(n) && n > 0);
     return n as number;
   }
   async ci(j: Job, s: AbortSignal) {
+    if(j.desktop) {
+      const testMerge=await this.api(s,"/pulls/"+j.pr,".merge_commit_sha");
+      if(!sha(testMerge)) return "Ожидаем тестовое слияние";
+      const parents=await this.api(s,"/commits/"+testMerge,"[.parents[].sha]");
+      if(!same(parents,[j.approval.base,j.proof!.sha])) return "Ожидаем проверку слияния с актуальной main";
+      return await desktopActions(this.api.bind(this),j,s) ? "Проверки пройдены" : "Ожидаем проверки Desktop";
+    }
     const head = j.proof!.sha;
     for (const [workflow, name] of [
       ["quality", "verify"],
@@ -314,6 +326,13 @@ export class GitHub {
     try {
       const proof = j.proof;
       ensure(proof && sha(proof.sha),"Нет исходного proof. Сверьте выпуск вручную.");
+      if(j.desktop && "desktop" in proof) {
+        ensure(p.baseSha===j.approval.base && (proof.sha===head || await this.api(s,"/compare/"+proof.sha+"..."+head,".status")==="ahead"));
+        const result=await desktopLive(this.api.bind(this),this.get.bind(this),site,{...j,merged:merge},s,head);
+        ensure(main===result.main,"main изменилась. Повторите сверку.");
+        return {...identity,...result,links:"links" in result?result.links:undefined};
+      }
+      ensure(!("desktop" in proof));
       validateEvidence(proof);
       ensure(proof.sha===head || await this.api(s,"/compare/"+proof.sha+"..."+head,".status")==="ahead",
         "Исходный коммит не входит в историю HEAD этого PR.");
@@ -352,9 +371,14 @@ export class GitHub {
   }
 
   async live(j: Job, s: AbortSignal, audit?: {main:string;revision:string;deployment:number;blobs:Map<string,string>}): Promise<Live> {
+    if(j.desktop){
+      const state=await this.inspect(j,s);
+      ensure(state.merged===j.merged && state.pr===j.pr);
+      return desktopLive(this.api.bind(this),this.get.bind(this),site,j,s);
+    }
     const proof = j.proof!,
       rev = audit?.revision ?? await this.api(s, "/branches/main", ".commit.sha");
-    ensure(sha(rev) && sha(j.merged));
+    ensure(!("desktop" in proof) && sha(rev) && sha(j.merged));
     if (rev !== j.merged && (await this.api(s, "/compare/" + j.merged + "..." + rev, ".status")) !== "ahead")
       throw new Stop("Слияние отсутствует в main.");
     const runs = await this.api(

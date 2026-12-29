@@ -6,11 +6,14 @@ interface Settings {
   branch: string;
   paths: string[];
   path: string;
+  currentSha?:string|null;
   last?: {
     at: string;
     node: string;
     message?: string;
     sha?: string;
+    localCurrent?:boolean;
+    desktop?: {message?:string; data?:{desktopVersion:number;provenance:string}};
     data?: { themes: string[]; colors: Record<string,string>; roles: string[]; format: string };
   };
 }
@@ -23,7 +26,7 @@ async function load(check = false) {
   busy.value = true;
   error.value = "";
   try {
-    const response = await fetch("/api/publishing" + (check ? "/check" : ""), check ? {
+    const response = await fetch("/api/publishing" + (check ? "/check" : "?fresh=1"), check ? {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: path.value }),
     } : {});
     const result = await response.json();
@@ -56,13 +59,20 @@ onMounted(() => load());
       <div aria-live="polite">
         <p v-if="busy">Готовим отдельную рабочую папку. Это может занять несколько минут.</p>
         <template v-else-if="settings.last && path === settings.path">
+          <p v-if="settings.currentSha===null" class="warn">Не удалось сверить main. Ниже последняя проверка.</p>
+          <p v-else-if="settings.currentSha && settings.currentSha!==settings.last.sha" class="warn">main изменилась до {{settings.currentSha.slice(0,8)}}. Обновите подключение.</p>
+          <p v-else-if="settings.last.sha" class="ok">Подключение актуально для main</p>
+          <p>Mobile Publishing · CLI v1</p>
           <strong :class="settings.last.data ? 'ok' : 'warn'">{{ settings.last.data ? "Подключено" : "Нет подключения" }}</strong>
           <span class="muted"> · {{ new Date(settings.last.at).toLocaleString("ru-RU") }} · Node {{ settings.last.node }}</span>
           <p v-if="settings.last.message">{{ settings.last.message }}</p>
           <template v-else-if="settings.last.data">
-            <p>GitHub и рабочая папка доступны · CLI v1 · {{ settings.last.sha?.slice(0,7) }}</p>
             <p class="muted">{{ settings.last.data.themes.length }} тем · {{ Object.keys(settings.last.data.colors).length }} цветов · {{ settings.last.data.format }} · {{ settings.last.data.roles.join(" / ") }}</p>
           </template>
+          <p>Desktop Publishing · CLI v1</p>
+          <strong v-if="settings.last.desktop?.data" class="ok">Подключено · Desktop v{{ settings.last.desktop.data.desktopVersion }} · {{ settings.last.desktop.data.provenance }}</strong>
+          <span v-else class="warn">{{ settings.last.desktop?.message || settings.last.message || "Обновите подключение для проверки Desktop" }}</span>
+          <p v-if="settings.last.sha" class="muted">Проверенная main · {{ settings.last.sha.slice(0,8) }} · {{ settings.last.localCurrent===false ? "локальная копия отстаёт, используется изолированная main" : "на момент проверки" }}</p>
         </template>
         <span v-else class="muted">Подключение ещё не проверялось</span>
       </div>

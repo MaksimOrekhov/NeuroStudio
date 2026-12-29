@@ -16,6 +16,9 @@ import { Changed, Closed, MainChanged, Stop, hash } from "./publicationGuard.ts"
 export { Changed, Stop, hash } from "./publicationGuard.ts";
 import { buildRelease, GitHub } from "./releaseRemote.ts";
 
+import { DesktopBridge, ExistingEdition, type DesktopReceipt, type DesktopProof, keyFor } from "./desktopBridge.ts";
+import { DesktopStore } from "./desktopExport.ts";
+
 export type Evidence = {
   sha: string;
   files: string[];
@@ -38,7 +41,8 @@ export type Job = Progress & {
   slot?: string;
   replaced?: boolean;
   requestingPR?: boolean;
-  proof?: Evidence;
+  proof?: Evidence | DesktopProof;
+  desktop?: DesktopReceipt;
   decision?: {at:string; previous:Stage; priorMessage?:string; recovery?:Job["recovery"]; head:string; merge:string; main:string; revision?:string; deployment?:number; reason:string; token:string};
   divergence?: { head: string; merge?: string };
   pushed?: boolean;
@@ -57,7 +61,7 @@ function pending(all: Job[]) {
   return all.filter(j=>!j.replaced && (!terminal.has(j.stage) || j.stage==="failed" || j.needsConsent || j.reconcile))
     .sort((a,b)=>order.get(a.slot ?? a.id)! - order.get(b.slot ?? b.id)!);
 }
-export function enqueue(db: DatabaseSync, d: ReleaseDraft, assignment: string, title: string, review?: Review) {
+export function enqueue(db: DatabaseSync, d: Pick<ReleaseDraft,"draftId"|"approval">, assignment: string, title: string, review?: Review, desktop?:DesktopReceipt) {
   const approval = d.approval!,
     id = randomUUID(),
     now = Date.now();
@@ -66,6 +70,7 @@ export function enqueue(db: DatabaseSync, d: ReleaseDraft, assignment: string, t
   const previous = pending(jobs(db)).find(x=>x.draftId===d.draftId);
   if (previous && !previous.needsConsent) throw new DraftError("Выпуск уже в очереди.",409);
   const j: Job = {
+    desktop,
     snapshot: review && snapshot(review),
     requestingPR: false,
     slot: previous && (previous.slot ?? previous.id),
@@ -97,6 +102,19 @@ export function enqueue(db: DatabaseSync, d: ReleaseDraft, assignment: string, t
     save(db, previous);
   }
   return id;
+}
+export function enqueueDesktop(db:DatabaseSync, desktop:DesktopReceipt) {
+  const {draft,result}=desktop;
+  const assignment=JSON.stringify(result);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const id=enqueue(db,{draftId:keyFor(draft.id),approval:{
+      repository,mode:"manual",rights:true,publicOnly:true,revision:draft.revision,at:new Date().toISOString(),
+      base:result.base,reviewId:result.reviewId,assignmentHash:hash(assignment),content:hash(JSON.stringify(desktop))
+    }},assignment,draft.title,undefined,desktop);
+    db.exec("COMMIT");
+    return id;
+  } catch(e){ db.exec("ROLLBACK"); throw e }
 }
 export function jobs(db: DatabaseSync): Job[] {
   return db
@@ -185,6 +203,7 @@ export class Queue {
     private batches: string,
     private root?: string,
     private remote = new GitHub(),
+    private desktop = new DesktopBridge(new DesktopStore(dir),batches),
   ) {
     this.reviews = new Reviews(root);
   }
@@ -227,9 +246,10 @@ export class Queue {
       const waiting=i>0 && i<line.length;
       const head=line[0];
       return {
+        orientation:j.desktop ? "desktop" : "mobile",
         paused: paused || undefined,
         position:i<line.length ? i+1 : undefined,
-        blocker:waiting ? { id:head.id, draftId:head.draftId, title:head.title, stage:head.stage, pr:head.pr,
+        blocker:waiting ? { orientation:head.desktop?"desktop":"mobile", id:head.id, draftId:head.draftId, title:head.title, stage:head.stage, pr:head.pr,
           merged:head.merged, exposed:head.exposed, resume:head.resume, needsConsent:head.needsConsent } : undefined,
         needsConsent:j.needsConsent,
         reconcile:j.reconcile,
@@ -328,8 +348,8 @@ export class Queue {
   private finish(j: Job, stage: Stage, message: string) {
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      const d = this.read(j.draftId);
-      if (same(d.approval, j.approval)) {
+      const d = j.desktop ? undefined : this.read(j.draftId);
+      if (d && same(d.approval, j.approval)) {
         d.approval = null;
         d.revision++;
         d.updatedAt = new Date().toISOString();
@@ -368,6 +388,11 @@ export class Queue {
     return { d, source };
   }
   protected async prepare(j: Job, signal: AbortSignal) {
+    if(j.desktop) return this.desktop.activate(j,signal,async()=>{
+      const state=await this.remote.inspect(j,signal);
+      if(state.head || state.pr) throw new Changed("Ветка уже занята. Проверьте GitHub.");
+      await this.remote.permissions(j,signal);
+    },(tree,proof)=>this.push(tree,j,proof,signal));
     const { d, source } = await this.check(j, signal);
     await this.reviews.prepare(d, source.selectedBytes, j.assignment, signal, async (tree, folder, r) => {
       if (r.base !== j.approval.base) throw new MainChanged("Изменилась main. Подтвердите новый просмотр.");
@@ -387,7 +412,7 @@ export class Queue {
       await runner(signal)("git", ["switch", "--detach", r.base], tree, "workspace");
     }, j.approval.base);
   }
-  protected async push(tree: string, j: Job, proof: Evidence, signal: AbortSignal) {
+  protected async push(tree: string, j: Job, proof: Evidence | DesktopProof, signal: AbortSignal) {
     signal.throwIfAborted();
     j.proof = proof;
     j.stage = "creating";
@@ -463,7 +488,7 @@ export class Queue {
           save(this.db,j);
           return;
         }
-        if (e instanceof MainChanged) j.needsConsent=true;
+        if (e instanceof MainChanged || (j.desktop && !(e instanceof Closed) && !(e instanceof ExistingEdition))) j.needsConsent=true;
         this.finish(j, "review", e.message);
         return;
       }
@@ -534,7 +559,8 @@ export class Queue {
     if (!j.proof || state.head !== j.proof.sha) throw new Changed("Изменился состав ветки.");
     j.pushed = true;
     if (!state.pr) {
-      await this.check(j, s);
+      if(j.desktop) await this.desktop.check(j,s);
+      else await this.check(j, s);
       await g.permissions(j,s);
       s.throwIfAborted();
       j.requestingPR = true;
@@ -548,7 +574,7 @@ export class Queue {
       j.stage = "checking";
       return;
     }
-    if (j.mode === "manual") {
+    if (j.desktop || j.mode === "manual") {
       j.stage = "waiting";
       return;
     }

@@ -90,7 +90,8 @@ export async function localAnalysis(d:ReleaseDraft,ctx:AnalysisContext) {
   const old=d.metadata;
   const contract=await currentContract(ctx.publishingDir,old?.contract ?? null);
   const works:Metadata["works"]={};
-  const sameContract=JSON.stringify(old?.contract)===JSON.stringify(contract);
+  // A new commit often changes only published content. Preserve compatible metadata and cover.
+  const sameContract=JSON.stringify(old?.contract?.catalog)===JSON.stringify(contract?.catalog);
   for(const p of d.picks) {
     const prior=old?.works[p.frame];
     if(prior?.sha256===p.sha256 && sameContract) works[p.frame]=prior;

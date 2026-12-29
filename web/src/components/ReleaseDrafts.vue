@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { refreshPublishing } from "../publishingConnection";
 import { computed, ref, nextTick, watch, onBeforeUnmount } from "vue";
 import type { DraftSummary, DraftView } from "../../../src/releaseDraft";
 import { app } from "../store";
@@ -128,6 +129,19 @@ async function run(action: string, fields: object = {}) {
   } finally { busy.value = false; stage.value=""; }
 }
 
+async function refresh(){
+  if(!draft.value || busy.value || editing.value)return;
+  dismiss();
+  busy.value=true;
+  controller=new AbortController();
+  stage.value="refresh";
+  try{await refreshPublishing("mobile",controller.signal)}
+  catch(e){error.value=(e as Error).message;return}
+  finally{busy.value=false;stage.value=""}
+  conflict.value=false;
+  await edit("local");
+  if(!error.value && draft.value?.metadata)await edit("review");
+}
 function edit(action: string, fields: object = {}) {
   if (!draft.value || !canEdit.value || (editing.value && action!=="metadata")) return;
   if((action==="approve"||action==="publish") && !(Date.parse(view.value?.review?.preview.expiresAt??"")>Date.now())){expire();return;}
@@ -172,7 +186,8 @@ defineExpose({renew,open:(draftId:string)=>run("open",{draftId})})
       </header>
       <div v-if="error" class="note warn" role="alert">
         {{ error }}
-        <button v-if="draft" class="link" @click="run('open',{ draftId:draft.draftId })">Обновить</button>
+        <button v-if="draft && /подключени|контракт|каталог сайта|main/i.test(error)" class="link" :disabled="busy || editing" @click="refresh">Обновить подключение и повторить</button>
+        <button v-else-if="draft" class="link" @click="run('open',{ draftId:draft.draftId })">Перечитать черновик</button>
         <button v-else class="link" @click="run('list')">К списку</button>
       </div>
       <div v-if="!draft" class="list">

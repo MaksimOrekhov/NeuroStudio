@@ -28,6 +28,12 @@ watch(() => ui.openCollection, id => {
     if (!ui.openCollection && ui.view === "library") window.scrollTo(0, y);
   });
 }, { immediate: true, flush: "post" });
+const editions=vueRef<InstanceType<typeof DesktopEdition>>()
+function showDraft(id:string,renew=false){
+  if(id.startsWith("desktop:")) editions.value?.open(id);
+  else if(renew) releases.value?.renew(id);
+  else releases.value?.open(id);
+}
 const releases=vueRef<InstanceType<typeof ReleaseDrafts>>()
 </script>
 
@@ -41,7 +47,7 @@ const releases=vueRef<InstanceType<typeof ReleaseDrafts>>()
     <div class="toolbar">
       <h1>Библиотека <small>{{ nPlural(app.collections.length, W.collection) }}</small></h1>
       <ReleaseDrafts ref="releases" />
-      <DesktopEdition v-if="app.collections.some(c=>isLandscape(c.generation))" />
+      <DesktopEdition ref="editions" v-if="app.collections.some(c=>isLandscape(c.generation))" />
       <label class="search">
         <ReviewIcon name="search" />
         <input v-model="state.query" class="input" type="search" placeholder="Поиск по названию" aria-label="Поиск по названию коллекции" />
@@ -52,7 +58,7 @@ const releases=vueRef<InstanceType<typeof ReleaseDrafts>>()
         <option value="rating">По оценке</option>
       </select>
     </div>
-    <PublicationStatus @renew="releases?.renew($event)" @open="releases?.open($event)"/>
+    <PublicationStatus @renew="showDraft($event,true)" @open="showDraft($event)"/>
     <div class="filters" role="group" aria-label="Фильтр коллекций">
       <button v-for="f in filters" :key="f.id" :aria-pressed="state.filter === f.id" @click="state.filter = f.id">
         {{ f.label }} <span>{{ f.n }}</span>

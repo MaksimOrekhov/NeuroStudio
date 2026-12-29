@@ -28,6 +28,7 @@ export function canResolve(r: Recovery, pr?: number) {
   return r.paused && r.cancelling && r.absent >= 2 && !pr;
 }
 export interface Progress {
+  orientation?: "desktop" | "mobile";
   id: string;
   draftId: string;
   title: string;
@@ -35,7 +36,7 @@ export interface Progress {
   stage: Stage;
   paused?: boolean;
   position?: number;
-  blocker?: Pick<Progress, "id" | "draftId" | "title" | "stage" | "pr" | "merged" | "exposed" | "resume" | "needsConsent">;
+  blocker?: Pick<Progress, "orientation" | "id" | "draftId" | "title" | "stage" | "pr" | "merged" | "exposed" | "resume" | "needsConsent">;
   resume?: Stage;
   needsConsent?: boolean;
   reconcile?: boolean;

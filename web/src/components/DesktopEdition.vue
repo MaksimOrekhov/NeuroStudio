@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { refreshPublishing } from "../publishingConnection";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import {
   desktopBlock,
@@ -10,7 +11,7 @@ import {
 } from "../../../src/desktopEdition";
 import { isLandscape } from "../../../src/resolution";
 import { formats, type Format } from "../../../src/desktopExport";
-import { app } from "../store";
+import { app, go } from "../store";
 import { titleOf } from "../lib";
 import { imageUrl, thumbUrl } from "../api";
 import { desktopRows } from "../desktopSelection";
@@ -35,7 +36,8 @@ const available = computed(() =>
   app.collections.filter((c) => c.status === "done" && isLandscape(c.generation) && !c.privateSource),
 );
 const work = computed(() => draft.value.works[index.value]);
-const inDraft = (id: string, n: number) => draft.value.works.some((w) => w.collection === id && w.frame === n);
+const inDraft = (id: string, n: number) =>
+  draft.value.works.some((w) => w.collection === id && w.frame === n);
 const rows = (id: string) => {
   const c = available.value.find((c) => c.id === id);
   return c ? desktopRows(c) : [];
@@ -61,8 +63,26 @@ const source = computed(() => {
 });
 let controller: AbortController | undefined;
 const cancel = () => controller?.abort();
-onBeforeUnmount(cancel);
+let expiry: ReturnType<typeof setTimeout>;
+let requested = "";
+onBeforeUnmount(close);
+function close() {
+  cancel();
+  invalidate();
+}
 function invalidate() {
+  clearTimeout(expiry);
+  if (review.value?.site)
+    void fetch("/api/desktop-drafts", {
+      method: "POST",
+      keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "dismiss",
+        draft: { id: draft.value.id },
+        reviewId: review.value.reviewId,
+      }),
+    }).catch(() => {});
   review.value = undefined;
   rights.value = false;
   format.value = "qhd";
@@ -156,7 +176,13 @@ async function run(action: string) {
     if (action === "list") {
       saved.value = await request("list");
       collection.value = props.collectionId || available.value[0]?.id || "";
-      load(props.collectionId ? "" : saved.value[0]?.id || "");
+      load(requested || (props.collectionId ? "" : saved.value[0]?.id || ""));
+      requested = "";
+    } else if (action === "publish") {
+      await request("publish");
+      window.dispatchEvent(new Event("publication"));
+      dialog.value?.close();
+      go("library");
     } else if (action === "delete") {
       if (!window.confirm("Удалить этот черновик Desktop?")) return;
       await request("delete");
@@ -175,11 +201,21 @@ async function run(action: string) {
       const updated: DesktopDraft = await request("save");
       draft.value = updated;
       saved.value = [JSON.parse(JSON.stringify(updated)), ...saved.value.filter((d) => d.id !== updated.id)];
-      if (action === "review") {
-        const result: DesktopReview = await request("review");
+      if (action === "refresh") await refreshPublishing("desktop", controller.signal);
+      if (["review", "preview", "refresh"].includes(action)) {
+        const result: DesktopReview = await request(action === "review" ? "review" : "preview");
+        review.value = result;
         if (result.sources.some((s, i) => s.file !== selected(updated.works[i])))
           throw Error("Best изменился. Обновите коллекцию и проверьте выпуск снова.");
-        review.value = result;
+        if (result.site) {
+          expiry = setTimeout(
+            () => {
+              invalidate();
+              message.value = "Предпросмотр истёк. Подготовьте его заново.";
+            },
+            Math.max(0, Date.parse(result.site.preview.expiresAt) - Date.now()),
+          );
+        }
       } else message.value = "Черновик сохранён · ревизия " + updated.revision;
     }
   } catch (e) {
@@ -189,6 +225,12 @@ async function run(action: string) {
     busy.value = "";
   }
 }
+defineExpose({
+  open: (key: string) => {
+    requested = key.slice("desktop:".length);
+    open();
+  },
+});
 function open() {
   dialog.value?.showModal();
   desktop.value = false;
@@ -204,7 +246,7 @@ function open() {
     {{ collectionId ? "Выпуск Desktop" : "Desktop · черновики" }}
   </button>
   <Teleport to="body">
-    <dialog ref="dialog" class="edition" aria-label="Выпуск Desktop" @close="cancel">
+    <dialog ref="dialog" class="edition" aria-label="Выпуск Desktop" @close="close">
       <header>
         <strong>Выпуск Desktop</strong>
         <select
@@ -219,7 +261,9 @@ function open() {
           </option>
         </select>
         <button v-if="draft.id && !review" :disabled="!!busy" @click="run('delete')">Удалить черновик</button>
-        <button class="close" aria-label="Закрыть" @click="dialog?.close()"><ReviewIcon name="close" /></button>
+        <button class="close" aria-label="Закрыть" @click="dialog?.close()">
+          <ReviewIcon name="close" />
+        </button>
       </header>
       <div class="columns">
         <main>
@@ -273,7 +317,10 @@ function open() {
             <nav v-if="work">
               <button :disabled="!index || !!busy" @click="move(-1)">← Раньше</button>
               <button :disabled="index === draft.works.length - 1 || !!busy" @click="move(1)">Позже →</button>
-              <button :disabled="!!busy || draft.cover === frameKey(work)" @click="draft.cover = frameKey(work)">
+              <button
+                :disabled="!!busy || draft.cover === frameKey(work)"
+                @click="draft.cover = frameKey(work)"
+              >
                 На обложку
               </button>
               <button :disabled="!!busy" @click="remove">Убрать</button>
@@ -295,7 +342,10 @@ function open() {
         </main>
         <fieldset v-if="!review" :disabled="!!busy">
           <label
-            >Название выпуска<input v-model.trim="draft.title" maxlength="300" placeholder="Desktop collection"
+            >Название выпуска<input
+              v-model.trim="draft.title"
+              maxlength="300"
+              placeholder="Desktop collection"
           /></label>
           <label
             >Описание · только в черновике<textarea
@@ -314,7 +364,9 @@ function open() {
                 <option value="">
                   Авто ·
                   {{
-                    activeCollection?.selections[work.frame] === activeRow?.automatic.variant ? "Best" : "Первый"
+                    activeCollection?.selections[work.frame] === activeRow?.automatic.variant
+                      ? "Best"
+                      : "Первый"
                   }}
                   №{{ activeRow?.automatic.variant }}
                 </option>
@@ -359,21 +411,46 @@ function open() {
               </button>
             </details>
             <small
-              >Задайте фокус кликом по изображению. Названия и Alt — на английском. Все разрешения доступны после
-              проверки.</small
+              >Задайте фокус кликом по изображению. Названия и Alt — на английском. Все разрешения доступны
+              после проверки.</small
             >
           </template>
         </fieldset>
         <aside v-else>
           <strong>{{ review.edition.release.title }} · {{ review.edition.works.length }} работ</strong>
-          <small>Desktop Edition v1 · ревизия {{ review.revision }} · main {{ review.base.slice(0, 8) }}</small>
+          <small
+            >Desktop v1 · черновик {{ review.revision
+            }}{{ review.site ? " · сайт " + review.site.revision : "" }} · main
+            {{ review.base.slice(0, 8) }}</small
+          >
+          <template v-if="review.site">
+            <a
+              class="btn primary"
+              target="_blank"
+              rel="noopener noreferrer"
+              :href="review.site.preview.release"
+              >Открыть Desktop Gallery ↗</a
+            >
+            <small
+              >До {{ new Date(review.site.preview.expiresAt).toLocaleTimeString() }} ·
+              {{ review.site.entry.release.slug }}</small
+            >
+            <strong v-for="change in review.site.changes" :key="change">{{ change }}</strong>
+          </template>
           <p v-if="review.sources.some((s) => s.cleaned)">
-            Из PNG удалены метаданные. Пиксели совпадают, SHA-256 изменён. Только для стенда.
+            Из PNG удалены метаданные. Пиксели совпадают, SHA-256 изменён.
           </p>
           <div v-for="(w, i) in review.edition.works" :key="w.id">
             <button :aria-pressed="index === i" @click="index = i">
               {{ i + 1 }} · {{ w.title }} · №{{ review.sources[i].variant }}
             </button>
+            <a
+              v-if="review.site"
+              target="_blank"
+              rel="noopener noreferrer"
+              :href="review.site.preview.release + '?view=' + review.site.entry.works[i].slug"
+              >{{ review.site.entry.works[i].slug }} ↗</a
+            >
             <small
               >{{ w.alt }} · Full HD + QHD
               {{
@@ -386,24 +463,43 @@ function open() {
             <pre>{{ JSON.stringify(review, null, 2) }}</pre>
           </details>
           <label
-            ><input v-model="rights" type="checkbox" /> Права подтверждены. В выпуске только публичные
-            работы.</label
+            ><input v-model="rights" type="checkbox" />
+            {{
+              review.site
+                ? "Проверил сайт, подписи и файлы. Разрешаю публичный PR. Слияние вручную."
+                : "Только локальный пакет."
+            }}
+            Права подтверждены. Все работы публичные.</label
           >
         </aside>
       </div>
       <footer>
-        <small role="status">{{ message || (busy ? "Обработка…" : desktopBlock) }}</small>
+        <small role="status">{{
+          message ||
+          (busy ? "Обработка…" : review?.site ? "Проверьте работы и разрешения на сайте" : desktopBlock)
+        }}</small>
         <button v-if="busy" @click="cancel">Отменить</button>
         <template v-else-if="review">
           <button @click="invalidate">К правкам</button>
-          <button class="btn primary" :disabled="!rights" @click="run('confirm')">
+          <button v-if="review.site" class="btn primary" :disabled="!rights" @click="run('publish')">
+            Подтвердить и добавить в очередь
+          </button>
+          <button v-else class="btn primary" :disabled="!rights" @click="run('confirm')">
             Подтвердить и скачать ZIP
           </button>
         </template>
         <template v-else>
           <button @click="run('save')">Сохранить</button>
-          <button class="btn primary" :disabled="!draft.works.length" @click="run('review')">
-            Проверить выпуск
+          <button :disabled="!draft.works.length" @click="run('review')">Проверить для ZIP</button>
+          <button
+            v-if="message && !message.startsWith('Черновик сохранён')"
+            :disabled="!draft.works.length"
+            @click="run('refresh')"
+          >
+            Обновить подключение и повторить
+          </button>
+          <button class="btn primary" :disabled="!draft.works.length" @click="run('preview')">
+            Предпросмотр сайта
           </button>
         </template>
       </footer>
@@ -412,6 +508,15 @@ function open() {
 </template>
 
 <style scoped>
+aside a:not(.btn) {
+  color: #b8adff;
+  font-size: 12px;
+  display: block;
+  overflow-wrap: anywhere;
+}
+footer small {
+  flex: 1 1 190px;
+}
 .edition {
   width: min(1480px, 96vw);
   max-height: 96vh;
