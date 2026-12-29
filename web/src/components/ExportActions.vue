@@ -6,6 +6,7 @@ import { exportInfo, selectableSingles } from "../lib";
 import { pendingExportCount, selectAll } from "../store";
 import ReviewIcon from "./ReviewIcon.vue";
 import ReleaseDrafts from "./ReleaseDrafts.vue";
+import DesktopExport from "./DesktopExport.vue";
 
 const props = defineProps<{ c: Collection }>();
 const info = computed(() => exportInfo(props.c));
@@ -15,6 +16,7 @@ const count = computed(() => pending.value ?? info.value.resolved);
 
 <template>
   <div class="exports">
+    <DesktopExport v-if="isLandscape(c.generation) && c.frames.some(f=>f.image)" :key="c.id" :c="c" />
     <span v-if="c.generation?.contentMode==='scenery'" class="small muted">Публикация локаций пока не поддерживается. Оригиналы можно скачать.</span>
     <span v-else-if="isLandscape(c.generation)" class="small muted">{{ desktopPublishingNotice }}</span>
     <ReleaseDrafts v-else-if="c.status === 'done'" :collection-id="c.id" />
