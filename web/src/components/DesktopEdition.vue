@@ -1,0 +1,684 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import {
+  desktopBlock,
+  frameKey,
+  newChoice,
+  type DesktopChoice,
+  type DesktopDraft,
+  type DesktopReview,
+} from "../../../src/desktopEdition";
+import { isLandscape } from "../../../src/resolution";
+import { formats, type Format } from "../../../src/desktopExport";
+import { app } from "../store";
+import { titleOf } from "../lib";
+import { imageUrl, thumbUrl } from "../api";
+import { desktopRows } from "../desktopSelection";
+import ReviewIcon from "./ReviewIcon.vue";
+
+const props = defineProps<{ collectionId?: string; pending?: boolean }>();
+const dialog = ref<HTMLDialogElement>();
+const empty = (): DesktopDraft => ({ id: "", revision: 0, title: "", description: "", cover: "", works: [] });
+const draft = ref(empty()),
+  saved = ref<DesktopDraft[]>([]),
+  index = ref(0),
+  collection = ref("");
+const review = ref<DesktopReview>(),
+  rights = ref(false),
+  message = ref(""),
+  busy = ref("");
+const protect = ref(false);
+const desktop = ref(false),
+  zoom = ref(false),
+  format = ref<Format>("qhd");
+const available = computed(() =>
+  app.collections.filter((c) => c.status === "done" && isLandscape(c.generation) && !c.privateSource),
+);
+const work = computed(() => draft.value.works[index.value]);
+const inDraft = (id: string, n: number) => draft.value.works.some((w) => w.collection === id && w.frame === n);
+const rows = (id: string) => {
+  const c = available.value.find((c) => c.id === id);
+  return c ? desktopRows(c) : [];
+};
+const sourceRows = computed(() => rows(collection.value));
+const rowOf = (w: DesktopChoice) => rows(w.collection).find((r) => r.frame === w.frame);
+const selected = (w: DesktopChoice) => w.manual || rowOf(w)?.file;
+const picture = computed(() => work.value && selected(work.value));
+const activeRow = computed(() => work.value && rowOf(work.value));
+const activeCollection = computed(() => available.value.find((c) => c.id === work.value?.collection));
+const media = computed(() => review.value?.edition.works[index.value]?.downloads);
+const source = computed(() => {
+  if (!picture.value || !work.value) return "";
+  const { collection: id } = work.value;
+  if (format.value === "qhd") return imageUrl(id, picture.value);
+  const sha = review.value?.sources[index.value]?.sha256;
+  return sha
+    ? "/api/collections/" +
+        encodeURIComponent(id) +
+        "/desktop?refs=" +
+        encodeURIComponent([picture.value, format.value, sha].join(":"))
+    : "";
+});
+let controller: AbortController | undefined;
+const cancel = () => controller?.abort();
+onBeforeUnmount(cancel);
+function invalidate() {
+  review.value = undefined;
+  rights.value = false;
+  format.value = "qhd";
+  message.value = "";
+}
+watch(draft, invalidate, { deep: true, flush: "sync" });
+watch(() => draft.value.works.map(selected).join("|"), invalidate);
+watch(index, () => {
+  format.value = "qhd";
+  zoom.value = false;
+});
+function load(id: string) {
+  const found = saved.value.find((d) => d.id === id);
+  draft.value = found ? JSON.parse(JSON.stringify(found)) : empty();
+  if (!found && props.collectionId) {
+    collection.value = props.collectionId;
+    for (const row of sourceRows.value) add(row.frame, row.collectionId);
+  }
+  index.value = 0;
+}
+function add(frame: number, collectionId: string) {
+  const row = sourceRows.value.find((r) => r.collectionId === collectionId && r.frame === frame);
+  if (!row || inDraft(collectionId, frame)) return;
+  const d = draft.value;
+  const w = newChoice(row.collectionId, row.frame);
+  d.works.push(w);
+  if (!d.cover) d.cover = frameKey(w);
+  index.value = d.works.length - 1;
+}
+function move(step: number) {
+  const list = draft.value.works;
+  const [w] = list.splice(index.value, 1);
+  index.value += step;
+  list.splice(index.value, 0, w);
+}
+function remove() {
+  const d = draft.value;
+  const [w] = d.works.splice(index.value, 1);
+  if (frameKey(w) === d.cover) d.cover = d.works.length ? frameKey(d.works[0]) : "";
+  index.value = Math.max(0, index.value - 1);
+}
+function region(event: PointerEvent) {
+  if (!protect.value || review.value || busy.value || !work.value) return;
+  const el = event.currentTarget as HTMLImageElement;
+  const r = el.getBoundingClientRect();
+  const x = (event.clientX - r.left) / r.width,
+    y = (event.clientY - r.top) / r.height;
+  const target = work.value;
+  el.setPointerCapture(event.pointerId);
+  el.onpointercancel = () => {
+    el.onpointerup = null;
+  };
+  el.onpointerup = (end) => {
+    el.onpointerup = null;
+    if (review.value || busy.value || target !== work.value) return;
+    const u = Math.min(1, Math.max(0, (end.clientX - r.left) / r.width));
+    const v = Math.min(1, Math.max(0, (end.clientY - r.top) / r.height));
+    const box = { x: Math.min(x, u), y: Math.min(y, v), width: Math.abs(u - x), height: Math.abs(v - y) };
+    if (box.width > 0.001 && box.height > 0.001 && (target.protectedAreas?.length ?? 0) < 64)
+      (target.protectedAreas ??= []).push(box);
+  };
+}
+function focus(event: MouseEvent) {
+  if (protect.value) return;
+  if (review.value || busy.value) return;
+  const r = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  work.value.focus = { x: (event.clientX - r.left) / r.width, y: (event.clientY - r.top) / r.height };
+}
+async function request(action: string) {
+  const response = await fetch("/api/desktop-drafts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    signal: controller?.signal,
+    body: JSON.stringify({
+      action,
+      draft: draft.value,
+      reviewId: review.value?.reviewId,
+      rights: rights.value,
+      publicOnly: rights.value,
+    }),
+  });
+  if (!response.ok) throw Error((await response.json()).error || "Не удалось выполнить действие.");
+  return action === "confirm" ? response.blob() : response.json();
+}
+async function run(action: string) {
+  if (busy.value) return;
+  controller = new AbortController();
+  busy.value = action;
+  message.value = "";
+  try {
+    if (action === "list") {
+      saved.value = await request("list");
+      collection.value = props.collectionId || available.value[0]?.id || "";
+      load(props.collectionId ? "" : saved.value[0]?.id || "");
+    } else if (action === "delete") {
+      if (!window.confirm("Удалить этот черновик Desktop?")) return;
+      await request("delete");
+      saved.value = saved.value.filter((d) => d.id !== draft.value.id);
+      load("");
+    } else if (action === "confirm") {
+      const url = URL.createObjectURL(await request("confirm"));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "desktop-edition.zip";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      invalidate();
+      message.value = "Пакет скачан для локального импорта. Публикаций нет.";
+    } else {
+      const updated: DesktopDraft = await request("save");
+      draft.value = updated;
+      saved.value = [JSON.parse(JSON.stringify(updated)), ...saved.value.filter((d) => d.id !== updated.id)];
+      if (action === "review") {
+        const result: DesktopReview = await request("review");
+        if (result.sources.some((s, i) => s.file !== selected(updated.works[i])))
+          throw Error("Best изменился. Обновите коллекцию и проверьте выпуск снова.");
+        review.value = result;
+      } else message.value = "Черновик сохранён · ревизия " + updated.revision;
+    }
+  } catch (e) {
+    invalidate();
+    message.value = controller.signal.aborted ? "Проверка отменена." : (e as Error).message;
+  } finally {
+    busy.value = "";
+  }
+}
+function open() {
+  dialog.value?.showModal();
+  desktop.value = false;
+  zoom.value = false;
+  protect.value = false;
+  invalidate();
+  void run("list");
+}
+</script>
+
+<template>
+  <button class="btn sm" :disabled="pending" @click="open">
+    {{ collectionId ? "Выпуск Desktop" : "Desktop · черновики" }}
+  </button>
+  <Teleport to="body">
+    <dialog ref="dialog" class="edition" aria-label="Выпуск Desktop" @close="cancel">
+      <header>
+        <strong>Выпуск Desktop</strong>
+        <select
+          aria-label="Открыть черновик"
+          :value="draft.id"
+          :disabled="!!busy"
+          @change="load(($event.target as HTMLSelectElement).value)"
+        >
+          <option value="">Новый выпуск</option>
+          <option v-for="d in saved" :key="d.id" :value="d.id">
+            {{ d.title || "Без названия" }} · {{ d.works.length }} · {{ d.id.slice(0, 6) }}
+          </option>
+        </select>
+        <button v-if="draft.id && !review" :disabled="!!busy" @click="run('delete')">Удалить черновик</button>
+        <button class="close" aria-label="Закрыть" @click="dialog?.close()"><ReviewIcon name="close" /></button>
+      </header>
+      <div class="columns">
+        <main>
+          <nav v-if="work">
+            <button :aria-pressed="!desktop" @click="desktop = false">Clean</button>
+            <button :aria-pressed="desktop" @click="desktop = true">Desktop</button>
+            <button :aria-pressed="zoom" @click="zoom = !zoom">100%</button>
+            <select v-model="format" aria-label="Разрешение" :disabled="!media">
+              <option value="qhd">QHD · 2560×1440</option>
+              <option v-if="media" value="fullHd">Full HD · 1920×1080</option>
+              <option v-if="media?.uhd" :value="work.method">4K · 3840×2160</option>
+            </select>
+          </nav>
+          <div class="stage">
+            <div v-if="source" class="screen" :style="zoom ? { width: formats[format].width + 'px' } : {}">
+              <img :src="source" :alt="work.alt" draggable="false" @pointerdown="region" @click="focus" />
+              <template v-if="!review">
+                <span
+                  v-for="(box, n) in work.protectedAreas"
+                  :key="n"
+                  class="box"
+                  :style="{
+                    left: 100 * box.x + '%',
+                    top: 100 * box.y + '%',
+                    width: 100 * box.width + '%',
+                    height: 100 * box.height + '%',
+                  }"
+                ></span>
+              </template>
+              <i
+                v-if="work.focus && !review"
+                :style="{ left: 100 * work.focus.x + '%', top: 100 * work.focus.y + '%' }"
+              ></i>
+              <div v-if="desktop" class="icons" aria-hidden="true"><b>PC</b><b>Files</b><b>Photos</b></div>
+              <div v-if="desktop" class="bar" aria-hidden="true"><b></b><b></b><b></b><b></b><b></b></div>
+            </div>
+            <p v-else>Добавьте кадры из горизонтальных коллекций.</p>
+          </div>
+          <nav class="strip">
+            <button
+              v-for="(w, i) in draft.works"
+              :key="frameKey(w)"
+              :aria-pressed="index === i"
+              @click="index = i"
+            >
+              <img v-if="selected(w)" :src="thumbUrl(w.collection, selected(w)!)" alt="" />
+              {{ i + 1 }} {{ draft.cover === frameKey(w) ? "★" : "" }}
+            </button>
+          </nav>
+          <template v-if="!review">
+            <nav v-if="work">
+              <button :disabled="!index || !!busy" @click="move(-1)">← Раньше</button>
+              <button :disabled="index === draft.works.length - 1 || !!busy" @click="move(1)">Позже →</button>
+              <button :disabled="!!busy || draft.cover === frameKey(work)" @click="draft.cover = frameKey(work)">
+                На обложку
+              </button>
+              <button :disabled="!!busy" @click="remove">Убрать</button>
+            </nav>
+            <nav>
+              <select v-model="collection" aria-label="Добавить из коллекции">
+                <option v-for="c in available" :key="c.id" :value="c.id">{{ titleOf(c) }}</option>
+              </select>
+              <button
+                v-for="r in sourceRows"
+                :key="r.collectionId + ':' + r.frame"
+                :disabled="!!busy || inDraft(r.collectionId, r.frame)"
+                @click="add(r.frame, r.collectionId)"
+              >
+                + Кадр {{ r.frame }}
+              </button>
+            </nav>
+          </template>
+        </main>
+        <fieldset v-if="!review" :disabled="!!busy">
+          <label
+            >Название выпуска<input v-model.trim="draft.title" maxlength="300" placeholder="Desktop collection"
+          /></label>
+          <label
+            >Описание · только в черновике<textarea
+              v-model="draft.description"
+              maxlength="2000"
+              rows="2"
+            ></textarea>
+          </label>
+          <template v-if="work">
+            <strong
+              >Работа {{ index + 1 }} ·
+              {{ activeCollection?.generation?.contentMode === "scenery" ? "Scenery" : "Character" }}</strong
+            >
+            <label
+              >Вариант<select v-model="work.manual">
+                <option value="">
+                  Авто ·
+                  {{
+                    activeCollection?.selections[work.frame] === activeRow?.automatic.variant ? "Best" : "Первый"
+                  }}
+                  №{{ activeRow?.automatic.variant }}
+                </option>
+                <option v-for="o in activeRow?.options" :key="o.file" :value="o.file">
+                  Вариант {{ o.variant }}
+                </option>
+              </select></label
+            >
+            <label>Название работы<input v-model.trim="work.title" maxlength="300" /></label>
+            <label>Alt-текст<textarea v-model.trim="work.alt" maxlength="300" rows="2"></textarea></label>
+            <label
+              >Full HD + QHD<select v-model="work.method">
+                <option value="off">Без 4K</option>
+                <option value="ai">4K · AI Enhanced</option>
+                <option value="classic">4K · Classic</option>
+              </select></label
+            >
+            <button v-if="work.focus" @click="delete work.focus">Сбросить фокус</button>
+            <details @toggle="protect = false">
+              <summary>Палитра и защищённые области</summary>
+              <nav>
+                <input
+                  v-for="(_, i) in work.palette"
+                  :key="i"
+                  type="color"
+                  v-model="work.palette![i]"
+                  :aria-label="'Цвет ' + (i + 1)"
+                />
+                <button
+                  :disabled="(work.palette?.length ?? 0) >= 8"
+                  @click="(work.palette ??= []).push('#7884cf')"
+                >
+                  + Цвет
+                </button>
+                <button @click="delete work.palette">Автоцвет</button>
+              </nav>
+              <button :aria-pressed="protect" @click="protect = !protect">
+                {{ protect ? "Выделите область мышью" : "Защитить область" }}
+              </button>
+              <button v-if="work.protectedAreas?.length" @click="work.protectedAreas.pop()">
+                Убрать последнюю
+              </button>
+            </details>
+            <small
+              >Задайте фокус кликом по изображению. Названия и Alt — на английском. Все разрешения доступны после
+              проверки.</small
+            >
+          </template>
+        </fieldset>
+        <aside v-else>
+          <strong>{{ review.edition.release.title }} · {{ review.edition.works.length }} работ</strong>
+          <small>Desktop Edition v1 · ревизия {{ review.revision }} · main {{ review.base.slice(0, 8) }}</small>
+          <p v-if="review.sources.some((s) => s.cleaned)">
+            Из PNG удалены метаданные. Пиксели совпадают, SHA-256 изменён. Только для стенда.
+          </p>
+          <div v-for="(w, i) in review.edition.works" :key="w.id">
+            <button :aria-pressed="index === i" @click="index = i">
+              {{ i + 1 }} · {{ w.title }} · №{{ review.sources[i].variant }}
+            </button>
+            <small
+              >{{ w.alt }} · Full HD + QHD
+              {{
+                w.downloads.uhd ? " + 4K " + (draft.works[i].method === "ai" ? "AI Enhanced" : "Classic") : ""
+              }}</small
+            >
+          </div>
+          <details>
+            <summary>Файлы и SHA-256</summary>
+            <pre>{{ JSON.stringify(review, null, 2) }}</pre>
+          </details>
+          <label
+            ><input v-model="rights" type="checkbox" /> Права подтверждены. В выпуске только публичные
+            работы.</label
+          >
+        </aside>
+      </div>
+      <footer>
+        <small role="status">{{ message || (busy ? "Обработка…" : desktopBlock) }}</small>
+        <button v-if="busy" @click="cancel">Отменить</button>
+        <template v-else-if="review">
+          <button @click="invalidate">К правкам</button>
+          <button class="btn primary" :disabled="!rights" @click="run('confirm')">
+            Подтвердить и скачать ZIP
+          </button>
+        </template>
+        <template v-else>
+          <button @click="run('save')">Сохранить</button>
+          <button class="btn primary" :disabled="!draft.works.length" @click="run('review')">
+            Проверить выпуск
+          </button>
+        </template>
+      </footer>
+    </dialog>
+  </Teleport>
+</template>
+
+<style scoped>
+.edition {
+  width: min(1480px, 96vw);
+  max-height: 96vh;
+  box-sizing: border-box;
+  padding: 18px 22px;
+  background: var(--panel, #191a23);
+  color: inherit;
+  border: 1px solid #393a49;
+  border-radius: 20px;
+  overflow: auto;
+}
+.edition::backdrop {
+  background: #070812df;
+}
+header,
+footer,
+nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+header strong {
+  font-size: 20px;
+  margin-right: 10px;
+}
+.close {
+  margin-left: auto;
+}
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(290px, 25vw, 365px);
+  gap: 22px;
+  margin: 15px 0;
+}
+fieldset,
+aside,
+main {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+aside,
+fieldset {
+  max-height: 72vh;
+  overflow: auto;
+  padding-right: 6px;
+}
+label,
+small {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.42;
+}
+label:not(:has([type="checkbox"])) {
+  display: grid;
+  gap: 4px;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+  min-width: 0;
+  background: var(--panel-2, #232332);
+  border: 1px solid #414253;
+  border-radius: 9px;
+  padding: 8px 11px;
+}
+input,
+textarea,
+select {
+  color: #f3f1fa;
+}
+select {
+  max-width: 320px;
+}
+fieldset select {
+  max-width: 100%;
+}
+button:enabled:hover,
+button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-2);
+}
+button.primary {
+  background: var(--accent);
+  color: #16121f;
+  font-weight: 650;
+}
+button:disabled {
+  opacity: 0.5;
+}
+.stage {
+  display: grid;
+  align-items: center;
+  overflow: auto;
+  background: #0c0c14;
+  border-radius: 12px;
+  aspect-ratio: 16/9;
+  grid-template-columns: minmax(0, 1fr);
+  text-align: center;
+  flex: none;
+}
+.screen {
+  position: relative;
+  container-type: inline-size;
+}
+.screen img {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: crosshair;
+  max-width: none;
+}
+i {
+  border: 2px solid white;
+  box-shadow: 0 0 0 2px #151324;
+  border-radius: 50%;
+  width: 17px;
+  height: 17px;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.box {
+  position: absolute;
+  background: #fff2;
+  outline: 1px dashed white;
+  pointer-events: none;
+}
+summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+input[type="color"] {
+  padding: 1px;
+  width: 26px;
+  height: 26px;
+}
+.icons,
+.bar {
+  position: absolute;
+  display: flex;
+  pointer-events: none;
+}
+.icons {
+  top: 2%;
+  left: 2%;
+  flex-direction: column;
+  gap: 2cqw;
+  color: white;
+  text-shadow: 0 1px 3px #000;
+  font-size: 1.2cqw;
+}
+.icons b::before {
+  content: "";
+  display: block;
+  width: 3cqw;
+  height: 2.4cqw;
+  background: linear-gradient(#ffce6d, #d88225);
+  border-radius: 0.32cqw;
+  margin: 0 auto 0.45cqw;
+}
+.icons b:first-child::before {
+  background: #429ad9;
+  border: 0.2cqw solid white;
+}
+.icons b:last-child::before {
+  background: linear-gradient(45deg, #7774da, #72daed);
+}
+.bar {
+  bottom: 0;
+  background: #171728ce;
+  backdrop-filter: blur(16px);
+  width: 100%;
+  height: 7%;
+  align-items: center;
+  justify-content: center;
+  gap: 1.4cqw;
+}
+.bar b {
+  width: 2cqw;
+  height: 2cqw;
+  border-radius: 0.45cqw;
+  background: linear-gradient(40deg, #3b58cf, #46e1fd);
+}
+.bar b:nth-child(2) {
+  width: 11cqw;
+  background: #ffffff25;
+  border-radius: 2cqw;
+}
+.bar b:nth-child(3) {
+  background: #ffc454;
+}
+.bar b:nth-child(4) {
+  border-radius: 50%;
+  background: #32c79a;
+}
+.strip {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+.strip button {
+  flex: none;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.strip img {
+  width: 72px;
+  aspect-ratio: 16/9;
+  border-radius: 5px;
+}
+aside small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+footer small {
+  flex: 1;
+}
+@media (max-height: 820px) {
+  .edition {
+    padding: 10px 16px;
+  }
+  .columns {
+    margin: 10px 0;
+  }
+  main,
+  fieldset {
+    gap: 6px;
+  }
+  .stage {
+    max-height: 47vh;
+    align-self: center;
+    width: min(100%, 83.55vh);
+  }
+  .strip img {
+    width: 55px;
+  }
+  button,
+  input,
+  textarea,
+  select {
+    padding: 6px 9px;
+  }
+  fieldset,
+  aside {
+    max-height: 75vh;
+  }
+}
+@media (max-width: 850px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

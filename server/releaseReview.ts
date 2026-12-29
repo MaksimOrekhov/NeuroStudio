@@ -126,7 +126,7 @@ export function verifyReview(d: ReleaseDraft, r: Review, base: string) {
   }
 }
 
-async function main(signal: AbortSignal) {
+export async function main(signal: AbortSignal) {
   try {
     const ref = await runner(signal)(
       "git",

@@ -1,3 +1,4 @@
+import { desktopDraftRoutes } from "./desktopDrafts.ts";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { Readable } from "node:stream";
 import yazl from "yazl";
@@ -11,7 +12,8 @@ function problem(reply: FastifyReply, e: unknown) {
   return reply.code(409).send({ error });
 }
 
-export function desktopRoutes(app: FastifyInstance, store: DesktopStore, active: () => boolean) {
+export function desktopRoutes(app: FastifyInstance, store: DesktopStore, active: () => boolean,
+  bridge?: { batches:string; main?:(signal:AbortSignal)=>Promise<string> }) {
   let job: AbortController | undefined;
   const starting = new Set<object>();
   const gpu = (url: string) => ["/api/autopilot/start", "/api/collections/:id/frames/:frame/regenerate",
@@ -24,21 +26,27 @@ export function desktopRoutes(app: FastifyInstance, store: DesktopStore, active:
   app.addHook("onResponse", async req => { starting.delete(req); });
   app.addHook("preClose", async () => { job?.abort(); });
 
-  const base = "/api/collections/:id/desktop";
-  app.post<{ Params: {id:string}; Body: {file:string; kind:Format} }>(base, async (req, reply) => {
+  async function exclusive(reply:FastifyReply,operation:(signal:AbortSignal)=>Promise<unknown>) {
     if (active() || starting.size || job) return reply.code(409).send({ error: "Идёт обработка. Повторите после завершения." });
     const ctrl = job = new AbortController();
     const cancel = () => ctrl.abort();
     reply.raw.once("close", cancel);
-    try {
-      const { file, kind } = req.body;
-      const { result } = await store.load(req.params.id, file, kind, ctrl.signal);
-      return result;
-    } catch (e) { return problem(reply, e); }
+    try { return await operation(ctrl.signal); }
     finally {
       reply.raw.off("close", cancel);
       job = undefined;
     }
+  }
+  if (bridge) desktopDraftRoutes(app,store,bridge.batches,exclusive,bridge.main);
+
+  const base = "/api/collections/:id/desktop";
+  app.post<{ Params: {id:string}; Body: {file:string; kind:Format} }>(base, async (req, reply) => {
+    try {
+      return await exclusive(reply,async signal=>{
+        const {file,kind}=req.body;
+        return (await store.load(req.params.id,file,kind,signal)).result;
+      });
+    } catch(e) { return problem(reply,e); }
   });
 
   // Downloads only read previously prepared bytes. Never run inference on GET.

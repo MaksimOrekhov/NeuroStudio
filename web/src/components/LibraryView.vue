@@ -10,6 +10,7 @@ import Thumb from "./Thumb.vue";
 import ReviewIcon from "./ReviewIcon.vue";
 import PublicationStatus from "./PublicationStatus.vue";
 import {ref as vueRef} from "vue"
+import DesktopEdition from "./DesktopEdition.vue";
 import ReleaseDrafts from "./ReleaseDrafts.vue";
 
 const state = ui.library;
@@ -40,6 +41,7 @@ const releases=vueRef<InstanceType<typeof ReleaseDrafts>>()
     <div class="toolbar">
       <h1>Библиотека <small>{{ nPlural(app.collections.length, W.collection) }}</small></h1>
       <ReleaseDrafts ref="releases" />
+      <DesktopEdition v-if="app.collections.some(c=>isLandscape(c.generation))" />
       <label class="search">
         <ReviewIcon name="search" />
         <input v-model="state.query" class="input" type="search" placeholder="Поиск по названию" aria-label="Поиск по названию коллекции" />
