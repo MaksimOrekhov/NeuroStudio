@@ -10,11 +10,23 @@ export const enabled = () => process.env.NEUROSTUDIO_POSE_CONTROL === "1";
 const root = new URL("../web/public/poses/", import.meta.url);
 let pack: Catalog | undefined;
 export const catalog = () => pack ??= validate(JSON.parse(readFileSync(new URL("catalog.json", root), "utf8")));
+// Project only geometry the user has actually selected. Keep explicit compatible fields.
+export function framing(c: Choice) {
+  const { v } = resolve(catalog(), c)!;
+  const { corners } = layout(v, c);
+  if (corners.every(([x, y]) => x >= 0 && x <= 1 && y >= 0 && y <= 1)) return "full_body";
+  const top = corners[0][1], bottom = corners[1][1];
+  if (top < 0 || bottom <= 1) return;
+  const fraction = (1 - top) / (bottom - top);
+  return fraction < .4 ? "chest_up" : fraction < .53 ? "waist_up" : fraction < .67 ? "head_to_mid_thigh" : fraction < .82 ? "knee_up" : undefined;
+}
 export const digest = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 export const adapters = { rgb: "anima_3dpose_6200.safetensors", outline: "anima_3dpose_outline_7000.safetensors" };
 export type Snapshot = Omit<Control, "rows" | "method"> & {
   scene: Scene & { choice: Choice }; family: string; method: keyof typeof adapters; adapter: string;
   strength: number; start: number; end: number; source: readonly number[]; size: readonly number[];
+  /** Missing only on pre-R1 snapshots. Partial means an off-axis or unclassified crop. */
+  framing?: NonNullable<ReturnType<typeof framing>> | "partial";
   sourceSha: string; sha: string; image: string;
 };
 export type Prepared = { snapshot: Snapshot; png: Buffer };
@@ -71,7 +83,7 @@ export async function prepareMaps(s: Control, check = () => { }, read = (name: s
       }
       const sha = digest(png);
       const snapshot: Snapshot = {
-        scene: { id: row.id, choice: structuredClone(c), locked: row.locked }, family: p.category,
+        scene: { id: row.id, choice: structuredClone(c), locked: row.locked }, family: p.category, framing: framing(c) ?? "partial",
         mode: s.mode, profile: s.profile, method, adapter: adapters[method], strength: 1, start: 0, end: 1, source, size, sourceSha, sha, image: mapFile(sha),
         ...(s.mode !== "manual" ? { algorithm: s.algorithm, seed: s.seed, repeats: s.repeats } : {})
       };

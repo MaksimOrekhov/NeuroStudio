@@ -1,18 +1,9 @@
 import { resolve } from "../web/src/poses/core.ts";
 import { atFrame, fitsFamily, visible, type Control } from "../web/src/poses/control.ts";
-import { catalog } from "./poseControl.ts";
+import { catalog, framing } from "./poseControl.ts";
 import type { Composition, ResolvedSettings } from "./composition.ts";
 
-// Project only geometry the user has actually selected. Keep explicit compatible fields.
-export function framing(c: NonNullable<Control["rows"][number]["choice"]>) {
-  const { v } = resolve(catalog(), c)!;
-  const { corners } = visible(v, c);
-  if (corners.every(([x, y]) => x >= 0 && x <= 1 && y >= 0 && y <= 1)) return "full_body";
-  const top = corners[0][1], bottom = corners[1][1];
-  if (top < 0 || bottom <= 1) return;
-  const fraction = (1 - top) / (bottom - top);
-  return fraction < .4 ? "chest_up" : fraction < .53 ? "waist_up" : fraction < .67 ? "head_to_mid_thigh" : fraction < .82 ? "knee_up" : undefined;
-}
+
 export function stagedComposition(s: Control, base?: Composition, resolved?: ResolvedSettings[]): Composition {
   return {
     ...base, scenes: s.rows.map((r, i) => {

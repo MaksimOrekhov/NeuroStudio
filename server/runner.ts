@@ -7,9 +7,9 @@ import { randomInt } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { CodexSelection } from "../src/codexModels.ts";
-import { catalog, enabled, prepareMaps, restoreMap } from "../src/poseControl.ts";
+import { catalog, framing, enabled, prepareMaps, restoreMap } from "../src/poseControl.ts";
 import { attach, dependencies, upload, verifyGraph, node, checkJob, poseBase } from "../src/poseWorkflow.ts";
-import { conflict, direction, framing, stagedComposition } from "../src/poseDirection.ts";
+import { conflict, direction, stagedComposition } from "../src/poseDirection.ts";
 import { checkControl, atFrame, type Control } from "../web/src/poses/control.ts";
 import { MODELS, applyParams, graphImageSize, withResolution, type ComfyClient, type Graph } from "../src/comfy.ts";
 import { parseContentMode, type ContentMode } from "../src/contentMode.ts";
@@ -325,7 +325,10 @@ export class AutopilotRunner {
           if (!enabled() || !src.poseControl) throw Error("Нет снимка или Pose Control выключен.");
           verifyGraph(src.graph,src.poseControl);
           const item=await restoreMap(join(collectionsDir,id),src.poseControl);
-          conflict(item.snapshot.family,positive??src.positive,frame-1,item.snapshot.scene.choice.zoom>1.12);
+          // Legacy collections may predate the snapshot field. Never require a live catalog on replay.
+          const shot=item.snapshot.framing ?? src.requirements.framing;
+          if (shot || positive!==undefined && positive!==src.positive)
+            conflict(item.snapshot.family,positive??src.positive,frame-1,shot!=="full_body" && shot!=="wide_environmental_composition");
           await dependencies(this.deps.client,item.snapshot);
           await upload(this.deps.client,item);
           src.graph.map.inputs.image=item.snapshot.image;
@@ -740,7 +743,7 @@ export class AutopilotRunner {
           const s=maps[i].snapshot;
           if(f.frame!==i+1 || f.sceneId!==s.scene.id || f.model!==imageModels.models[i])
             atFrame(i,"План изменил порядок сцен или модель.");
-          conflict(s.family,f.positive,i,framing(s.scene.choice)!=="full_body");
+          conflict(s.family,f.positive,i,s.framing!=="full_body");
         });
         return buildJobs(plan,baseGraph,slugify(plan.concept.title),variations,undefined,undefined,this.deps.replaySeeds);
       });
