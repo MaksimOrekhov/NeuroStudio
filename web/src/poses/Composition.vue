@@ -1,0 +1,412 @@
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import { studio as s, editing, apply, back, target, pack, broken, url } from "./state";
+import { profiles, matches, choose, title, warnings, type Profile, type Pose } from "./core";
+import Icon from "./Icon.vue";
+import Print from "./Print.vue";
+import Angles from "./Angles.vue";
+const c = computed(() => s.edit!);
+const view = computed(() => editing.value!.v);
+const query = ref(""),
+  zoom = ref(100),
+  clock = ref(true),
+  narrow = ref(false),
+  guides = ref(true),
+  kind = ref("full"),
+  notice = ref("");
+const profile = computed(() => profiles[c.value.profile]);
+const poses = computed(() =>
+  pack.value.poses.filter(
+    (p) => matches(p, query.value, "all", []) && p.views.some((v) => v.formats.includes(c.value.profile)),
+  ),
+);
+const mobile = computed(() => c.value.profile === "mobile");
+const alert = computed(() => warnings(view.value, c.value, mobile.value && narrow.value));
+const mismatch = computed(() => !!s.work && c.value.profile !== target.value);
+function change(id: Profile) {
+  if (!view.value.formats.includes(id)) {
+    notice.value = "Этот ракурс не подходит для выбранного формата";
+    return;
+  }
+  notice.value = "";
+  c.value.profile = id;
+  if (id === "mobile" && !c.value.top) c.value.top = 0.25;
+}
+function pick(p: Pose) {
+  const v = p.views.find((v) => v.formats.includes(c.value.profile))!;
+  const prev = c.value;
+  if (prev.mirror && !v.mirror) {
+    notice.value = "Для этой позы сначала отключите отражение";
+    return;
+  }
+  notice.value = "";
+  s.edit = { ...prev, pose: p.id, revision: p.revision, view: v.id };
+}
+function center(x = 0) {
+  c.value.x = x;
+  c.value.y = 0;
+}
+function reset() {
+  const p = editing.value!.p;
+  const initial = choose(pack.value, p, c.value.profile);
+  if (!p.views[0].formats.includes(initial.profile)) initial.view = c.value.view;
+  s.edit = initial;
+  notice.value = "";
+}
+let drag: { x: number; y: number; dx: number; dy: number; id: number } | null = null;
+function start(e: PointerEvent) {
+  if (e.button !== 0) return;
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  drag = { x: e.clientX, y: e.clientY, dx: c.value.x, dy: c.value.y, id: e.pointerId };
+}
+function move(e: PointerEvent) {
+  if (!drag || drag.id !== e.pointerId) return;
+  const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  const clamp = (n: number) => Math.max(-0.8, Math.min(0.8, n));
+  c.value.x = clamp(drag.dx + (e.clientX - drag.x) / box.width);
+  c.value.y = clamp(drag.dy + (e.clientY - drag.y) / box.height);
+}
+</script>
+<template>
+  <section v-if="editing" class="ps-composition">
+    <div class="ps-heading ps-row">
+      <h1>Pose Studio</h1>
+      <span class="ps-flex" />
+      <div class="segments">
+        <button
+          v-for="(item, id) in profiles"
+          :key="id"
+          :aria-pressed="c.profile === id"
+          :disabled="!view.formats.includes(id)"
+          @click="change(id)"
+        >
+          {{ item.name }}
+        </button>
+      </div>
+      <button class="btn ghost" @click="back">Отмена</button>
+    </div>
+    <aside class="card ps-browser">
+      <h3>Позы</h3>
+      <label class="ps-search"
+        ><Icon name="search" /><input
+          type="search"
+          v-model="query"
+          placeholder="Поиск поз…"
+          aria-label="Поиск в композиции"
+      /></label>
+      <div class="ps-mini">
+        <button
+          v-for="p in poses"
+          :key="p.id"
+          class="ps-tile"
+          :aria-label="title(p)"
+          :title="title(p)"
+          :aria-pressed="c.pose === p.id"
+          @click="pick(p)"
+        >
+          <Print :view="p.views.find((v) => v.formats.includes(c.profile))!" kind="card" />
+        </button>
+        <p v-if="!poses.length">Нет поз</p>
+      </div>
+    </aside>
+    <div class="ps-stage card">
+      <div class="ps-viewport">
+        <div
+          class="ps-paper"
+          :style="{ '--ratio': profile.output[0] / profile.output[1], transform: 'scale(' + zoom / 100 + ')' }"
+          @pointerdown="start"
+          @pointermove="move"
+          @lostpointercapture="drag = null"
+        >
+          <Print :view="view" :choice="c" :kind="kind" />
+          <div v-if="mobile && guides" class="safe" :class="{ narrow }"></div>
+          <div v-if="mobile && narrow && !guides" class="safe narrow"></div>
+          <div v-if="mobile && clock" class="clock">09:41</div>
+          <div v-if="mobile && guides" class="guide" :style="{ top: c.top * 100 + '%' }"></div>
+          <div v-if="c.profile === 'desktop' && guides" class="icons" :class="{ right: c.x < 0 }">Значки</div>
+        </div>
+      </div>
+      <div class="ps-row">
+        <span>{{ profile.output.join(" × ") }}</span
+        ><span class="ps-flex" /><button
+          class="btn"
+          aria-label="Уменьшить просмотр"
+          @click="zoom = Math.max(50, zoom - 10)"
+        >
+          −</button
+        ><button class="btn" title="Сброс просмотра" @click="zoom = 100">{{ zoom }} %</button
+        ><button class="btn" aria-label="Увеличить просмотр" @click="zoom = Math.min(180, zoom + 10)">+</button>
+      </div>
+    </div>
+    <aside class="card ps-tools">
+      <h3>Композиция</h3>
+      <div class="ps-scroll">
+        <Angles :pose="editing.p" :choice="c" />
+        <label
+          >Масштаб
+          <div class="ps-row">
+            <input
+              class="ps-flex"
+              aria-label="Масштаб манекена"
+              type="range"
+              min=".4"
+              max="2.5"
+              step=".01"
+              v-model.number="c.zoom"
+            />{{ Math.round(c.zoom * 100) }} %
+          </div></label
+        >
+        <div class="ps-row">
+          <button
+            class="btn ps-flex"
+            :disabled="!view.mirror"
+            :aria-pressed="c.mirror"
+            @click="c.mirror = !c.mirror"
+          >
+            <Icon name="mirror" />Отразить</button
+          ><button class="btn ps-flex" @click="center()"><Icon name="center" />По центру</button>
+        </div>
+        <template v-if="mobile">
+          <label class="ps-row"
+            >Зона часов<span class="ps-flex" /><input type="checkbox" class="switch" v-model="clock"
+          /></label>
+          <div class="segments">
+            <button :aria-pressed="!narrow" @click="narrow = false">9:16</button
+            ><button :aria-pressed="narrow" @click="narrow = true">9:19.5</button>
+          </div>
+          <label class="ps-row"
+            >Верх<input
+              type="range"
+              aria-label="Свободный верх"
+              class="ps-flex"
+              v-model.number="c.top"
+              min="0"
+              max=".5"
+              step=".01"
+            />{{ Math.round(c.top * 100) }}%</label
+          >
+        </template>
+        <div v-if="c.profile === 'desktop'" class="segments">
+          <button @click="center(-0.23)">Слева</button><button @click="center()">Центр</button
+          ><button @click="center(0.23)">Справа</button>
+        </div>
+        <details>
+          <summary>Смещение и направляющие</summary>
+          <label v-for="axis in ['x', 'y'] as const" :key="axis"
+            >{{ axis.toUpperCase() }}
+            <input type="range" v-model.number="c[axis]" min="-.8" max=".8" step=".01" />{{
+              Math.round(c[axis] * 100)
+            }}
+            %</label
+          >
+          <label><input type="checkbox" v-model="guides" /> Направляющие</label>
+          <select aria-label="Слой" v-model="kind">
+            <option value="full">Манекен</option>
+            <option value="rgb">RGB</option>
+            <option value="outline">Outline</option>
+          </select>
+        </details>
+        <small
+          >Первый проход и карта {{ profile.control.join(" × ") }} · выход {{ profile.output.join(" × ") }} ·
+          только примерка</small
+        >
+        <p role="status" v-if="notice || alert || mismatch">
+          {{ notice || alert }} {{ mismatch ? "Для серии верните " + profiles[target].name : "" }}
+        </p>
+      </div>
+      <div class="ps-row">
+        <button class="btn" @click="reset" title="Сбросить композицию"><Icon name="reset" /></button
+        ><button class="btn primary ps-flex" :disabled="mismatch || broken.has(url(view, 'full'))" @click="apply">
+          Применить
+        </button>
+      </div>
+    </aside>
+  </section>
+</template>
+<style scoped>
+.ps-composition {
+  grid-template-columns: 22% 1fr 27%;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.ps-heading {
+  grid-column: 1/-1;
+}
+.ps-browser,
+.ps-tools,
+.ps-stage {
+  padding: var(--pad);
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  gap: var(--gap);
+  overflow: hidden !important;
+}
+.ps-tools {
+  grid-template-rows: auto 1fr auto;
+}
+.ps-scroll {
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85em;
+}
+.ps-scroll > * {
+  flex: none;
+}
+.ps-scroll input {
+  min-width: 0;
+}
+.ps-scroll p {
+  color: var(--warn);
+  font-size: 0.87em;
+}
+.ps-stage {
+  grid-template-rows: 1fr auto;
+  padding: 0.45em;
+  gap: 0.4em;
+}
+.ps-stage > .ps-row {
+  font-size: 0.85em;
+  color: var(--text-2);
+  justify-self: center;
+  width: min(100%, 520px);
+}
+.ps-stage button {
+  min-height: 0;
+  padding: 2px 10px;
+}
+h3 {
+  border-bottom: 1px solid var(--line-2);
+  padding-bottom: 0.65em;
+}
+.ps-mini {
+  overflow: auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6em;
+  align-content: start;
+}
+.ps-mini button {
+  aspect-ratio: 0.86;
+}
+.ps-viewport {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.ps-paper {
+  width: min(100cqw, 100cqh * var(--ratio));
+  aspect-ratio: var(--ratio);
+  overflow: hidden;
+  position: relative;
+  touch-action: none;
+  cursor: grab;
+  container-type: inline-size;
+  border: 1px solid var(--line-2);
+}
+.ps-paper:active {
+  cursor: grabbing;
+}
+.ps-paper > * {
+  pointer-events: none;
+  user-select: none;
+}
+.clock {
+  position: absolute;
+  top: 11%;
+  width: 100%;
+  text-align: center;
+  font:
+    200 19cqw/1 "Segoe UI Light",
+    "Segoe UI",
+    sans-serif;
+  color: white;
+}
+.safe {
+  position: absolute;
+  inset: 0 8.96%;
+  border-inline: 2px dashed #c5a4ff;
+}
+.narrow {
+  box-shadow: 0 0 0 100vw #060610ae;
+}
+.guide {
+  position: absolute;
+  width: 100%;
+  border-top: 1px dashed #c5a4ff80;
+}
+.icons {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 20%;
+  background: #a99bff11;
+  border-right: 1px dashed var(--accent-2);
+  padding: 1em;
+  font-size: 2cqw;
+}
+.icons.right {
+  inset: 0 0 0 auto;
+  border-left: 1px dashed var(--accent-2);
+  border-right: none;
+}
+.segments {
+  display: flex;
+  border: 1px solid var(--line-2);
+  background: var(--panel-2);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.segments button {
+  background: none;
+  border: none;
+  padding: 0.55em 1.1em;
+  flex: 1;
+  white-space: nowrap;
+  border-radius: 7px;
+}
+.segments button[aria-pressed="true"] {
+  background: var(--accent-2);
+  color: var(--bg);
+  font-weight: 600;
+}
+.segments button:disabled {
+  opacity: 0.38;
+}
+.switch {
+  appearance: none;
+  background: var(--panel-3);
+  border-radius: 40px;
+  width: 2.6em;
+  height: 1.45em;
+  padding: 3px;
+  cursor: pointer;
+}
+.switch:checked {
+  background: var(--accent);
+}
+.switch:before {
+  display: block;
+  content: "";
+  height: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: white;
+}
+.switch:checked:before {
+  margin-left: auto;
+}
+@media (max-width: 1300px) {
+  .ps-composition {
+    grid-template-columns: 22% 1fr 30%;
+  }
+  .ps-scroll {
+    gap: 0.52em;
+  }
+  .ps-scroll .btn {
+    padding-inline: 6px;
+  }
+  .ps-tools {
+    padding: 10px;
+  }
+}
+</style>

@@ -86,9 +86,9 @@ export function go(view: View, collectionId: string | null = null, scroll = true
   if (scroll && typeof window !== "undefined") window.scrollTo({ top: 0 });
 }
 
-// The current screen lives in the URL hash (#create, #library, #library/<id>, #activity, #settings): a reload or a shared link
+// The current screen lives in the URL hash (#create, #library, #library/<id>, #poses, #activity, #settings): a reload or a shared link
 // opens the same screen, and the browser's Back button works. Data always comes from the API, never from the hash.
-const VIEWS: View[] = ["create", "library", "activity", "settings"];
+const VIEWS: View[] = ["create", "library", "poses", "activity", "settings"];
 export function parseHash(hash: string): { view: View; id: string | null } {
   const [v, id] = hash.replace(/^#\/?/, "").split("/");
   const view = VIEWS.includes(v as View) ? (v as View) : "create";
