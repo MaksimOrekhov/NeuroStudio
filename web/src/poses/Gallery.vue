@@ -2,6 +2,7 @@
 import { computed, ref, onMounted, onBeforeUnmount, watch, nextTick } from "vue";
 import {
   pack,
+  enabled,
   saved,
   studio as s,
   scenes,
@@ -19,6 +20,7 @@ import {
   compatible,
 } from "./state";
 import { supports, choose, resolve, matches, title, category, profiles, type Pose } from "./core";
+import { eligible } from "./control";
 import Icon from "./Icon.vue";
 import Print from "./Print.vue";
 import Angles from "./Angles.vue";
@@ -35,6 +37,13 @@ function step(p: Pose, by: number) {
 function leave(p: Pose) {
   if (preview.value.pose === p.id) preview.value.pose = "";
 }
+const autoEligible = computed(() => {
+  const profile=s.selection?.profile;
+  return enabled.value && (profile==="portrait" || profile==="landscape") &&
+    selected.value?.p.art==="accepted" && eligible(selected.value.v,{
+      profile,mode:"auto",method:saved.method??"recommended",rows:[]
+    });
+});
 const technical = ref("full"),
   grid = ref<HTMLElement>(),
   panel = ref(false);
@@ -276,7 +285,7 @@ watch(
         <p>
           Геометрия {{ selected.v.geometry }} ·
           {{ selected.p.art === "accepted" && selected.v.art === "accepted" ? "Принято" : "На ревью" }} · Anima
-          {{ selected.v.anima ? "есть опыт" : "без проверки" }} · Auto недоступен
+          {{ selected.v.anima ? "есть опыт" : "без проверки" }} · {{ autoEligible ? "Ракурс допущен к Auto" : "Auto недоступен" }}
         </p>
         <p v-if="selected.v.projection.warnings.length">
           {{ selected.v.projection.warnings.map(warning).join(" · ") }}

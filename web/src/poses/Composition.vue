@@ -127,7 +127,7 @@ function move(e: PointerEvent) {
         </div>
       </div>
       <div class="ps-row">
-        <span>{{ profile.output.join(" × ") }}</span><span class="ps-flex" /><button
+        <span>{{ (enabled && (c.profile==="portrait" || c.profile==="landscape") ? profile.control : profile.output).join(" × ") }}</span><span class="ps-flex" /><button
           class="btn"
           aria-label="Уменьшить просмотр"
           @click="zoom = Math.max(50, zoom - 10)"

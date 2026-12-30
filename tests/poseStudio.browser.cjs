@@ -154,6 +154,8 @@ fs.mkdirSync(dir, { recursive: true });
       await open("crimson-oath-v03",1);
       await shot("01-create-free");
       await series(); await select(0); await btn("Композиция"); await btn("Отразить");
+      assert.ok((await q(".ps-composition").innerText()).includes("768 × 1152"));
+      assert.ok(!(await q(".ps-composition").innerText()).includes("1536 × 2304"));
       await shot("09-composition");await btn("Применить");await btn("Применить к серии");
       await shot("02-create-manual");
       await click(".create-button"); await page.waitForTimeout(150);
