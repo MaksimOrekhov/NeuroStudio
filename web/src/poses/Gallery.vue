@@ -18,7 +18,7 @@ import {
   url,
   compatible,
 } from "./state";
-import { resolve, matches, title, category, profiles, type Pose } from "./core";
+import { choose, resolve, matches, title, category, profiles, type Pose } from "./core";
 import Icon from "./Icon.vue";
 import Print from "./Print.vue";
 import Angles from "./Angles.vue";
@@ -90,13 +90,11 @@ function pick(p: Pose) {
     (v) =>
       (!s.angle || s.angle === v.id) &&
       (!s.profile || v.formats.includes(s.profile)) &&
-      (!s.compatible || compatible(v)),
+      (!s.compatible || compatible(v)) && (!s.work || compatible(v)),
   );
-  if (match && s.selection) {
-    s.selection.view = match.id;
-    if (!s.work && s.profile && Object.hasOwn(profiles, s.profile))
-      s.selection.profile = s.profile as keyof typeof profiles;
-    if (!match.formats.includes(s.selection.profile)) s.selection.profile = match.default;
+  if (match) {
+    const requested = s.work ? target.value : s.profile as keyof typeof profiles;
+    s.selection = choose(pack.value, p, requested && match.formats.includes(requested) ? requested : match.default, match);
   }
   technical.value = "full";
   panel.value = true;
@@ -107,8 +105,7 @@ function random() {
   if (p) {
     pick(p);
     const v = p.views.find(compatible)!;
-    s.selection!.view = v.id;
-    s.selection!.profile = target.value;
+    s.selection = choose(pack.value, p, target.value, v);
   }
 }
 const incompatible = computed(() => s.work && s.selection?.profile !== target.value);

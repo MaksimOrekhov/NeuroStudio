@@ -1,16 +1,20 @@
 <script setup lang="ts">
 import type { Pose, Choice } from "./core";
-import { viewTitle } from "./core";
+import { viewTitle, supports, setView } from "./core";
 import Print from "./Print.vue";
 import Icon from "./Icon.vue";
-defineProps<{ pose: Pose; choice: Choice }>();
+import { computed } from "vue";
+const props = defineProps<{ pose: Pose; choice: Choice }>();
+const recommended = computed(() => props.pose.views.find(v => v.id === props.pose.recommended)!);
+const current = computed(() => props.pose.views.find(v => v.id === props.choice.view)!);
 </script>
 <template>
   <div class="ps-row">
-    <strong>Ракурс</strong><span class="ps-flex" /><button
+    <strong>Ракурс</strong><small>{{ viewTitle(current) }}{{ current.id === recommended.id ? " · рекомендован" : "" }}</small><span class="ps-flex" /><button
       class="ps-ico"
       title="Рекомендуемый ракурс"
-      @click="choice.view = pose.recommended"
+      :disabled="!supports(recommended, choice.profile, choice.mirror)"
+      @click="setView(choice, recommended)"
     >
       <Icon name="reset" />
     </button>
@@ -23,8 +27,8 @@ defineProps<{ pose: Pose; choice: Choice }>();
       :aria-pressed="choice.view === v.id"
       :aria-label="viewTitle(v)"
       :title="viewTitle(v)"
-      :disabled="!v.formats.includes(choice.profile) || (choice.mirror && !v.mirror)"
-      @click="choice.view = v.id"
+      :disabled="!supports(v, choice.profile, choice.mirror)"
+      @click="setView(choice, v)"
     >
       <Print :view="v" kind="thumb" />
     </button>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { studio as s, editing, apply, back, target, pack, broken, url } from "./state";
-import { profiles, matches, choose, title, warnings, type Profile, type Pose } from "./core";
+import { profiles, matches, preferred, setView, choose, title, warnings, type Profile, type Pose } from "./core";
 import Icon from "./Icon.vue";
 import Print from "./Print.vue";
 import Angles from "./Angles.vue";
@@ -29,13 +29,12 @@ function change(id: Profile) {
     return;
   }
   notice.value = "";
-  c.value.profile = id;
-  if (id === "mobile" && !c.value.top) c.value.top = 0.25;
+  setView(c.value, view.value, id);
 }
 function pick(p: Pose) {
-  const v = p.views.find((v) => v.formats.includes(c.value.profile))!;
+  const v = preferred(p, c.value.profile, c.value.mirror);
   const prev = c.value;
-  if (prev.mirror && !v.mirror) {
+  if (!v) {
     notice.value = "Для этой позы сначала отключите отражение";
     return;
   }
@@ -49,7 +48,6 @@ function center(x = 0) {
 function reset() {
   const p = editing.value!.p;
   const initial = choose(pack.value, p, c.value.profile);
-  if (!p.views[0].formats.includes(initial.profile)) initial.view = c.value.view;
   s.edit = initial;
   notice.value = "";
 }

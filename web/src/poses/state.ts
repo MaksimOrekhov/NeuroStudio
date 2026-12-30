@@ -11,6 +11,8 @@ import {
   clearAssignments,
   validDraft,
   validChoice,
+  preferred,
+  upgrade,
   validate,
   type Choice,
   type Catalog,
@@ -128,6 +130,11 @@ export async function fetchPack() {
     if (!res.ok) throw Error();
     pack.value = validate(await res.json());
     broken.clear();
+    if (!studio.work && !studio.conflict) {
+      let changed = upgrade(pack.value, saved.selection);
+      for (const scene of saved.draft.scenes) if (upgrade(pack.value, scene.choice)) changed = true;
+      if (changed) saved.draft.generation++;
+    }
   } catch {
     failure.value = "Пакет поз недоступен. Проверьте установку.";
   } finally {
@@ -230,7 +237,8 @@ export function openSeries() {
 }
 export function finish(apply: boolean) {
   if (apply && studio.work) {
-    if (studio.conflict) return;
+    if (studio.conflict || scenes.value.some(({ choice }) => choice &&
+      (choice.profile !== target.value || !resolve(pack.value, choice)))) return;
     const manual = hasAssignments(studio.work);
     if (manual !== saved.manual) studio.work.generation++;
     saved.draft = copy(studio.work);
@@ -250,11 +258,11 @@ export function openGallery() {
     select(pack.value.poses.find((p) => p.views.some(compatible)) ?? pack.value.poses[0]);
 }
 export function select(p: Pose) {
-  const v = p.views.find((v) => v.id === p.recommended)!;
-  studio.selection = choose(pack.value, p, studio.work && compatible(v) ? target.value : undefined);
+  studio.selection = choose(pack.value, p, studio.work && preferred(p, target.value) ? target.value : undefined);
 }
 export function replace(c: Choice) {
-  if (!resolve(pack.value, c) || studio.conflict || (studio.work && c.profile !== target.value)) return;
+  const item = resolve(pack.value, c);
+  if (!item || broken.has(url(item.v, "full")) || studio.conflict || (studio.work && c.profile !== target.value)) return;
   assign(draft.value, active.value.id, c);
   if (studio.work) studio.gallery = false;
   else {

@@ -41,6 +41,7 @@ export type Choice = {
   y: number;
   mirror: boolean;
   top: number;
+  mobileTop?: number;
   pack: string;
   version: number;
 };
@@ -117,6 +118,7 @@ export function validDraft(d: Draft) {
 export function validChoice(c: Choice) {
   return !!c && [c.pose, c.pack, c.view].every(x => typeof x === "string" && x.length) &&
     Number.isSafeInteger(c.revision) && c.revision > 0 && Number.isSafeInteger(c.version) && c.version > 0 &&
+    (c.mobileTop === undefined || (Number.isFinite(c.mobileTop) && c.mobileTop >= 0 && c.mobileTop <= 0.5)) &&
     Object.hasOwn(profiles, c.profile) && typeof c.mirror === "boolean" &&
     [c.zoom, c.x, c.y, c.top].every(Number.isFinite) && c.zoom >= 0.4 && c.zoom <= 2.5 &&
     Math.max(Math.abs(c.x), Math.abs(c.y)) <= 0.8 && c.top >= 0 && c.top <= 0.5;
@@ -136,22 +138,39 @@ export function assign(d: Draft, id: string, c?: Choice) {
   scene.locked = !!c;
   d.generation++;
 }
-export function choose(pack: Catalog, p: Pose, profile?: Profile): Choice {
-  const v = p.views.find((v) => v.id === p.recommended)!;
-  const target = profile ?? v.default;
-  return {
-    pose: p.id,
-    revision: p.revision,
-    view: v.id,
-    profile: target,
-    x: 0,
-    y: 0,
-    zoom: 1,
-    top: target === "mobile" ? 0.25 : 0,
-    mirror: false,
-    pack: pack.id,
-    version: pack.version,
+export function supports(v: View, profile: Profile, mirror = false) {
+  return v.formats.includes(profile) && (!mirror || v.mirror) &&
+    ["Ready", "Review"].includes(v.geometry) && ["experimental", "accepted"].includes(v.art);
+}
+export function preferred(p: Pose, profile: Profile, mirror = false) {
+  return p.views.find(v => v.id === p.recommended && supports(v, profile, mirror)) ??
+    p.views.find(v => supports(v, profile, mirror));
+}
+export function setView(c: Choice, v: View, profile = c.profile) {
+  if (!supports(v, profile, c.mirror)) return false;
+  if (c.profile === "mobile") c.mobileTop = c.top;
+  c.top = profile === "mobile" ? c.mobileTop ?? 0.25 : 0;
+  c.profile = profile;
+  c.view = v.id;
+  return true;
+}
+export function choose(pack: Catalog, p: Pose, profile?: Profile, view?: View): Choice {
+  const suggested = p.views.find(v => v.id === p.recommended)!;
+  const target = profile ?? view?.default ?? suggested.default;
+  const v = view ?? preferred(p, target) ?? suggested;
+  const c: Choice = {
+    pose: p.id, revision: p.revision, view: v.id, profile: target,
+    x: 0, y: 0, zoom: 1, top: target === "mobile" ? 0.25 : 0,
+    mirror: false, pack: pack.id, version: pack.version,
   };
+  return c;
+}
+// v4 preserves all v3 cameras for unchanged revisions. Other upgrades require review.
+export function upgrade(pack: Catalog, c?: Choice) {
+  if (!c || pack.version !== 4 || c.version !== 3 || pack.id !== "studio-pilot") return false;
+  if (!resolve(pack, { ...c, version: pack.version })) return false;
+  c.version = pack.version;
+  return true;
 }
 export function resolve(pack: Catalog, c?: Choice) {
   if (!c || pack.id !== c.pack || pack.version !== c.version) return;
@@ -160,18 +179,8 @@ export function resolve(pack: Catalog, c?: Choice) {
   if (
     !p ||
     !v ||
-    !Object.hasOwn(profiles, c.profile) ||
-    !v.formats.includes(c.profile) ||
-    !["Ready", "Review"].includes(v.geometry) ||
-    ![v.art, p.art].every((a) => ["experimental", "accepted"].includes(a)) ||
-    typeof c.mirror !== "boolean" ||
-    (c.mirror && !v.mirror) ||
-    ![c.zoom, c.x, c.y, c.top].every(Number.isFinite) ||
-    c.zoom < 0.4 ||
-    c.zoom > 2.5 ||
-    Math.max(Math.abs(c.x), Math.abs(c.y)) > 0.8 ||
-    c.top < 0 ||
-    c.top > 0.5
+    !validChoice(c) || !supports(v, c.profile, c.mirror) ||
+    !["experimental", "accepted"].includes(p.art)
   )
     return;
   return { p, v };
@@ -183,7 +192,8 @@ export function validate(data: Catalog) {
     if (
       !p.id ||
       ids.has(p.id) ||
-      !p.name ||
+      typeof p.name !== "string" || !p.name || !Array.isArray(p.crops) ||
+      !Number.isSafeInteger(p.revision) || p.revision < 1 ||
       !p.views.some((v) => v.id === p.recommended) ||
       new Set(p.views.map((v) => v.id)).size !== p.views.length
     )
@@ -201,6 +211,8 @@ export function validate(data: Catalog) {
         !Object.hasOwn(profiles, v.default) ||
         v.projection.margins.length !== 4 ||
         !v.projection.landmarks.head ||
+        Object.values(v.projection.landmarks).some(point => !Array.isArray(point) ||
+          !Number.isFinite(point[0]) || !Number.isFinite(point[1])) ||
         !["thumb", "card", "full", "rgb", "outline"].every((k) => /^[a-f0-9]{64}\.(webp|png)$/.test(v.files[k]))
       )
         throw Error();

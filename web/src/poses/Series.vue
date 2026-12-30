@@ -48,7 +48,6 @@ function change(n: number) {
 }
 function applyPose(p: Pose) {
   const c = choose(pack.value, p, target.value);
-  c.view = p.views.find((v) => v.formats.includes(target.value))!.id;
   replace(c);
 }
 function visit(scene: Scene) {
