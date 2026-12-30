@@ -10,9 +10,9 @@ import { buildApp } from "../server/app.ts";
 import { planV3 } from "./fixtures/strictPlan.ts";
 import { H, reliabilityEnv, until } from "./fixtures/reliability.ts";
 import { ComfyClient, MODELS, applyParams, loadWorkflow, type Graph } from "../src/comfy.ts";
-import { choose, crop } from "../web/src/poses/core.ts";
-import { candidates, checkControl, algorithm, selectSeries, model, type Control } from "../web/src/poses/control.ts";
-import { catalog, adapters, prepareMaps, mapFile, digest } from "../src/poseControl.ts";
+import { choose, crop, assign, toggleLock, type Draft } from "../web/src/poses/core.ts";
+import { migrateOrigins, seriesMode, candidates, checkControl, algorithm, selectSeries, model, type Control } from "../web/src/poses/control.ts";
+import { framing, catalog, adapters, prepareMaps, mapFile, digest } from "../src/poseControl.ts";
 import { generateBatch } from "../src/codex.ts";
 import { compileScenes } from "../src/sceneRules.ts";
 import { direction, conflict, stagedComposition } from "../src/poseDirection.ts";
@@ -51,7 +51,7 @@ test("Strict v4 gates, synthetic 0/1/12/100, deterministic variety, locks and ex
       assert.throws(()=>checkControl(disabled,{...s,rows},models),/Кадр 1/);
       assert.throws(()=>selectSeries(synthetic,s,models,"",[],[{pose:"kneeling"}]),/Недостаточно/);
     }
-    rows[0].locked = true; rows[0].choice!.x = .05; rows[0].choice!.mirror = true;
+    assign({scenes:rows,count:2,generation:0},rows[0].id,{...rows[0].choice!,x:.05,mirror:true});
     const mixed: Control = { ...s, mode: "mixed", repeats: true, rows };
     assert.deepEqual(selectSeries(synthetic, mixed, models)[0], rows[0]);
     rows[1].locked = true;
@@ -62,6 +62,43 @@ test("Strict v4 gates, synthetic 0/1/12/100, deterministic variety, locks and ex
     for (let i = 0; i < 100; i++)run();
     console.log("Auto", n, "IDs, 100 selections ms", performance.now() - start);
   }
+});
+test("Origins survive locks, legacy migration never uses explanations, unfinished Mixed is blocked",()=>{
+  const s=manual(), draft:Draft={scenes:s.rows,generation:0,count:2};
+  s.rows[0].reason="irrelevant";
+  migrateOrigins(s.rows);
+  assert.equal(seriesMode(s.rows),"manual");
+  assert.equal(s.rows[0].origin,"manual");
+  toggleLock(draft,s.rows[0].id);
+  assert.equal(seriesMode(s.rows),"mixed");
+  assert.throws(()=>checkControl(pack,{...s,mode:"mixed"},models),/Свободный/);
+  assert.throws(()=>checkControl(pack,s,models),/Режим/);
+  s.rows[0].origin="auto";s.rows[0].selectionSeed=4;
+  delete s.rows[0].reason;
+  toggleLock(draft,s.rows[0].id);
+  assert.equal(s.rows[0].origin,"auto");
+  assert.throws(()=>checkControl(pack,{...s,algorithm,seed:4},models),/допуска/);
+  assign(draft,s.rows[0].id,s.rows[0].choice);
+  assert.equal(s.rows[0].origin,"manual");
+  assert.equal(s.rows[0].selectionSeed,undefined);
+  checkControl(pack,s,models);
+  const old=manual().rows;old[1].locked=false;
+  migrateOrigins(old,17);
+  assert.equal(old[1].origin,"auto");
+  assert.equal(old[1].selectionSeed,17);
+});
+test("Projection snapshot covers translations, portrait and mirror",async()=>{
+  const s=manual(), c=s.rows[0].choice!, portrait=s.rows[1].choice!;
+  c.y=.48;
+  crop(pack.poses[11].views[0],portrait,3);
+  const maps=await prepareMaps(s);
+  assert.equal(maps[0].snapshot.framing,"waist_up");
+  assert.equal(maps[1].snapshot.framing,"chest_up");
+  c.y=0;c.x=.4;
+  assert.equal(framing(c),undefined);
+  c.mirror=true;c.x=-.4;
+  assert.equal((await prepareMaps(s))[0].snapshot.framing,"partial");
+  assert.equal(maps[0].snapshot.scene.choice.y,.48);
 });
 test("Manual validates revision, view, model, map integrity, crop and mirror before submission", async () => {
   const s = manual(), c = s.rows[1].choice!;
@@ -200,13 +237,14 @@ test("Offline ComfyUI HTTP: full API, all maps before first submit, cancel, rest
       const p = planV3("Ruby", opts.models);
       assert.ok(opts.staging?.text.includes("Fixed staging"));
       p.frames.forEach((f, i) => f.sceneId = opts.staging!.ids[badOrder ? 1 - i : i]);
+      if(opts.staging!.ids[1]==="scene-0") p.frames[1].positive+=", waist up";
       return { plans: [p], ms: 1, tokens: null, raw: "{}" };
     }
   });
   const runner = make();
   const app = buildApp({ ...e, runner, comfyUrl: "http://unused", port: 8787, statusClient: client });
   t.after(() => app.close());
-  const s = manual(); s.rows.reverse(); s.method = "outline";
+  const s = manual(); s.rows[0].choice!.y=.48; s.rows.reverse(); s.method = "outline";
   const send = () => app.inject({
     method: "POST", url: "/api/autopilot/start", headers: H, payload: {
       frames: 2, variations: 2, collections: 1,
@@ -244,6 +282,24 @@ test("Offline ComfyUI HTTP: full API, all maps before first submit, cancel, rest
   assert.notEqual(sent[4]["90:76"].inputs.seed, saved.seed);
   const manifest = join(dir, "collection.json");
   const m = JSON.parse(await readFile(manifest, "utf8"));
+  const waist={collectionId:id,frame:2,sourceVariant:1};
+  const source=m.frames.find((f:{frame:number;variant:number})=>f.frame===2 && f.variant===1);
+  assert.equal(source.poseControl.framing,"waist_up");
+  const sidePath=join(dir,source.png.replace(".png",".json"));
+  const side=JSON.parse(await readFile(sidePath,"utf8"));
+  const poses=pack.poses;
+  try {
+    pack.poses=[];
+    await restart.startRegeneration(waist);await until(()=>!restart.active);
+    assert.equal(restart.state.status,"completed",restart.state.error);
+    const old=JSON.parse(await readFile(manifest,"utf8"));
+    delete old.frames.find((f:{png:string})=>f.png===source.png).poseControl.framing;
+    delete side.poseControl.framing;
+    await writeFile(sidePath,JSON.stringify(side));
+    await writeFile(manifest,JSON.stringify(old));
+    await restart.startRegeneration(waist);await until(()=>!restart.active);
+    assert.equal(restart.state.status,"completed",restart.state.error);
+  } finally { pack.poses=poses; }
   await writeFile(manifest, JSON.stringify({ ...m, releasePrivacy: "private" }));
   assert.deepEqual((await history()).json(), []);
   await writeFile(join(dir, mapFile(saved.poseControl.sha)), "broken");
@@ -251,7 +307,7 @@ test("Offline ComfyUI HTTP: full API, all maps before first submit, cancel, rest
   maps.clear();
   Object.assign(s, {
     profile: "landscape", mode: "auto", algorithm, seed: 42, repeats: true, method: "rgb",
-    rows: [0, 1].map(i => ({ id: "land-" + i, locked: false, choice: choose(pack, pack.poses[3], "landscape") }))
+    rows: [0, 1].map(i => ({ id: "land-" + i, origin:"auto", selectionSeed:42, locked: false, choice: choose(pack, pack.poses[3], "landscape") }))
   });
   await send(); await settle();
   assert.equal(runner.state.status, "completed", runner.state.error);
