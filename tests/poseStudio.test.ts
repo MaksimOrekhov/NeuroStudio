@@ -10,6 +10,11 @@ import {
   clearAssignments,
   hasAssignments,
   toggleLock,
+  setView,
+  preferred,
+  upgrade,
+  validDraft,
+  crop,
   layout,
   matches,
   profiles,
@@ -114,6 +119,36 @@ test("NS-095 manual state follows visible assignments and locks version independ
   assert.equal(d.generation, before.generation + 1);
   assign(d, scene.id);
   assert.equal(hasAssignments(d), false);
+});
+test("NS-099 default mobile margin, zero, alternative cameras and portrait crop", () => {
+  const c = choose(catalog, first);
+  const v = first.views[0];
+  setView(c, v, "mobile");
+  assert.equal(c.top, .25);
+  c.top = 0;
+  setView(c, v, "desktop");
+  setView(c, first.views[1], "mobile");
+  assert.equal(c.top, 0);
+  assert.equal(setView(c, catalog.poses[3].views[0], "mobile"), false);
+  assert.equal(c.view, first.views[1].id);
+  const p = copy(first);
+  p.views[0].formats = ["portrait"];
+  assert.equal(preferred(p, "mobile")?.id, p.views[1].id);
+  setView(c, v, "portrait");
+  crop(v, c, 3);
+  assert.ok(resolve(catalog, c));
+  assert.ok(layout(v,c).corners[0][1] > 0);
+});
+test("NS-095 only migrate matching pose revisions", () => {
+  const stable = {...choose(catalog, first), version: 3};
+  const revised = {...choose(catalog, catalog.poses[9]), version: 3, revision: 1};
+  assert.ok(upgrade(catalog, stable));
+  assert.equal(upgrade(catalog, revised), false);
+  const d = blank(1);
+  assign(d, d.scenes[0].id, stable);
+  assert.ok(validDraft(d));
+  d.scenes[0].choice!.top = -1;
+  assert.equal(validDraft(d), false);
 });
 test("NS-099 projection and mirror preserve proportions, crop and version checks", () => {
   const c = choose(catalog, first, "mobile");

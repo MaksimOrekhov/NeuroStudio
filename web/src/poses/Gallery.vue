@@ -107,7 +107,8 @@ function pick(p: Pose) {
   );
   if (match) {
     const requested = s.work ? target.value : s.profile as keyof typeof profiles;
-    s.selection = choose(pack.value, p, requested && match.formats.includes(requested) ? requested : match.default, match);
+    const profile = requested && match.formats.includes(requested) ? requested : match.default;
+    s.selection = choose(pack.value, p, profile, match, s.work ? active.value.choice : undefined);
   }
   technical.value = "full";
   panel.value = true;
@@ -118,7 +119,7 @@ function random() {
   if (p) {
     pick(p);
     const v = p.views.find(compatible)!;
-    s.selection = choose(pack.value, p, target.value, v);
+    s.selection = choose(pack.value, p, target.value, v, s.work ? active.value.choice : undefined);
   }
 }
 const incompatible = computed(() => s.work && s.selection?.profile !== target.value);

@@ -10,10 +10,11 @@ fs.mkdirSync(dir, { recursive: true });
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH,
   });
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     viewport: { width: 1920, height: 1080 },
   });
-  page.setDefaultTimeout(4500);
+  const page = await context.newPage();
+  context.setDefaultTimeout(6500);
   let fixture = "",
     requests = [],
     errors = [];
@@ -21,9 +22,14 @@ fs.mkdirSync(dir, { recursive: true });
     errors.push(e.message);
     console.log("error", e.message);
   });
-  await page.route("**/*", async (r) => {
+  const freeRequests = [];
+  await page.context().route("**/*", async (r) => {
     let u = new URL(r.request().url()),
       p = u.pathname;
+    if (fixture === "request" && p === "/api/autopilot/start") {
+      freeRequests.push(r.request().postDataJSON());
+      return r.fulfill({ status: 503, json: { error: "offline" } });
+    }
     if (p === "/api/autopilot/preview")
       return r.fulfill({ status: 503, json: { error: "offline" } });
     if (u.host !== "localhost:5238" || r.request().method() !== "GET") {
@@ -35,12 +41,12 @@ fs.mkdirSync(dir, { recursive: true });
         json:
           p === "/api/status"
             ? {
-                comfy: { ok: false },
+                comfy: { ok: fixture === "request" },
                 director: "freedom",
                 run: { status: "idle" },
               }
             : p.includes("codex")
-              ? { available: false, models: [] }
+              ? { available: fixture === "request", models: [] }
               : [],
       });
     if (p.startsWith("/poses/")) requests.push(p);
@@ -96,10 +102,12 @@ fs.mkdirSync(dir, { recursive: true });
   };
   try {
     const size = (width, height) => page.setViewportSize({ width, height });
-    const storage = () =>
-      page.evaluate(() =>
+    const storage = async () => {
+      await page.evaluate(() => navigator.locks.request("neurostudio.pose.v1", () => {}));
+      return page.evaluate(() =>
         JSON.parse(localStorage.getItem("neurostudio.pose.v1")),
       );
+    };
     const press = (key) => page.keyboard.press(key);
     const frame = (i) => q(".ps-frame").nth(i);
     const activate = (i) => frame(i).locator("header button").first().click();
@@ -127,6 +135,14 @@ fs.mkdirSync(dir, { recursive: true });
     await q(".ps-large img").waitFor();
     console.log("first gallery", performance.now() - start);
     await shot("01-gallery");
+    const detail = await q(".ps-large img").getAttribute("src");
+    const card = q(".ps-card").first();
+    await card.hover();
+    await card.locator(".next").click();
+    await shot("02-gallery-hover");
+    assert.equal(await q(".ps-large img").getAttribute("src"), detail);
+    await press("ArrowLeft");
+    assert.ok((await card.locator("img").getAttribute("src")).endsWith(cat.poses[0].views[0].files.card));
     assert.equal(await q(".ps-card").count(), 12);
     await click(".ps-card .ps-tile");
     await shot("02-gallery-selected");
@@ -149,6 +165,16 @@ fs.mkdirSync(dir, { recursive: true });
 
     await btn("Mobile");
     await shot("09-composition-mobile");
+    for (const n of [20, 25, 30, 35]) {
+      await btn(n + "%");
+      assert.equal(await q('[aria-label="Свободный верх"]').inputValue(), String(n/100));
+      await shot("top-" + n);
+    }
+    await slide('[aria-label="Свободный верх"]', 0);
+    await btn("Desktop");
+    await btn("Mobile");
+    assert.equal(await q('[aria-label="Свободный верх"]').inputValue(), "0");
+    await btn("25%");
     const paper = await q(".ps-paper").boundingBox();
     await page.mouse.move(
       paper.x + paper.width / 2,
@@ -172,6 +198,9 @@ fs.mkdirSync(dir, { recursive: true });
     await btn("Desktop");
     await btn("Слева");
     await shot("10-composition-desktop");
+    await angle(2);
+    assert.equal(await page.getByRole("button", {name:"Слева",exact:true}).getAttribute("aria-pressed"), "true");
+    await angle(1);
     await btn("Справа");
     await btn("Применить");
     assert.equal((await storage()).selection.view, "alt-a");
@@ -284,16 +313,140 @@ fs.mkdirSync(dir, { recursive: true });
     await btn("Создание");
     await btn("Free");
     await series();
+    await setCount(16);
+    for(let i=4; i<16; i++) await assignTo(i, i % 8);
+    await frame(15).locator(".ps-frame-img").click();
+    await angle(2);
+    await btn("Отразить");
+    await slide('[aria-label="Масштаб манекена"]', 1.21);
+    await btn("Применить");
+    await shot("04-series-16");
+    page.once("dialog", d => d.dismiss());
+    await btn("Библиотека");
+    await q(".ps-frames").waitFor();
+    await btn("Применить к серии");
+    const sixteen = await storage();
+    assert.equal(sixteen.draft.scenes.filter(s=>s.choice).length,16);
+    await btn("Free");
+    await shot("05-free-draft");
+    fixture = "request";
+    await page.reload();
+    await q(".create-button").click();
+    await page.waitForTimeout(100);
+    assert.equal(freeRequests.length,1);
+    await series();
+    assert.equal(await locks(),14);
+    assert.deepEqual((await storage()).draft.scenes,sixteen.draft.scenes);
+    await setCount(1);
+    await frame(0).locator('[title="Убрать позу"]').click();
+    await btn("Применить к серии");
+    assert.equal((await storage()).manual,false);
+    page.once("dialog", d => d.dismiss());
+    await btn("Очистить серию");
+    assert.ok((await storage()).draft.scenes[15].choice);
+    page.once("dialog", d => d.accept());
+    await btn("Очистить серию");
+    assert.deepEqual((await storage()).stars,sixteen.stars);
+    assert.ok((await storage()).draft.scenes.every(s=>!s.choice && !s.locked));
+    await series();
+    await btn("Применить к серии");
+    assert.equal((await storage()).manual,false);
+    await q(".create-button").click();
+    await page.waitForTimeout(100);
+    assert.deepEqual(freeRequests[0],freeRequests[1]);
+    assert.doesNotMatch(JSON.stringify(freeRequests[0]),/standing-raised|controlnet|outline|studio-pilot|\.webp/i);
+    console.log("Free requests identical with 16 assignments and empty series");
+    fixture = "";
+    await series();
     await assignTo(0, 0);
+    await btn("Применить к серии");
+    const initialLock = await storage();
+    const peer = await page.context().newPage();
+    await peer.goto("http://localhost:5238/#create");
+    await peer.locator(".ps-open").click();
+    await series();
     await frame(0).locator(".ps-frame-img").click();
-    await page.evaluate(() =>
-      window.dispatchEvent(
-        new StorageEvent("storage", { key: "neurostudio.pose.v1" }),
-      ),
-    );
+    await peer.locator('[title="Открепить"]').click();
+    await peer.getByRole("button", {name:"Применить к серии"}).click();
     await q(".ps-empty").waitFor();
     assert.equal(await page.getByText("Применить", { exact: true }).count(), 0);
-    assert.equal((await storage()).manual, false);
+    const unlocked = await storage();
+    assert.ok(unlocked.draft.generation > initialLock.draft.generation);
+    assert.deepEqual(unlocked.draft.scenes[0].choice, initialLock.draft.scenes[0].choice);
+    assert.equal(unlocked.draft.scenes[0].locked, false);
+    await peer.close();
+    await page.reload();
+    await q(".ps-grid").waitFor();
+    await click(".ps-nav summary");
+    await q(".ps-nav select").nth(1).selectOption("mobile");
+    await click(".ps-card .ps-tile");
+    await btn("Композиция");
+    const top = '[aria-label="Свободный верх"]';
+    assert.equal(await q(top).inputValue(),"0.25");
+    await slide(top, 0);
+    await page.reload();
+    await q(".ps-paper").waitFor();
+    assert.equal(await q(top).inputValue(),"0");
+    await angle(1);
+    await btn("Применить");
+    assert.equal((await storage()).selection.top, 0);
+    await btn("Композиция");
+    assert.equal(await q(top).inputValue(),"0");
+    await click('[title="Сбросить композицию"]');
+    assert.equal(await q(top).inputValue(),"0.25");
+    await press("Escape");
+    await page.locator('.ps-card .ps-tile[title="Изящный жест"]').click();
+    await btn("Композиция");
+    const portrait = async name => {
+      await page.waitForTimeout(300);
+      await q(".ps-paper").screenshot({path: dir + "/portrait-" + name + ".png"});
+    };
+    await btn("X • Портрет");
+    await portrait("full");
+    await btn("По пояс");
+    await portrait("waist");
+    await btn("Портрет");
+    await portrait("face");
+    await btn("Mobile");
+    await btn("Mobile · 25%");
+    await portrait("mobile");
+    await btn("В рост");
+    await btn("Desktop");
+    await q('.ps-mini [title="На краю банкетки"]').click();
+    await btn("Справа");
+    await slide('[aria-label="Масштаб манекена"]', .84);
+    await shot("desktop-bench");
+    await btn("Отразить");
+    await btn("Центр");
+    await q('.ps-mini [title="Мечтательность"]').click();
+    assert.ok(await page.getByRole("button",{name:"Mobile",exact:true}).isDisabled());
+    await shot("desktop-dreaming");
+    await press("Escape");
+    await btn("Создание");
+    const put = async data => {
+      await page.evaluate(value=>localStorage.setItem("neurostudio.pose.v1",value),data);
+      await page.reload();
+    };
+    const prior = structuredClone(sixteen);
+    prior.draft.scenes.forEach(s=>s.choice.version=3);
+    Object.assign(prior.draft.scenes[1].choice, {pose:"side-seat", revision:1,view:"main"});
+    await put(JSON.stringify(prior));
+    await series();
+    if(cat.version === 4) {
+      assert.equal((await storage()).draft.scenes[0].choice.version,4);
+      assert.equal((await storage()).draft.scenes[1].choice.version,3);
+      assert.ok(await frame(1).getByText(/Ревизия изменилась/).isVisible());
+      assert.ok(await page.getByText("Применить к серии", {exact:true}).isDisabled());
+    }
+    await btn("Отмена");
+    await put('{"damaged":');
+    await series();
+    assert.equal(await locks(),0);
+    await btn("Применить к серии");
+    const empty = await storage();
+    await put(JSON.stringify({...empty,manual:true}));
+    assert.equal(await page.getByRole("button",{name:"Free",exact:true}).getAttribute("aria-pressed"),"true");
+    console.log("Two tabs, stale revisions, Mobile zero, reload and damaged storage verified");
 
     for (fixture of ["empty", "missing", "broken", "100"]) {
       requests = [];

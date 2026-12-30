@@ -121,7 +121,7 @@ export function validChoice(c: Choice) {
     (c.mobileTop === undefined || (Number.isFinite(c.mobileTop) && c.mobileTop >= 0 && c.mobileTop <= 0.5)) &&
     Object.hasOwn(profiles, c.profile) && typeof c.mirror === "boolean" &&
     [c.zoom, c.x, c.y, c.top].every(Number.isFinite) && c.zoom >= 0.4 && c.zoom <= 3 &&
-    Math.max(Math.abs(c.x), Math.abs(c.y)) <= 1 && c.top >= 0 && c.top <= 0.5;
+    Math.abs(c.x) <= .8 && Math.abs(c.y) <= 1 && c.top >= 0 && c.top <= 0.5;
 }
 export function clearAssignments(d: Draft) {
   for (const s of d.scenes) {
@@ -154,13 +154,15 @@ export function setView(c: Choice, v: View, profile = c.profile) {
   c.view = v.id;
   return true;
 }
-export function choose(pack: Catalog, p: Pose, profile?: Profile, view?: View): Choice {
+export function choose(pack: Catalog, p: Pose, profile?: Profile, view?: View, previous?: Choice): Choice {
   const suggested = p.views.find(v => v.id === p.recommended)!;
   const target = profile ?? view?.default ?? suggested.default;
   const v = view ?? preferred(p, target) ?? suggested;
+  const mobileTop = previous?.profile === "mobile" ? previous.top : previous?.mobileTop;
   const c: Choice = {
     pose: p.id, revision: p.revision, view: v.id, profile: target,
-    x: 0, y: 0, zoom: 1, top: target === "mobile" ? 0.25 : 0,
+    x: 0, y: 0, zoom: 1, top: target === "mobile" ? mobileTop ?? 0.25 : 0,
+    ...(mobileTop === undefined ? {} : { mobileTop }),
     mirror: false, pack: pack.id, version: pack.version,
   };
   return c;

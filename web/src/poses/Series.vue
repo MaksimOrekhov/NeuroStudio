@@ -2,6 +2,8 @@
 import { computed, ref, onMounted, onBeforeUnmount } from "vue";
 import {
   studio as s,
+  broken,
+  url,
   scenes,
   dirty,
   active,
@@ -34,7 +36,11 @@ const info = (scene: Scene) => resolve(pack.value, scene.choice);
 const allLocked = computed(() => scenes.value.every((s) => s.locked));
 const count = computed(() => scenes.value.filter((s) => s.locked).length);
 const conflicts = computed(() =>
-  scenes.value.some((scene) => scene.choice && (!info(scene) || scene.choice.profile !== target.value)),
+  scenes.value.some((scene) => {
+    const item = info(scene);
+    return scene.choice && (!item || scene.choice.profile !== target.value ||
+      broken.has(url(item.v, "card")) || broken.has(url(item.v, "full")));
+  }),
 );
 function move(index: number, delta: number) {
   const rows = draft.value.scenes;
@@ -48,7 +54,7 @@ function change(n: number) {
   s.active = active.value.id;
 }
 function applyPose(p: Pose) {
-  const c = choose(pack.value, p, target.value);
+  const c = choose(pack.value, p, target.value, undefined, active.value.choice);
   replace(c);
 }
 function visit(scene: Scene) {

@@ -60,8 +60,8 @@ function start(e: PointerEvent) {
 function move(e: PointerEvent) {
   if (!drag || drag.id !== e.pointerId) return;
   const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
-  const clamp = (n: number) => Math.max(-1, Math.min(1, n));
-  c.value.x = clamp(drag.dx + (e.clientX - drag.x) / box.width);
+  const clamp = (n: number, limit = 1) => Math.max(-limit, Math.min(limit, n));
+  c.value.x = clamp(drag.dx + (e.clientX - drag.x) / box.width, .8);
   c.value.y = clamp(drag.dy + (e.clientY - drag.y) / box.height);
 }
 </script>
@@ -167,8 +167,9 @@ function move(e: PointerEvent) {
         </div>
         <div v-if="editing.p.crops.includes('waist') && (mobile || c.profile === 'portrait')" class="segments presets">
           <button @click="crop(view, c, 1)">В рост</button>
-          <button @click="crop(view, c, 1.86)">По пояс</button>
+          <button @click="crop(view, c, 2.26)">По пояс</button>
           <button @click="crop(view, c, 3)">Портрет</button>
+          <button v-if="mobile" title="Рекомендуемая композиция Mobile" @click="c.top = .25; crop(view, c, 1.52)">Mobile · 25%</button>
         </div>
         <template v-if="mobile">
           <label class="ps-row"
@@ -203,7 +204,7 @@ function move(e: PointerEvent) {
           <summary>Смещение и направляющие</summary>
           <label v-for="axis in ['x', 'y'] as const" :key="axis"
             >{{ axis.toUpperCase() }}
-            <input type="range" v-model.number="c[axis]" min="-1" max="1" step=".01" />{{
+            <input type="range" v-model.number="c[axis]" :min="axis === 'x' ? -.8 : -1" :max="axis === 'x' ? .8 : 1" step=".01" />{{
               Math.round(c[axis] * 100)
             }}
             %</label
@@ -321,6 +322,9 @@ h3 {
   transition: left .14s ease, top .14s ease, width .14s ease, height .14s ease;
 }
 .ps-tools .presets button { padding: .48em .2em; }
+@media (max-width: 1300px) {
+  .ps-tools .presets button { font-size: .85em; }
+}
 .ps-paper:active {
   cursor: grabbing;
 }

@@ -26,6 +26,7 @@ import {
 const KEY = "neurostudio.pose.v1";
 type Saved = { draft: Draft; stars: string[]; manual: boolean; selection?: Choice };
 let snapshot: string | null = null;
+let damaged = false;
 function read(): Saved {
   try {
     snapshot = localStorage.getItem(KEY);
@@ -37,7 +38,12 @@ function read(): Saved {
       if (!validChoice(data.selection)) delete data.selection;
       return data;
     }
-  } catch {}
+    if (snapshot) {
+      damaged = true;
+      const stars = Array.isArray(data?.stars) ? data.stars.filter((s: unknown) => typeof s === "string") : [];
+      return { draft: blank(form.frames), stars, manual: false };
+    }
+  } catch { damaged = !!snapshot; }
   return { draft: blank(form.frames), stars: [], manual: false };
 }
 export const saved = reactive(read());
@@ -99,6 +105,10 @@ function persist() {
   if (studio.conflict) return;
   try {
     if (localStorage.getItem(KEY) !== snapshot) return conflict();
+    if (damaged && snapshot) {
+      localStorage.setItem(KEY + ".recovery", snapshot);
+      damaged = false;
+    }
     const next = JSON.stringify(saved);
     localStorage.setItem(KEY, next);
     snapshot = next;
@@ -119,7 +129,7 @@ watch(() => form.frames, (n) => {
 });
 if (typeof window !== "undefined")
   window.addEventListener("storage", (e) => {
-    if (e.key === KEY || e.key === null) conflict();
+    if (e.storageArea === localStorage && (e.key === KEY || e.key === null)) conflict();
   });
 export async function fetchPack() {
   if (loading.value) return;
@@ -130,10 +140,14 @@ export async function fetchPack() {
     if (!res.ok) throw Error();
     pack.value = validate(await res.json());
     broken.clear();
-    if (!studio.work && !studio.conflict) {
+    if (!studio.conflict) {
       let changed = upgrade(pack.value, saved.selection);
       for (const scene of saved.draft.scenes) if (upgrade(pack.value, scene.choice)) changed = true;
-      if (changed) saved.draft.generation++;
+      if (changed) {
+        saved.draft.generation++;
+        // On direct entry from Create, work is a pristine copy while loading.
+        if (studio.work) studio.work = copy(saved.draft);
+      }
     }
   } catch {
     failure.value = "Пакет поз недоступен. Проверьте установку.";
@@ -180,7 +194,7 @@ function restoreSession() {
   try {
     const raw = sessionStorage.getItem(sessionKey);
     sessionStorage.removeItem(sessionKey);
-    if (!raw || studio.work) return;
+    if (!raw || studio.work || studio.conflict) return;
     const x = JSON.parse(raw);
     if (
       x.generation !== saved.draft.generation || x.baseline !== JSON.stringify(saved.draft) ||
@@ -213,7 +227,10 @@ export function favorite(id: string) {
   saved.stars = saved.stars.includes(id) ? saved.stars.filter((x) => x !== id) : [...saved.stars, id];
 }
 export function setFree() {
-  if (studio.conflict) return;
+  if (studio.conflict) {
+    saved.manual = false;
+    return;
+  }
   if (saved.manual) saved.draft.generation++;
   saved.manual = false;
 }
