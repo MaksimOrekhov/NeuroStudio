@@ -23,6 +23,10 @@ export type Pose = {
   name: string;
   revision: number;
   category: string;
+  hands?: string;
+  legs?: string;
+  head?: string;
+  mood?: string;
   support: string;
   art: string;
   crops: string[];
@@ -45,7 +49,7 @@ export type Choice = {
   pack: string;
   version: number;
 };
-export type Scene = { id: string; locked: boolean; choice?: Choice };
+export type Scene = { id: string; locked: boolean; reason?: string; choice?: Choice };
 export type Draft = { scenes: Scene[]; count: number; generation: number };
 export const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 export const names: Record<string, string> = {
@@ -133,6 +137,7 @@ export function clearAssignments(d: Draft) {
 export function assign(d: Draft, id: string, c?: Choice) {
   const scene = d.scenes.slice(0, d.count).find((s) => s.id === id);
   if (!scene) throw Error("Кадр больше недоступен");
+  delete scene.reason;
   if (c) scene.choice = copy(c);
   else delete scene.choice;
   scene.locked = !!c;
