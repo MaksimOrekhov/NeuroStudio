@@ -22,6 +22,19 @@ import { choose, resolve, matches, title, category, profiles, type Pose } from "
 import Icon from "./Icon.vue";
 import Print from "./Print.vue";
 import Angles from "./Angles.vue";
+// Hover previews are independent of both the selection and assigned scenes.
+const preview = ref({ pose: "", index: 0 });
+function indexFor(p: Pose) {
+  if (preview.value.pose === p.id) return preview.value.index;
+  const preferred = s.angle || (s.selection?.pose === p.id ? s.selection.view : p.recommended);
+  return Math.max(0, p.views.findIndex(v => v.id === preferred));
+}
+function step(p: Pose, by: number) {
+  preview.value = { pose: p.id, index: (indexFor(p) + by + p.views.length) % p.views.length };
+}
+function leave(p: Pose) {
+  if (preview.value.pose === p.id) preview.value.pose = "";
+}
 const technical = ref("full"),
   grid = ref<HTMLElement>(),
   panel = ref(false);
@@ -191,9 +204,11 @@ watch(
       </button>
     </aside>
     <div class="ps-grid" ref="grid">
-      <article v-for="p in results" :key="p.id" :class="['ps-card', { wide: p.category === 'lying' }]">
+      <article v-for="p in results" :key="p.id" @mouseleave="leave(p)"
+        @focusout="!($event.currentTarget as HTMLElement).contains($event.relatedTarget as Node) && leave(p)"
+        @keydown.left.prevent="step(p, -1)" @keydown.right.prevent="step(p, 1)" :class="['ps-card', { wide: p.category === 'lying' }]">
         <button class="ps-tile" :aria-pressed="s.selection?.pose === p.id" :title="title(p)" @click="pick(p)">
-          <Print :view="p.views[0]" kind="card" />
+          <Print :view="p.views[indexFor(p)]" kind="card" />
           <span class="ps-row ps-caption"
             ><span>{{ title(p) }}</span
             ><small :title="p.views[0].geometry === 'Review' ? 'Требует проверки' : 'Геометрия проверена'"
@@ -201,6 +216,15 @@ watch(
             ></span
           >
         </button>
+        <template v-if="p.views.length > 1">
+          <button v-for="direction in [-1, 1]" :key="direction" class="ps-ico ps-peek"
+            :class="{ next: direction > 0 }"
+            :aria-label="(direction > 0 ? 'Следующий ракурс · ' : 'Предыдущий ракурс · ') + title(p)"
+            @click="step(p, direction)">
+            <Icon :name="direction > 0 ? 'right' : 'left'" />
+          </button>
+          <span class="ps-dots"><i v-for="(v, i) in p.views" :key="v.id" :class="{ on: i === indexFor(p) }" /></span>
+        </template>
         <button
           class="ps-ico ps-heart"
           :aria-pressed="saved.stars.includes(p.id)"
@@ -238,6 +262,7 @@ watch(
         </button>
       </div>
       <h2>{{ title(selected.p) }}</h2>
+      <small v-if="s.work && !incompatible && !modelConflict(scenes.indexOf(active))">Подходит для кадра {{ scenes.indexOf(active) + 1 }} · {{ profiles[target].name }}</small>
       <Angles :pose="selected.p" :choice="s.selection" />
       <details @toggle="!($event.target as HTMLDetailsElement).open && (technical = 'full')">
         <summary>Подробнее</summary>
@@ -274,7 +299,8 @@ watch(
         <span v-else>Кадр {{ scenes.indexOf(active) + 1 }}</span>
         <button class="btn ps-flex" @click="compose"><Icon name="adjust" />Композиция</button>
       </div>
-      <small v-if="incompatible">В серии выбран {{ profiles[target].name }}. Нужен совместимый ракурс.</small>
+      <small v-if="broken.has(url(selected.v, 'full'))">Нет превью. Выберите другой ракурс.</small>
+      <small v-else-if="incompatible">В серии выбран {{ profiles[target].name }}. Нужен совместимый ракурс.</small>
       <small v-else-if="modelConflict(scenes.indexOf(active))">Для модели кадра доступна только примерка</small>
       <button
         class="btn primary"

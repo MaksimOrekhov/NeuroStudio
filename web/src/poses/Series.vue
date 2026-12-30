@@ -3,6 +3,7 @@ import { computed, ref, onMounted, onBeforeUnmount } from "vue";
 import {
   studio as s,
   scenes,
+  dirty,
   active,
   pack,
   draft,
@@ -78,6 +79,7 @@ onBeforeUnmount(() => {
       <small
         >{{ count === draft.count ? "Manual" : count ? "Mixed" : "Черновик" }} · {{ profiles[target].name }}</small
       >
+      <span v-if="dirty" class="ps-pending" role="status">Не применено</span>
       <span class="ps-flex" />
       <button class="btn ghost" @click="finish(false)">Отмена</button>
       <button class="btn" disabled :title="allLocked ? 'Все кадры закреплены' : 'Автоподбор пока не подключён'">
@@ -119,7 +121,9 @@ onBeforeUnmount(() => {
           >
             <Print :view="info(scene)!.v" :choice="scene.choice" kind="card" />
           </span>
-          <span v-else>{{ scene.choice ? "Ревизия недоступна" : "＋ Выбрать позу" }}</span>
+          <span class="ps-placeholder" v-else>
+            <Icon name="swap" />{{ scene.choice ? "Ревизия изменилась · заменить" : "Выбрать позу" }}
+          </span>
         </button>
         <small v-if="scene.choice && scene.choice.profile !== target">Другой профиль · замените позу</small>
 
@@ -252,11 +256,31 @@ onBeforeUnmount(() => {
   padding: 0.25em;
 }
 .ps-frame button:disabled {
-  opacity: 0.35;
+  opacity: 0.44;
 }
 .ps-frame button[aria-pressed="true"] {
   color: #c7a6ff;
 }
+.ps-pending {
+  font-size: .79em;
+  color: var(--accent-2);
+}
+.ps-placeholder {
+  padding: 1em;
+  border-radius: var(--radius-sm);
+  border: 1px dashed #737489;
+  display: flex;
+  align-items: center;
+  gap: .6em;
+  color: #e2def3;
+}
+.ps-frame header button[aria-pressed="true"] {
+  color: #e2ccff;
+  background: #382850;
+  border: 1px solid #9377ba;
+}
+.ps-frame footer button { background: var(--panel-2); border: 1px solid var(--line-2); }
+.ps-frame button:enabled:hover { background: var(--accent-soft); }
 .ps-frame .ps-frame-img {
   flex: 1;
   display: grid;

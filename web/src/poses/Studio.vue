@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, watch, nextTick } from "vue";
-import { studio as s, pack, loading, failure, fetchPack, back } from "./state";
+import { studio as s, pack, dirty, loading, failure, fetchPack, back } from "./state";
 import Gallery from "./Gallery.vue";
 import Series from "./Series.vue";
 import Composition from "./Composition.vue";
@@ -26,7 +26,7 @@ watch(
 function key(e: KeyboardEvent) {
   if (e.key === "Escape") {
     e.preventDefault();
-    back();
+    if (s.edit || s.gallery || !dirty.value || window.confirm("Отменить изменения серии?")) back();
   }
 }
 onMounted(() => document.addEventListener("keydown", key));

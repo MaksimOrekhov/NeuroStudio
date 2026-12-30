@@ -279,12 +279,49 @@
 .ps-print.mapped img {
   object-fit: fill;
 }
+.ps-card .ps-peek, .ps-dots {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .16s ease;
+}
+.ps-card:is(:hover, :focus-within) :is(.ps-peek, .ps-dots) {
+  opacity: 1;
+  pointer-events: auto;
+}
+.ps-card .ps-peek {
+  background: #10111bcc;
+  top: 44%;
+  left: .45em;
+  border-radius: 50%;
+  color: #eeeafa;
+}
+.ps-card .ps-peek.next { left: auto; right: .45em; }
+.ps-dots {
+  bottom: 2.7em;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 16px;
+  background: #10111bcc;
+}
+.ps-card .ps-dots { pointer-events: none; }
+.ps-dots i { background: #777888; border-radius: 50%; width: 6px; height: 6px; }
+.ps-dots .on { background: #dabaff; }
+.ps-heart[aria-pressed="true"] { background: #2c2342; border-radius: 50%; }
+@media (prefers-reduced-motion: no-preference) {
+  .ps-card .ps-print img { animation: ps-angle .2s ease-out; }
+  @keyframes ps-angle { from { opacity: .35; } }
+}
 .ps-caption {
   width: 100%;
   justify-content: center;
   position: relative;
-  padding: 0.46em 1.65em;
-  font-size: 0.88em;
+  padding: 0.44em 1.75em;
+  font-weight: 500;
+  font-size: 0.94em;
   line-height: 1.45;
 }
 .ps-caption > span {
@@ -294,8 +331,11 @@
 }
 .ps-caption small {
   position: absolute;
-  right: 0.55em;
-  color: var(--muted);
+  right: 0.48em;
+  padding: 0 .35em;
+  color: #dbd3fa;
+  background: var(--panel-2);
+  border-radius: 5px;
 }
 .ps-ico {
   padding: 0.3em;
