@@ -1,0 +1,136 @@
+{
+  "id": "weight-shift",
+  "name": "Contrapposto",
+  "family": "standing",
+  "rig": "default-110@a8bc2d54ff0ac92e78ff71431b1023eda42bf482",
+  "spine": [
+    0,
+    3,
+    -7,
+    19,
+    -4
+  ],
+  "legs": {
+    "L": [
+      [
+        0.09,
+        -1,
+        0.49
+      ],
+      [
+        -0.12,
+        -1,
+        -0.26
+      ],
+      14,
+      22
+    ],
+    "R": [
+      [
+        0.105,
+        -1,
+        0.05
+      ],
+      [
+        0.04,
+        -1,
+        -0.04
+      ],
+      -13,
+      1
+    ]
+  },
+  "arms": {
+    "L": {
+      "upper": [
+        0.13,
+        -1,
+        -0.11
+      ],
+      "lower": [
+        0.16,
+        -1,
+        0.24
+      ],
+      "hand": [
+        0.04,
+        -1,
+        0.13
+      ],
+      "thumb": [
+        -0.23,
+        0,
+        1
+      ]
+    },
+    "R": {
+      "upper": [
+        -0.245,
+        -1,
+        -0.08
+      ],
+      "lower": [
+        -0.185,
+        -1,
+        0.27
+      ],
+      "hand": [
+        -0.015,
+        -1,
+        0.05
+      ],
+      "thumb": [
+        0.18,
+        0,
+        1
+      ]
+    }
+  },
+  "clavicle": {},
+  "finger_convergence": 0.57,
+  "roll": 0,
+  "support": {
+    "mode": "free",
+    "y": null,
+    "contacts": "R sole loaded, L foot forward"
+  },
+  "camera": {
+    "type": "orthographic",
+    "size": [
+      768,
+      1152
+    ],
+    "orientation": "portrait",
+    "azimuth": -8,
+    "elevation": 3,
+    "scale": 0.898,
+    "crop": "center-bounds",
+    "checks": [
+      [
+        -34,
+        4
+      ],
+      [
+        29,
+        2
+      ]
+    ],
+    "tile": [
+      470,
+      660
+    ]
+  },
+  "render": {
+    "shader": "violet-v1",
+    "ss": 3,
+    "outline": [
+      181,
+      255,
+      0
+    ],
+    "width": 4,
+    "depth_jump": 34
+  },
+  "review": "Pending visual review",
+  "reference": "https://wavespeed.ai/zh-CN/free-tools/ai-pose-gallery/standing?pose=standing-contrapposto"
+}

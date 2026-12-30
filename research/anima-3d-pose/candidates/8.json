@@ -1,0 +1,136 @@
+{
+  "id": "prone-rest",
+  "name": "Forearm rest",
+  "family": "lying",
+  "rig": "default-110@a8bc2d54ff0ac92e78ff71431b1023eda42bf482",
+  "spine": [
+    76,
+    0,
+    0,
+    0,
+    0
+  ],
+  "legs": {
+    "L": [
+      [
+        0.07,
+        -0.09,
+        -1
+      ],
+      [
+        0.03,
+        0,
+        -1
+      ],
+      6,
+      135
+    ],
+    "R": [
+      [
+        -0.09,
+        -0.09,
+        -1
+      ],
+      [
+        -0.04,
+        0,
+        -1
+      ],
+      -6,
+      135
+    ]
+  },
+  "arms": {
+    "L": {
+      "upper": [
+        0.05,
+        -1,
+        0.08
+      ],
+      "lower": [
+        -0.09,
+        0.015,
+        1
+      ],
+      "hand": [
+        -0.06,
+        0.02,
+        1
+      ],
+      "thumb": [
+        -1,
+        0,
+        0
+      ]
+    },
+    "R": {
+      "upper": [
+        -0.05,
+        -1,
+        0.08
+      ],
+      "lower": [
+        0.09,
+        0.015,
+        1
+      ],
+      "hand": [
+        0.06,
+        0.02,
+        1
+      ],
+      "thumb": [
+        1,
+        0,
+        0
+      ]
+    }
+  },
+  "clavicle": {},
+  "finger_convergence": 0.57,
+  "roll": 0,
+  "support": {
+    "mode": "free",
+    "y": -1.25,
+    "contacts": "forearms, pelvis, legs"
+  },
+  "camera": {
+    "type": "orthographic",
+    "size": [
+      1152,
+      768
+    ],
+    "orientation": "landscape",
+    "azimuth": -62,
+    "elevation": 12,
+    "scale": 0.898,
+    "crop": "center-bounds",
+    "checks": [
+      [
+        66,
+        14
+      ],
+      [
+        84,
+        6
+      ]
+    ],
+    "tile": [
+      800,
+      475
+    ]
+  },
+  "render": {
+    "shader": "violet-v1",
+    "ss": 3,
+    "outline": [
+      181,
+      255,
+      0
+    ],
+    "width": 4,
+    "depth_jump": 34
+  },
+  "review": "Pending visual review",
+  "reference": "https://wavespeed.ai/zh-CN/free-tools/ai-pose-gallery/lying?pose=lying-stomach-propped-on-forearms"
+}
