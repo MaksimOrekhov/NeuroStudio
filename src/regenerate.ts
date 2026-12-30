@@ -38,6 +38,7 @@ export class RegenError extends Error {
 }
 
 export interface RegenSource {
+  poseControl?: FrameRecord["poseControl"];
   frame: number;
   variant: number;
   model: string;
@@ -122,7 +123,7 @@ export async function loadSource(dir: string, id: string, frame: number, variant
     throw unavailable(`frame ${frame} variant ${variant}: image file ${rec.png} is missing on disk`);
   }
   const sidecarName = rec.png.replace(/\.png$/, ".json");
-  let side: SavedNegative & { artRequirements?: Requirements; graph?: unknown; promptEdited?: unknown; pose?: unknown; conditioning?: unknown; repair?: unknown };
+  let side: SavedNegative & { poseControl?: FrameRecord["poseControl"]; artRequirements?: Requirements; graph?: unknown; promptEdited?: unknown; pose?: unknown; conditioning?: unknown; repair?: unknown };
   try {
     side = JSON.parse(await readFile(join(cdir, sidecarName), "utf8"));
   } catch {
@@ -147,7 +148,8 @@ export async function loadSource(dir: string, id: string, frame: number, variant
   const pose = readFramePose(side.pose) ?? readFramePose(rec.pose);
   const conditioning = readConditioning(side.conditioning) ?? readConditioning(rec.conditioning);
   const requirements = { ...(m.generation?.composition?.[frame - 1] ?? {}) };
-  return { negative: repeatNegative(side, rec.sourceVariant != null), negativeOverride: typeof side.negativeOverride === "string" ? side.negativeOverride : undefined, artRequirements: side.artRequirements, frame, variant, model: rec.model, positive: text, graph, promptEdited: side.promptEdited === true, ...(pose ? { pose } : {}), ...(conditioning ? { conditioning } : {}), requirements };
+  if (JSON.stringify(side.poseControl)!==JSON.stringify(rec.poseControl)) throw unavailable("Pose Control snapshot mismatch");
+  return { ...(rec.poseControl?{poseControl:rec.poseControl}:{}), negative: repeatNegative(side, rec.sourceVariant != null), negativeOverride: typeof side.negativeOverride === "string" ? side.negativeOverride : undefined, artRequirements: side.artRequirements, frame, variant, model: rec.model, positive: text, graph, promptEdited: side.promptEdited === true, ...(pose ? { pose } : {}), ...(conditioning ? { conditioning } : {}), requirements };
 }
 
 export interface Reservation {
@@ -231,8 +233,8 @@ export async function reserve(dir: string, id: string, src: RegenSource, positiv
   const promptEdited = positive !== undefined && positive !== src.positive;
   // NS-026: an unchanged prompt keeps the source's planned pose. After an edit the provenance stays, but the prompt is no longer the planned one.
   const pose: FramePose | undefined = src.pose && (promptEdited ? { ...src.pose, promptAsPlanned: false } : src.pose);
-  const record: FrameRecord = { frame: src.frame, variant, model: src.model, seed, status: "pending", sourceVariant: src.variant, ...(promptEdited ? { promptEdited: true } : {}), ...(pose ? { pose } : {}), ...(conditioning ? { conditioning } : {}) };
-  await writeSidecar(cdir, name, { contentMode:m.generation?.contentMode, artRequirements, negativeOverride, negativeSource: negative.source, negativeInput: negative.text, frame: src.frame, variant, model: src.model, seed, sourceVariant: src.variant, promptEdited, ...(pose ? { pose } : {}), ...(conditioning ? { conditioning } : {}), positive: text, status: "pending", graph });
+  const record: FrameRecord = { ...(src.poseControl?{poseControl:src.poseControl}:{}), frame: src.frame, variant, model: src.model, seed, status: "pending", sourceVariant: src.variant, ...(promptEdited ? { promptEdited: true } : {}), ...(pose ? { pose } : {}), ...(conditioning ? { conditioning } : {}) };
+  await writeSidecar(cdir, name, { contentMode:m.generation?.contentMode, artRequirements, negativeOverride, negativeSource: negative.source, negativeInput: negative.text, ...(src.poseControl?{poseControl:src.poseControl}:{}), frame: src.frame, variant, model: src.model, seed, sourceVariant: src.variant, promptEdited, ...(pose ? { pose } : {}), ...(conditioning ? { conditioning } : {}), positive: text, status: "pending", graph });
   m.frames.push(record);
   try {
     await saveManifest(cdir, m);
@@ -344,7 +346,7 @@ export async function runRegeneration(opts: { r: Reservation; client: Client; fr
   const { r, client } = opts;
   const rec = r.record;
   const cdir = r.collectionDir;
-  const base = { negativeOverride: r.negativeOverride, contentMode:r.manifest.generation?.contentMode, negativeSource: r.negative.source, negativeInput: r.negative.text, artRequirements: r.artRequirements, frame: rec.frame, variant: r.variant, model: rec.model, seed: r.seed, sourceVariant: rec.sourceVariant, promptEdited: r.promptEdited, ...(r.pose ? { pose: r.pose } : {}), ...(r.conditioning ? { conditioning: r.conditioning } : {}), positive: r.positive, graph: r.graph };
+  const base = { ...(rec.poseControl?{poseControl:rec.poseControl}:{}), negativeOverride: r.negativeOverride, contentMode:r.manifest.generation?.contentMode, negativeSource: r.negative.source, negativeInput: r.negative.text, artRequirements: r.artRequirements, frame: rec.frame, variant: r.variant, model: rec.model, seed: r.seed, sourceVariant: rec.sourceVariant, promptEdited: r.promptEdited, ...(r.pose ? { pose: r.pose } : {}), ...(r.conditioning ? { conditioning: r.conditioning } : {}), positive: r.positive, graph: r.graph };
   const t0 = Date.now();
   /** Persistence problems after ComfyUI accepted the job: never fatal for the job itself, never a reason to resubmit. */
   const problems: string[] = [];
