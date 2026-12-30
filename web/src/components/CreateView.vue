@@ -14,8 +14,9 @@ import {
   app, cancelGeneration, canStart, comfyOk, form, go, loadCodex, missingCodexModel,
   run, running, startGeneration, total, unverifiedEffort,
 } from "../store";
+import { profiles as poseProfiles } from "../poses/core";
 import PoseBlock from "../poses/PoseBlock.vue";
-import { saved as poseDraft } from "../poses/state";
+import { launch } from "../poses/state";
 import ErrorNote from "./ErrorNote.vue";
 
 const codexWarning = computed(() => {
@@ -25,7 +26,7 @@ const codexWarning = computed(() => {
   return "";
 });
 const scenery = computed(()=>form.contentMode === "scenery");
-const posePreview = computed(() => poseDraft.manual && !scenery.value && !order.active);
+const posePreview = computed(() => !!launch.value.error);
 const classic = computed(() => !scenery.value && app.status?.director === "classic");
 const picker = ref<HTMLInputElement>();
 async function attach() {
@@ -60,7 +61,7 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
 <template>
   <div class="create">
     <h1>Создание</h1>
-    <form @submit.prevent="canStart && !posePreview && startGeneration()">
+    <form @submit.prevent="canStart && !posePreview && startGeneration(launch.control)">
       <div class="row">
       <div class="modes">
         <button type="button" class="link" :aria-pressed="!order.active" @click="order.active = false">Autopilot</button>
@@ -134,7 +135,7 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
       <div class="grid output">
         <label>Размер
           <select id="resolution" v-model="form.resolutionProfile">
-            <option v-for="({ name, width, height }, id) in resolutions" :key="id" :value="id">{{ name }} · {{ width }} × {{ height }}</option>
+            <option v-for="({ name, width, height }, id) in resolutions" :key="id" :value="id">{{ id==="standard" && launch.control ? "Pose Studio · "+poseProfiles[launch.control.profile].control.join(" × ") : name+" · "+width+" × "+height }}</option>
           </select>
         </label>
         <label v-if="!order.active">Кадров в серии

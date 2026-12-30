@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { studio, saved, manualCount, clearSeries, openSeries, setFree, target } from "./state";
+import { form } from "../store";
+import { enabled, available, fill, launch, mismatch, usePrefix, notice } from "./state";
 import { profiles } from "./core";
 const total = computed(() => saved.draft.scenes.filter(s => s.choice).length);
 const mode = computed(() =>
@@ -12,7 +14,26 @@ const mode = computed(() =>
 );
 </script>
 <template>
-  <div class="ps-block">
+  <div v-if="enabled" class="ps-block live">
+    <strong>Позы</strong>
+    <button class="btn" type="button" :aria-pressed="!saved.manual" @click="setFree">Free</button>
+    <select v-if="form.resolutionProfile==='standard'" aria-label="Формат Pose Studio" :value="target" @change="saved.profile=($event.target as HTMLSelectElement).value as 'portrait'|'landscape';notice=''">
+      <option value="portrait">X · Портрет</option><option value="landscape">X · Альбом</option>
+    </select>
+    <button class="btn ps-open" type="button" :disabled="studio.conflict" :aria-pressed="saved.manual && !launch.control?.algorithm" @click="openSeries">Manual · {{manualCount}}/{{saved.draft.count}}</button>
+    <button class="btn ps-auto" type="button" :disabled="studio.conflict || saved.draft.scenes.slice(0,Math.min(form.frames,saved.draft.count)).every(r=>r.locked)" :aria-pressed="!!launch.control?.algorithm" @click="fill">{{saved.draft.scenes.slice(0,form.frames).some(r=>r.locked)?'Mixed':'Auto 3D'}} · {{available}}</button>
+    <details><summary>Параметры</summary>
+      <select aria-label="Метод управления" :value="saved.method||'recommended'" @change="saved.method=($event.target as HTMLSelectElement).value as typeof saved.method">
+        <option value="recommended">Рекомендуемый · RGB</option><option value="rgb">RGB</option><option value="outline">Outline</option>
+      </select>
+      <label><input type="checkbox" v-model="saved.repeats"> Разрешить повторы</label>
+      <button v-if="total" type="button" class="btn" @click="clearSeries">Очистить серию</button>
+    </details>
+    <small role="status">{{notice || launch.error || launch.warning || (launch.control ? profiles[target].control.join(" × ")+" · "+launch.control.mode : "Free · черновик сохранится")}}</small>
+    <button v-if="mismatch && form.frames<saved.draft.count" class="btn" type="button" @click="usePrefix">Взять первые {{form.frames}} · остальные сохранить</button>
+    <button v-if="mismatch && saved.draft.count<=4" class="btn" type="button" @click="form.frames=saved.draft.count">Установить число кадров серии · {{saved.draft.count}}</button>
+  </div>
+  <div v-else class="ps-block">
     <strong>Позы</strong>
     <button type="button" class="btn" :aria-pressed="!saved.manual" @click="setFree">Free</button>
     <button type="button" class="btn" disabled title="Автоподбор пока не подключён">Auto 3D</button>
@@ -29,6 +50,9 @@ const mode = computed(() =>
   </div>
 </template>
 <style scoped>
+.live select {width:auto; font-size:13px; padding:5px;}
+.live summary {cursor:pointer;font-size:13px}
+.live small {flex-basis:100%}
 .ps-block {
   display: flex;
   align-items: center;

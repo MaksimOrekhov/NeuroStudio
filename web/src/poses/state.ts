@@ -1,5 +1,7 @@
 import { computed, reactive, ref, watch, shallowRef } from "vue";
-import { form, go, guardPoseEditor, assigned, ui, toast } from "../store";
+import { resolveComposition } from "../../../src/composition";
+import { algorithm, candidates, checkControl, selectSeries, type Control, type RecentPose } from "./control";
+import { app, order, form, go, guardPoseEditor, assigned, ui, toast } from "../store";
 import {
   blank,
   copy,
@@ -24,7 +26,7 @@ import {
 } from "./core";
 
 const KEY = "neurostudio.pose.v1";
-type Saved = { draft: Draft; stars: string[]; manual: boolean; selection?: Choice };
+type Saved = { profile?:Control["profile"]; method?:Control["method"]; repeats?:boolean; draft: Draft; stars: string[]; manual: boolean; selection?: Choice };
 let snapshot: string | null = null;
 let damaged = false;
 function read(): Saved {
@@ -79,12 +81,13 @@ export const editing = computed(() => resolve(pack.value, studio.edit));
 export const manualCount = computed(
   () => saved.draft.scenes.slice(0, saved.draft.count).filter((s) => s.choice).length,
 );
+export const enabled = computed(()=>app.status?.poseControl===true);
 export const target = computed<Profile>(() =>
   form.resolutionProfile === "wallpaper"
     ? "mobile"
     : form.resolutionProfile === "desktop"
       ? "desktop"
-      : "portrait",
+      : enabled.value && saved.profile==="landscape" ? "landscape" : "portrait",
 );
 export function modelConflict(index: number) {
   return assigned.value[index] && assigned.value[index] !== "crimson-oath-v03";
@@ -124,7 +127,7 @@ function save() {
 }
 watch(saved, save, { deep: true, flush: "post" });
 watch(() => form.frames, (n) => {
-  if (studio.conflict || studio.work || !Number.isInteger(n) || n < 1 || n > 16) return;
+  if (((enabled.value || !app.status) && saved.draft.scenes.some(s=>s.choice)) || studio.conflict || studio.work || !Number.isInteger(n) || n < 1 || n > 16) return;
   resize(saved.draft, n);
   if (!hasAssignments(saved.draft)) saved.manual = false;
 });
@@ -183,6 +186,7 @@ if (typeof window !== "undefined")
             selection: studio.selection,
             edit: studio.edit,
             base: studio.base,
+            angle:studio.angle,profile:studio.profile,crop:studio.crop,compatible:studio.compatible,
             query: studio.query,
             group: studio.group,
             grid: document.querySelector(".ps-grid")?.scrollTop ?? studio.grid,
@@ -213,6 +217,7 @@ function restoreSession() {
       active: x.active,
       gallery: x.gallery,
       selection: x.selection,
+      angle:String(x.angle||""),profile:String(x.profile||""),crop:String(x.crop||""),compatible:x.compatible===true,
       query: String(x.query || ""),
       group: String(x.group || "all"),
       grid: Number(x.grid) || 0,
@@ -228,6 +233,7 @@ export function favorite(id: string) {
   saved.stars = saved.stars.includes(id) ? saved.stars.filter((x) => x !== id) : [...saved.stars, id];
 }
 export function setFree() {
+  notice.value="";
   if (studio.conflict) {
     saved.manual = false;
     return;
@@ -245,6 +251,7 @@ export function clearSeries() {
   studio.edit = undefined;
 }
 export function openSeries() {
+  notice.value="";
   if (studio.conflict) return;
   studio.work = copy(saved.draft);
   studio.gallery = false;
@@ -255,6 +262,7 @@ export function openSeries() {
 }
 export function finish(apply: boolean) {
   if (!apply && !confirmExit()) return;
+  notice.value="";
   if (apply && studio.work) {
     if (studio.conflict || scenes.value.some(({ choice }) => choice &&
       (choice.profile !== target.value || !resolve(pack.value, choice)))) return;
@@ -282,6 +290,7 @@ export function select(p: Pose) {
 export function replace(c: Choice) {
   const item = resolve(pack.value, c);
   if (!item || broken.has(url(item.v, "full")) || studio.conflict || (studio.work && c.profile !== target.value)) return;
+  notice.value="";
   assign(draft.value, active.value.id, c);
   if (studio.work) studio.gallery = false;
   else {
@@ -290,6 +299,70 @@ export function replace(c: Choice) {
     toast("Поза сохранена в черновике");
   }
 }
+export const notice=ref("");
+const history=ref<RecentPose[]>([]);
+watch([enabled,()=>app.status?.run.status],async ([on])=>{
+  if(!on) return;
+  if(app.status?.run.status==="planning" || app.status?.run.status==="generating") return;
+  if(!pack.value.id) void fetchPack();
+  try {
+    const res=await fetch("/api/poses/history");
+    if(res.ok) history.value=await res.json();
+  } catch { history.value=[]; }
+},{immediate:true});
+const confirmed=ref("");
+const stamp=computed(()=>saved.draft.generation+"-"+form.frames);
+watch(()=>form.frames,()=>{confirmed.value="";notice.value="";});
+export function usePrefix(){ confirmed.value=stamp.value; notice.value=""; }
+export const mismatch=computed(()=>saved.manual && saved.draft.count!==form.frames && confirmed.value!==stamp.value);
+function request(d:Draft,n:number):Control {
+  const rows=d.scenes.slice(0,Math.min(n,d.count));
+  const automatic=rows.some(r=>!r.locked && r.reason);
+  return {mode:automatic?(rows.some(r=>r.locked)?"mixed":"auto"):"manual",
+    method:saved.method??"recommended",profile:target.value as Control["profile"],
+    ...(automatic?{seed:d.seed,algorithm,repeats:!!saved.repeats}:{}),rows};
+}
+export const available=computed(()=>candidates(pack.value,request(draft.value,draft.value.count)).length);
+export function fill(){
+  notice.value="";
+  const d=draft.value;
+  const n=Math.min(d.count,form.frames);
+  const s=request(d,n);
+  const seed=crypto.getRandomValues(new Uint32Array(1))[0];
+  const mode=s.rows.some(r=>r.locked)?"mixed":"auto";
+  try {
+    if(d.count!==form.frames && (d.count<form.frames || confirmed.value!==stamp.value)) throw Error("Согласуйте число кадров до подбора. Остальные назначения сохранятся.");
+    if(target.value==="mobile"||target.value==="desktop") throw Error("Только примерка. Выберите формат X.");
+    if(s.rows.every(r=>r.locked)) throw Error("Все активные кадры закреплены. Открепите нужные в серии.");
+    const rows=selectSeries(pack.value,{...s,mode,seed,algorithm,repeats:!!saved.repeats},assigned.value.slice(0,n),form.theme,history.value,resolveComposition(form,n));
+    d.scenes.splice(0,n,...rows);
+    d.seed=seed;
+    d.generation++;
+    if(!studio.work) {
+      saved.manual=true;
+      if(d.count!==form.frames) usePrefix();
+    }
+  } catch(e) {notice.value=(e as Error).message; if(!studio.work && !saved.manual) saved.manual=true;}
+}
+export const launch=computed<{error?:string;control?:Control;warning?:string}>(()=>{
+  if (!saved.manual || order.active || form.contentMode==="scenery") return {};
+  if (notice.value && !studio.work) return {error:notice.value};
+  if (!enabled.value) return {error:"Только примерка"};
+  if(studio.conflict) return {error:"Обновите страницу для сверки черновика."};
+  if(mismatch.value) return {error:"В серии "+saved.draft.count+", для запуска "+form.frames+". Согласуйте число кадров."};
+  if(form.poseMode==="auto") return {error:"Отключите текстовый каталог поз и Depth в настройках."};
+  if(form.resolutionProfile!=="standard") return {error:"Mobile и Desktop доступны только для примерки. Выберите X."};
+  if(failure.value || !pack.value.id) return {error:failure.value || "Проверка каталога…"};
+  const control=request(saved.draft,form.frames);
+  try {
+    checkControl(pack.value,control,assigned.value);
+    const review=control.rows.flatMap((r,i)=>{
+      const {p,v}=resolve(pack.value,r.choice)!;
+      return p.art!=="accepted"||v.art!=="accepted"||v.geometry!=="Ready"?[i+1]:[];
+    });
+    return {control,warning:review.length?"Экспериментальные кадры · "+review.join(", "):undefined};
+  } catch(e){ return {error:(e as Error).message}; }
+});
 const fingerprint = () =>
   JSON.stringify([
     target.value,

@@ -652,15 +652,15 @@ export async function cancelGeneration() {
  * Starts ONE real run. The request is a frozen snapshot of the form taken now; exactly one POST is sent and
  * never repeated automatically. Returns true when the server accepted it (202).
  */
-export async function startGeneration(): Promise<boolean> {
+export async function startGeneration(poseControl?:import("./poses/control").Control): Promise<boolean> {
   if (app.starting || running.value) return false; // double click / second tab state: no second request
   app.starting = true;
   app.startError = null;
-  const req = generationRequest();
+  const req = {...generationRequest(),...(poseControl?{poseControl}:{})};
   try {
     const state = await startRun(req);
     statusSeq++; // any status request that was in flight before the 202 is now stale
-    app.status = { director: app.status?.director, comfy: app.status?.comfy ?? { ok: true }, run: state };
+    app.status = { poseControl:app.status?.poseControl, director: app.status?.director, comfy: app.status?.comfy ?? { ok: true }, run: state };
     app.connection = "ok";
     schedule();
     app.resultsError = null;
@@ -753,7 +753,7 @@ export async function submitRegen(): Promise<boolean> {
     const depth = regen.depth ? (regen.keepDepth ? ("keep" as const) : ("drop" as const)) : undefined;
     const state = await startRegeneration(t.id, t.frame, { sourceVariant: t.variant, ...(changed ? { positive: regen.text } : {}), ...(depth ? { depth } : {}) });
     statusSeq++; // a status request sent before the 202 is stale now
-    app.status = { director: app.status?.director, comfy: app.status?.comfy ?? { ok: true }, run: state };
+    app.status = { poseControl:app.status?.poseControl, director: app.status?.director, comfy: app.status?.comfy ?? { ok: true }, run: state };
     app.connection = "ok";
     void loadCollections(); // the new slot is already in collection.json
     if (regen.target?.id === t.id && regen.target.frame === t.frame && regen.target.variant === t.variant) regen.target = null;
@@ -836,7 +836,7 @@ export async function submitRepair(mask: string): Promise<boolean> {
   try {
     const state = await startRepair(t.id, t.frame, { sourceVariant: t.variant, mask, text, denoise: repair.denoise, region: repair.region, preset: repair.preset });
     statusSeq++; // a status request sent before the 202 is stale now
-    app.status = { director: app.status?.director, comfy: app.status?.comfy ?? { ok: true }, run: state };
+    app.status = { poseControl:app.status?.poseControl, director: app.status?.director, comfy: app.status?.comfy ?? { ok: true }, run: state };
     app.connection = "ok";
     void loadCollections(); // the new slot is already in collection.json
     if (repair.target?.id === t.id && repair.target.frame === t.frame && repair.target.variant === t.variant) repair.target = null;

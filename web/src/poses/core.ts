@@ -50,7 +50,7 @@ export type Choice = {
   version: number;
 };
 export type Scene = { id: string; locked: boolean; reason?: string; choice?: Choice };
-export type Draft = { scenes: Scene[]; count: number; generation: number };
+export type Draft = { seed?:number; scenes: Scene[]; count: number; generation: number };
 export const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 export const names: Record<string, string> = {
   "standing-raised": "Рука за головой",
