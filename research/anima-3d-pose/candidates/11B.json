@@ -1,0 +1,130 @@
+{
+  "skeleton": {
+    "spine": [
+      -5,
+      5,
+      -4,
+      23,
+      -2
+    ],
+    "legs": {
+      "L": [
+        [
+          0.09,
+          -1,
+          1.25
+        ],
+        [
+          0.03,
+          -1,
+          -1.45
+        ],
+        12,
+        57
+      ],
+      "R": [
+        [
+          -0.07,
+          -1,
+          0.01
+        ],
+        [
+          -0.1,
+          -1,
+          -0.06
+        ],
+        -17,
+        61
+      ]
+    },
+    "arms": {
+      "L": {
+        "upper": [
+          0.47,
+          -1,
+          -0.27
+        ],
+        "lower": [
+          -0.03,
+          -1,
+          0.02
+        ],
+        "hand": [
+          -0.13,
+          -1,
+          0
+        ],
+        "thumb": [
+          -1,
+          0,
+          0
+        ]
+      },
+      "R": {
+        "upper": [
+          -1,
+          0.24,
+          -0.26
+        ],
+        "lower": [
+          0.68,
+          1,
+          0.04
+        ],
+        "hand": [
+          1,
+          0.43,
+          -0.03
+        ],
+        "thumb": [
+          0,
+          1,
+          0.21
+        ]
+      }
+    },
+    "clavicle": {},
+    "finger_convergence": 0.76,
+    "roll": 0,
+    "support": {
+      "mode": "free",
+      "y": -0.82,
+      "contacts": "Back, forearms, pelvis and heel",
+      "supine": true,
+      "flatten": true
+    },
+    "render": {
+      "shader": "violet-v1",
+      "ss": 3,
+      "outline": [
+        181,
+        255,
+        0
+      ],
+      "width": 4,
+      "depth_jump": 34
+    }
+  },
+  "cams": [
+    [
+      -75,
+      46
+    ],
+    [
+      70,
+      55
+    ],
+    [
+      -56,
+      35
+    ]
+  ],
+  "hands": "Right hand behind head, left arm extended",
+  "legs": "Left knee raised",
+  "torso": "Supine with lateral bend",
+  "head": "Gentle turn",
+  "support": "Back, forearms, pelvis and heel",
+  "risks": [
+    "Hand behind knee in reverse view"
+  ]
+}

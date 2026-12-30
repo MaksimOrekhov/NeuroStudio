@@ -1,6 +1,6 @@
 {
   "id": "studio-pilot",
-  "version": 3,
+  "version": 4,
   "poses": [
     {
       "id": "standing-raised",
@@ -90,9 +90,9 @@
             ]
           },
           "files": {
-            "full": "bb525c948b450058ff187b76b4c2bba181f3f9fabb00a4cc5d033feee46c68c2.webp",
-            "card": "368cdb9bd27cb1f29f15928c97fb32eadffbec3970182aed95a62870df42468a.webp",
-            "thumb": "ec0782c99000e63ef5232e03b6c9aa71fe9a14739bda0c9c380d81c97339ec5e.webp",
+            "full": "ffa4fb415fe0d46ce1c330f5a5699da5eafc8d065ae55296a6f4e7dbde2764aa.webp",
+            "card": "e50e3e351634b21c66bbbe432ce4cfa84fcd010ebadd3b1e189f09d043cfbb57.webp",
+            "thumb": "2416d58201171f3515d59382b1fe4ee7e8a475b2b0e05ba06221324c6a0b2f94.webp",
             "rgb": "b5e82738c80eec8373125e34afc42d5231bca9b3065e529f7fdbca2ab9830d2a.png",
             "outline": "3dd89e7c4789a1402ce7acde25ab566af57563ffb58995418eaec64832c6b6c2.png"
           },
@@ -170,9 +170,9 @@
             ]
           },
           "files": {
-            "full": "54570899f0c39400ae7bba32147de5adbc7076651407cb8409084d5b1020cae2.webp",
-            "card": "8c83a7aed37c7d4eaed869b75ecbd7d475582ddf8cf8102e2eb6d175ab7ce977.webp",
-            "thumb": "980a2625549c4c9f149dcb9c1e0750f638b42860839cc0c4e0c2512c537155ce.webp",
+            "full": "285e3f923290da435243161436e4b78c75c70e8641d43aecde2d0875b5636743.webp",
+            "card": "b16c85e6c6874c586f895fe702a411423cf8d9bf1a4401c9b5b852d0efe88e65.webp",
+            "thumb": "b8a0385ec3e8ae0816cb7802f17a8a85c1d0dbbd365a4de50c47e93d64c90f82.webp",
             "rgb": "65505fbad4339bfa5ece0c9ee221d2dd81a017d11b57ccfe32c9cc2174ca502b.png",
             "outline": "728ec1c1c9f677ac103c8ef688ca8dc7b0ae03d52935707699fcdc6b09fc03e8.png"
           },
@@ -249,9 +249,9 @@
             ]
           },
           "files": {
-            "full": "eb7a7ff2c2aa54318573cdffefc718c9f9efd9f749359af92cc43675eca13048.webp",
-            "card": "ff4989d492e883a592ccce96139b1a9f8ff4e03f8582e93824abce6fe34b960c.webp",
-            "thumb": "77e07fd82c540da6a7aa14186e7509910017bac69cb18956918a09f2dc209d97.webp",
+            "full": "ff1f7aa7ef48e62f20c1f32257629a084b61817f145ddc08e1f85bae22c1a7ff.webp",
+            "card": "8f2b9df2555011933c926f899470e4929c7f62b76a7b6404da7d03394dc070fc.webp",
+            "thumb": "798c6d8b9290091d712f0afb1530ff0b950b5b91c8445a3b431752bffe34dc75.webp",
             "rgb": "c2d1b45d5c879690ecf304b299e14a70b220bde0122d197c2fd4fd62a0434ace.png",
             "outline": "ea7630ae5471b3639e665c186a4d9c83c54fbb177091f24521c93d3bed16a7c5.png"
           },
@@ -349,9 +349,9 @@
             ]
           },
           "files": {
-            "full": "a1933faa7616b7a8f7f029d46f54e14cc4fc9626966589bd18a5e75e3f6a7570.webp",
-            "card": "9d5e6938cf10040bb42fc61188d2dd72ea6ffcff9f781ae85992ca968aa428ac.webp",
-            "thumb": "6214acd6d69a49628c30e60bfd9d88c59289aad9eb41a3db518de58d9aa13748.webp",
+            "full": "d3579a4ecde650467bafa2f126193ff2df872b121051c19248f4405b1922f4f8.webp",
+            "card": "ab5f75eb0414bc3fbd9ccdb514794d9de478fb346cc3dadf7a11e9a6bbd5246b.webp",
+            "thumb": "28fb19479d34d77b9941ceb3d75a67de4128ed19dbe674ac57fb57209fbc776a.webp",
             "rgb": "f7bd87375a4f49e5bd9dd339cf1f185b0138e4a6c7e81989373f90336251d430.png",
             "outline": "61fd013d9a16f829c26fcc204a34e8dfb67a4cdb2f667a3f294cb75f9abf9545.png"
           },
@@ -428,9 +428,9 @@
             ]
           },
           "files": {
-            "full": "e4a414859443f066dd25660fd6a6281b5d5d4bb7e5d8ed808023a130e03fba36.webp",
-            "card": "8d4b3296fd34387da43525ae7cdc921d732f3cce9cb58b92ed5c9e769b2e8d5e.webp",
-            "thumb": "f5c14bd58a23f6463c59d3ffc07553921616b54e7af0431af270b25757f98d6f.webp",
+            "full": "6fe24ee1aa5725aba40aa09061cc50ce63664422cfc2f4d7bdb7f71fbd283b4c.webp",
+            "card": "5c153d4cebc28abf8c99e42162f2bd1058980bf9be0d503024387672680d0bd7.webp",
+            "thumb": "9e2fb9e6c19c3997f350f3d5510d7f6f7255a76c8358624e3b0d92f9d34551e8.webp",
             "rgb": "4f68459119402ba78376e3b5773ed3fd9c0613d80e71904d17e34835dfff3644.png",
             "outline": "cd29c725efc32447e46a394f96567728ff43b6f14456768c45c399d6aea6f8c9.png"
           },
@@ -508,9 +508,9 @@
             ]
           },
           "files": {
-            "full": "a32d5b85b61686203daf6a456e4a52baca8375ed1bc8d933d0239f85ea0860d3.webp",
-            "card": "58da355d6717d00da6bf99772c428d8f71eff0a0e4e7edce8f3621e1b8d1fe40.webp",
-            "thumb": "e85fa775742b555445625306136a18293994643df7a1075492e325d746866969.webp",
+            "full": "41dc7369816c490dc5d2c33005acd9551c0dcde81e00f1bec35e6b545dd282f3.webp",
+            "card": "ca04b6174f741f648911b336cba35b463e5e736414dc5066c4a2756b07936e3d.webp",
+            "thumb": "05fc58661f9a63ba6269e12630b52a07d98888f9ca4eba214de647c3d99058f8.webp",
             "rgb": "c45f54b85835c0a15b1f1473b4524af3eb31c5278bcfc4ad5d0ddbd844e88063.png",
             "outline": "375722987fe467ec8b67d9bebc8f01965c7ff08d90c20f576fa3b74ac09b437f.png"
           },
@@ -610,9 +610,9 @@
             ]
           },
           "files": {
-            "full": "242b9c4cd699e734ae50e6a4fd8520bb2a267ebfcc219c52b6b057a5bc75cae6.webp",
-            "card": "43e3747e5a86079b6abd98aa7a1cc7e655e7dea58db1575f74f2016a22735aa9.webp",
-            "thumb": "c4101ed8dab0d4951a03940ed1946a28f0b4c3faa246f3a447ef509aaa4b5824.webp",
+            "full": "343876c9fbbf81daf15bee1a86d44c68347fe286a312bff207f1ff41828dcff9.webp",
+            "card": "1e819cafa16c80742479f05bf92f934532ea2cc6243d8c51dfef2990c0801868.webp",
+            "thumb": "769973a996d22d12df166cba68b336c9a97ecc88b70eb3cb387fb5acf32aa99b.webp",
             "rgb": "bf8f9bc0e61067ce7fd3f7069d563bdb2fb4f78f396e9f98e37fa890baacf8b1.png",
             "outline": "41cc2aff1f4b1dcf48488fb78586670dcc2562a231ee70e044bd4a2b00cb806f.png"
           },
@@ -693,9 +693,9 @@
             ]
           },
           "files": {
-            "full": "c9d1aab5f999e733aec9a02ff6c0d04db71a2fb39b6d2c49f3c469c3cc04b35d.webp",
-            "card": "ead3986a8910197847ab63eda61ba40612180f889801a02d976ede31abffa5d2.webp",
-            "thumb": "e23ef2a3bf61f8e626dc8f9c9fc2493b1fbcf4db78e4cffee3c0d3ecd5fe4cd1.webp",
+            "full": "23b3ff11f38521e895332f6d7135a3c8d988003165ea290305abe0186bcb2662.webp",
+            "card": "d2c3729591547e15d210ea2333c9abe29772f24a9690a278d1a064c03cabfde2.webp",
+            "thumb": "30fdf6bac91c1b396d10a76b2fa2fbcdba6c178ad311ad5d8cf9366a424ca649.webp",
             "rgb": "624a2bcfae683d950e03f8f05d485406f536a4d41da6df87e3181b8cf54623be.png",
             "outline": "bdeda27025dd00ce4021677b0ce4e2ae48a57b838db5373f20e340576e50bad9.png"
           },
@@ -776,9 +776,9 @@
             ]
           },
           "files": {
-            "full": "8f55c9e368681f6f4ff687af5254b9c699475dc5971694fcc394f96623959759.webp",
-            "card": "40a5a4e5b3e2412d2d6b50c2d3c9a163d429fd6bb6c5fa694241ccaa94f423de.webp",
-            "thumb": "9469cda789c4b619946741a8f07b6a28dd694edd54fb8ef2492cbc4340056b97.webp",
+            "full": "7b902dd1f9197f3a5ec6ce396c226d63a15aa018d57e05855d09866988b05fae.webp",
+            "card": "fc3982ac924e20fe8e2f53d8b4d77ddb5574a8c3578f5fd1badadb350cba7d3e.webp",
+            "thumb": "a1e53dfaaa8962809c40c26187805ad96edeed63736547cbfa031a7c562fce2a.webp",
             "rgb": "cb9b1030d128219ac8e9630d6b4b56cd3e6e13e2698a4bad3644d6960512ee9a.png",
             "outline": "c9489e71d69e4ad53f22c41cc393eb341fb31801d99320d7d9eba279bc31b31b.png"
           },
@@ -871,9 +871,9 @@
             "warnings": []
           },
           "files": {
-            "full": "d7211f04454970ba0f20b1c875122946851a12dbaa6ccfac81f0249f49e1d469.webp",
-            "card": "7993df79e8dabf4710c2dcc333237d37c8e66cfd231eeab8386abf9d0c49e4f3.webp",
-            "thumb": "c464f5e3d9e1144b4fdcfd53732416c51661e6b58977dd43a80cc1c7e09c8662.webp",
+            "full": "8d7e94fc511898b18c1e7c0d4749127aa9ff34f338a656431359e3b30273f216.webp",
+            "card": "a21529328fb3505b25fd1af855ad5afa967c29b813f36a7daf90a8b45d6490be.webp",
+            "thumb": "d2e0a192908efe5826fa164eb4e6742cc13c64244233644ffb5a56ef8e061aa4.webp",
             "rgb": "83b889c14686ce062f480b754a3a45a7002846fde54feca560c3a34d333d3119.png",
             "outline": "b039828d0543056e561a43e111b56a556ecb0030289b661f6a96665a476ee6bd.png"
           },
@@ -947,9 +947,9 @@
             ]
           },
           "files": {
-            "full": "6b5c9a694df65cdddada09ddd0a29ba000621b2b214c990742d6e9b4adbfd252.webp",
-            "card": "71495bd9842d8132d5f997f54934b1fccfe071a57a4213bb4a32ce03b74ef909.webp",
-            "thumb": "a05b0155a32f7105eeec8e9fb8754d171e12ade891487563ae3270f4a2394de7.webp",
+            "full": "77158e7a7cce36ade61540c5983c8d4a83eb2cf887f51271b7f029686c4e9c0c.webp",
+            "card": "4bba5c823d6238606578ee0d1b739bcc34a6e397e6d221ef21931b282c220ead.webp",
+            "thumb": "d21fa46ba4a1dd4e0b6612724f2456c21e08e2b4ecef4cfdc6e074fb0db7ea3e.webp",
             "rgb": "88e27eb9c00119b29cd45297683501337d76817f2f691c6430e30f17d3314429.png",
             "outline": "43bb5e552a5a8b562e16ef31ad9680474ab385a3bf15fb960e81ef613dce6165.png"
           },
@@ -1021,9 +1021,9 @@
             "warnings": []
           },
           "files": {
-            "full": "96e174109a555812726660c595dad7954636be7a482e5735e109ba83550c3764.webp",
-            "card": "fd25d49b6cb111f997a1483850a4c8e502ceaca2e1027af7ac6766bf6a029c06.webp",
-            "thumb": "7da17229b41ca4974181cf3916e3492e7ccd046938c9948685f789bbe6261747.webp",
+            "full": "92138bdf145af6dea572dfda6eb1dc1b106881383729541eb5693f8edb62ac1b.webp",
+            "card": "8d2062cfce2e3cab70ff3454acf1da86dc42e56efb5de2829a2b07f56afa9d01.webp",
+            "thumb": "68c13e6dee01b4b9beb34a4a179150628856da1532461e316e3f8ca921cea14e.webp",
             "rgb": "6363307fd8f3f6a685805e92b9c966918e0e9c44203bedebc644151bff244e18.png",
             "outline": "6deed52586e67c5bd799de0a13676c2afa8cd8b61138be2c3a1c8e2de4fbec66.png"
           },
@@ -1119,9 +1119,9 @@
             "warnings": []
           },
           "files": {
-            "full": "6deb9ada6b76c7daa75cb197288c48e499cc8cafe1d0bd9426b2ffe2587d055d.webp",
-            "card": "6d73b50829b0386a256c3985ca185c5af5b04a0d86279d95bee6479ded0c4031.webp",
-            "thumb": "2bc61beacebee851ab94a9aa290d79b6ee24244c384d9a9921f030040361cb3c.webp",
+            "full": "b49d5797256bb434b37d4f63ce9daff502b70a3586bd374d49da9588d4bd9ae2.webp",
+            "card": "4afc5355105957f038cd6bb30d506417e06da5abaf7995dd11b373f8135b8ba5.webp",
+            "thumb": "a442837cbba25d5137c282e804a35852c7cf213dfab129d2f08676388b88a134.webp",
             "rgb": "98ce1aaf5edc47c4e065941f68d434b26e2e9281cf930cb52dc555185db8944f.png",
             "outline": "860435b4e43c25045d00782357982bd980da512b31e7c7bc057b7d05bf2969f0.png"
           },
@@ -1196,9 +1196,9 @@
             "warnings": []
           },
           "files": {
-            "full": "d15c46b823290dd247e8938b01a9fe07c45d654884954623e72645f349408cd6.webp",
-            "card": "7c19cb445e79f1a8ed03523a1d98dbfd1ac75c90b31ead767b4aa8562218954f.webp",
-            "thumb": "707adade983d8aba4d4454e12bf687105287d80d37c75c13e6e20c141e5ec215.webp",
+            "full": "d0f6c320bf03242d0397d0e1b2a5eafadbe10f0b27bcb8392a44c3f7fb439645.webp",
+            "card": "ef85622c3f4f7a35f8df3f31cdda664e7a663b029e15b40c556e40b3c4b86e79.webp",
+            "thumb": "5fb024d91fc34667b68c7a0913c76935694e02924d74fb30e4d98e214bdc89e7.webp",
             "rgb": "8f52b9c2f97bcd15ef884d7cf478d9d1450fcf02bd0d728f6305eb99da17ab6b.png",
             "outline": "715b4caab4e85aa9fce534150cf1fbeb17f28300fbc2f5c213d21a24b1b7bd18.png"
           },
@@ -1273,9 +1273,9 @@
             "warnings": []
           },
           "files": {
-            "full": "4ec1e9cc3f8ffd99018932561de5e62dbda70ac2c25903ecba92fa47a5ad6b27.webp",
-            "card": "0fd5f9ee1d407d05bb67374d8114e6af40da9ea03377415fc6dd11e7c8fbd5b6.webp",
-            "thumb": "2ec5564bb83a37467e67666fb6afd329677c4a72c9ae4b4b51b24351c24e4deb.webp",
+            "full": "7db1a6d6991005e8aac19b968e391e0ed48df8de6cabfa4869bb1b3433768518.webp",
+            "card": "224cc8fdefdb707f8dfb7dffa26efa33542ca0d5763fafffb4224ec845fae3e6.webp",
+            "thumb": "2e025a66eb8f677c2bc06befe80504ba2f4dc2b7d7513b919b10abc3e115b7dd.webp",
             "rgb": "6e186a8b91bd0ed90c297f4786810fa1074691e4285fc9a1ff6b970e7fe9131a.png",
             "outline": "34eea66e516a482c70869f9d043b9c218903834e4dd0ff83a96dee7e7ebb0d3a.png"
           },
@@ -1374,9 +1374,9 @@
             ]
           },
           "files": {
-            "full": "33199f0b9fd1c9c243a4ca98631e47aebde884ca8fd58f586b3d217d4603ec61.webp",
-            "card": "9b9f78c361729b7051eb361fe781579b75c29459695f468e7574926acc98253d.webp",
-            "thumb": "be4e5f502eb504a7e86cf47a4659e6cd74396262fa6bd864288562321746a5c7.webp",
+            "full": "9e2045385fd0d6588d47f7a6b91175551e38c138af4113b7faf5d2746e0d5c33.webp",
+            "card": "cdd324b1bb58e70ad5db2959d320188f96b4cbdc22250f74fa45c4306f810b75.webp",
+            "thumb": "b9e96cf54ea6dcfc4de8cfad0a4d0087b1daac233a82d8e9a60e60d6c9a2f586.webp",
             "rgb": "c69b696c3ac82694d72dbc62f7b2cb593c6bcee61269594c2f66d540d34bc426.png",
             "outline": "ba386ab764bada19a3297c1a433b1e30a920a439616fb1e9ea04651540d2eeb7.png"
           },
@@ -1454,9 +1454,9 @@
             ]
           },
           "files": {
-            "full": "5a8a3e296f4860d979f43f778c06928fbf8165ccb2e8994e87923db24b1ad04a.webp",
-            "card": "f03349677fe032e5c1df6fef98fef9d0b79c93d9cb15733f2bbe1638beeea22d.webp",
-            "thumb": "80ab9fa54013cc41e5e8ac9b2b12da4439ff6cc9bf0382ddf5c06f32bc8f3c9d.webp",
+            "full": "8b8ad39a87e7e48842d28e9cd9e3e94768eb13f8d3804fcfa657ab00eaebcad8.webp",
+            "card": "c930d3e4010950679fa8c09acf299a87f3cb225c6339455d2fe6e1e55de55b36.webp",
+            "thumb": "53a22a9fb6cb3604373ed1ff79dc64310f6e5b590ff132a4b161acaadfb45709.webp",
             "rgb": "570cb4ec51b8b9c03180b7ac310933a9b26cce8d848a69aef1308b4f18be46aa.png",
             "outline": "70ec57f87112e28fcea8c3013eeb865dcf01c6e305373dbd7e187be636b0a063.png"
           },
@@ -1528,9 +1528,9 @@
             "warnings": []
           },
           "files": {
-            "full": "608f1847f2c62dcc93c0bb968788c92322b2477618291592ee25b894bdef0c9c.webp",
-            "card": "8dec6bf553f176e4cb023776f38f254ef2acc4a0dac8d86fe7a854354839f211.webp",
-            "thumb": "8e6445e37c5c3399675f3b30f9658bf6bcbce4cf30e3cdd61c9d30d5abfcfc05.webp",
+            "full": "e5e8a714318437264a59b71c9b187559922ba8f76450c73e9f5708511b5be518.webp",
+            "card": "799d32327e29134a9c1b317f8bf1605c829f101f169ab74675144635914e4cb6.webp",
+            "thumb": "d5f1f1274bb0379d22d558cb3ce0f94b0ccd89825bd1203df5f97c087a05d478.webp",
             "rgb": "7bb6c74812756fe80d26e17a5be0a28b0d0c5f320c362f5aff0b335e00fc73b8.png",
             "outline": "d835cd3170ce191debf1ee963b49a8966bbf9d0fbfeb25661655fb6a2940e8dd.png"
           },
@@ -1629,9 +1629,9 @@
             ]
           },
           "files": {
-            "full": "eccb71c639882d1e21909a73881b02cdcd2834ea1514d8edf73c982966d39a00.webp",
-            "card": "fc968d47f1435af022a19cf0ce652c3e064c59b970986fd959531b6bb39527cd.webp",
-            "thumb": "3b41a3599d9fac02ddc855343b6de368b3dbc2de95f37693a972a898f52c523a.webp",
+            "full": "0c6d37a3fcad0dbf2d0479b4589b4d8bfb66e317a6ce4d02fd65a87116d68a73.webp",
+            "card": "276777763acca71853c6c0441c3e2eb8238bd5188cfd0f6667377f3b3a37d62f.webp",
+            "thumb": "1032ff240c60cb2d648d3ee2e0e1bc1d302ac57491d8cc6939cc7bf6acafd320.webp",
             "rgb": "72c67646b0e9ae3718a937546e800d6840ab929552b87c2e24894df3cb63d42d.png",
             "outline": "e29ae6a10d91df5cd1b7ebca23061dff9628917519def2f516ab15bb025bec7d.png"
           },
@@ -1708,9 +1708,9 @@
             ]
           },
           "files": {
-            "full": "5aa2aeeaf8f1e322cf176d32ec9cf369f5d9b454395e4909f2142c8be38f7491.webp",
-            "card": "65e63f93e40d074f3a84eda7c3eb857c91eb9910fdf36ae9750a5f09ad17921c.webp",
-            "thumb": "6a9d252574708bf897687c3172fb534e295ba5f7f093ed2dd5fedb2b73031e13.webp",
+            "full": "7934c88ed72a802e772f482f0fa080e98aa19e1b695d6f3d7f99897c64a7e4ea.webp",
+            "card": "816aa75579e69bd15c9b7b0e11a9babc0402c8f5c0c59fadb0a66db4b0bfd675.webp",
+            "thumb": "b739ad0879c49ca09bd8f3f41060285ca5877decf6f9dcdd29625609faf77cbf.webp",
             "rgb": "f9e5f3fc38c6633d4d26ae20b38341ec0b9483199df5f27a95a4b0acb0f744eb.png",
             "outline": "b60e9cc7501eb971ee77d5629d1e333b09fc361d4cc4871d054ebf1807f24cf7.png"
           },
@@ -1788,9 +1788,9 @@
             ]
           },
           "files": {
-            "full": "20853834bddc0989fb658294bffa77b098739bce073afc4f251206a819ade43c.webp",
-            "card": "a645a38081e21c0cf9af3d383e91a57180ae2b270f2f4fa288a0efa4fad5e71a.webp",
-            "thumb": "fde3fd345b0b5373a0d8c57639a96863c6106ba1c06c54107d97dfe12af2d101.webp",
+            "full": "0737e5d297f62fb33c655ec098135c849d5ccfd6c1ec9d0e52e66e1c0ec91424.webp",
+            "card": "e023ed3aa25f26d7d62d6db901d4416a57bce6c9616d155dda81af6f3a8dc7e9.webp",
+            "thumb": "6f5bdf1e5dbb30a276ca61ad4887fb94158df890a7058e616fbbbe812efd4bb7.webp",
             "rgb": "b3481389470f20fd50f0127d51593ca10a9f31f8a0de8bf3860036f84b86b48c.png",
             "outline": "4c3ab231781d8b0dee625e27aa00399adc3a0af14df69c5514295236262f1eae.png"
           },
@@ -1883,9 +1883,9 @@
             "warnings": []
           },
           "files": {
-            "full": "0269e59ee2f670775030afa1e03cbbd8f916cd875c94b4b4602557806072ed49.webp",
-            "card": "752b2c1d03df5026e11c573f7ce5a85d031117d4605fcf42f06e40da59534f08.webp",
-            "thumb": "7b3e05c722bfcbb4e3f0239a0fdfe24fd465b050ed213f5e70afeba4b2a72088.webp",
+            "full": "ae19aeaddc6876f2bcfa1b771d5dfade4ef4fae5ec82489977d88d21ed918fdb.webp",
+            "card": "e58a03ac8ecfa4f36b9e28f3459f92dab5496b85071852d08b61f81b935be694.webp",
+            "thumb": "8845b31e58a8241a7cbc340b344d0cbab628b8630bb03250bd94ea0cc280bc20.webp",
             "rgb": "0504ec7d4c4705dc80ee6bdc707323932ee13434e7e447c30d82759eb2bf719b.png",
             "outline": "fcc7dd68b6ee00d0784e12f0c0824f807c516d6dbe7ff89aba367158f2370e3d.png"
           },
@@ -1957,9 +1957,9 @@
             "warnings": []
           },
           "files": {
-            "full": "820642d7df43f8e28b3e5aace1987055c7aaa99afbd688d410457602bfb2aa07.webp",
-            "card": "6b044a55553a69d0bcf02c5b3e4dca9b0e2b8286a7a62bcd78db347ac41ae6e8.webp",
-            "thumb": "d802af5c40c36f9fb332a6db8ee68d0c3b0b6be3620b6c3e422c84dae2ebe224.webp",
+            "full": "147e4ec7c3b5d7d87d554ed873a9f9924390c517b17615b25df766b13f1faf43.webp",
+            "card": "1493c3a5f0270f2d5105044f33750bbecb91224b941c64a0c8a7c62cbcef6333.webp",
+            "thumb": "0a9b9e0067351b369a8a8004b36eb016276a73588fa5bf0790d63ad6112cb559.webp",
             "rgb": "b48306efcd26fddc6b3c344be66e47c955ca6eeb25f7631302fa829094b8df9c.png",
             "outline": "a0be7ca4960700139d5968549746277412b434ae547d25ed79d4f573c2c70b0a.png"
           },
@@ -2031,9 +2031,9 @@
             "warnings": []
           },
           "files": {
-            "full": "128fc7992b998c58d8e9c0ebfafdf3e42d998fc55b80c84f70fb5aa469e6930c.webp",
-            "card": "1b7e31297808b662a0114cb9c4595d73ba6601429b7e3ee65b7b1a5458acf336.webp",
-            "thumb": "08962f5944485ccebb703d09f016edfa5a5311fdf15569d6bcd7ba90b5570cc5.webp",
+            "full": "dd6c4bd18b7d8c4a6b519c214b5c612ef34c50709fbe47e2c51774945821b957.webp",
+            "card": "78f2edfe90b178db72d023496791a6a42f9736150f20432baabedb7e5ffe47ad.webp",
+            "thumb": "1caa1009aef0a80a7b7491c11b4537e66e286fa9717cf6ddb61d48165e84fc2b.webp",
             "rgb": "c81602934557fab2a4dcf60ba887ac2f088a6da99da1240c6a8db1d192f7c93b.png",
             "outline": "264527498148978f7ce0273914961261a0d4f3713aff0719c443bb701bf64256.png"
           },
@@ -2129,9 +2129,9 @@
             "warnings": []
           },
           "files": {
-            "full": "f4c4a721c742eff017635609bdd80aeff06dd4866ac953f91e0ecdbb059d1f29.webp",
-            "card": "180a1d392e88601eff1efdac9ba512c08fd25d6f81bcd50bffeb8efd73a44232.webp",
-            "thumb": "b1729924d2d0634460b72d753c72a3be321c0408c9c2606a97d4be91f80338e9.webp",
+            "full": "e4e4daa489035eb64653ab124282f01b708e4018055e3529d083a6d4fb457ad7.webp",
+            "card": "07bd343062ccb5eb76dbd469ad2c920ece9cd4edb4c5d8be294e32aa574c3a91.webp",
+            "thumb": "e200511a432225821545a099c813074faa2c7236bdb994652692a90666166735.webp",
             "rgb": "7dcd4db4d67c819d360225881fd4ada5ecfd659436f4b10641493dbdaef82a0c.png",
             "outline": "e7a774216fe049c344c1624e2964885fb5572e87b17d3fcc6b705892d3ef8b1e.png"
           },
@@ -2206,9 +2206,9 @@
             "warnings": []
           },
           "files": {
-            "full": "9b13cf328add21d77957d315cd36c10de95cfd2cc10f56772695d1fbdf1d3cff.webp",
-            "card": "d22f6e44ba94342b1b155f842e4dd563deee93103ecc2f6fc6a5b48f69f27ec5.webp",
-            "thumb": "54ef5794a53165f24e7cb5bf6da57e88f4eb56d6c56b90a8c8562df3498a6934.webp",
+            "full": "d0eb49ab693548d87d4ca164678c3395722eef831bda6057943a2506f7ff2dce.webp",
+            "card": "c48e2cef32645eaa76daa17a602919198f80ae5089b10af5aa354ff7fef55db0.webp",
+            "thumb": "ad3e2ec6c769242a2641626b8503badbb68e23769c910dec29f5891e17f95524.webp",
             "rgb": "382cd029cf2fa35ad7bd13efec8a089700d2a678e269d8da81ef5f370921f4fa.png",
             "outline": "81d0a12e555d7d0856aa8c6914f7be6610746e2321c8d34fb9696cd4379ebdd0.png"
           },
@@ -2283,9 +2283,9 @@
             "warnings": []
           },
           "files": {
-            "full": "adca0941fdc518d53b7f0d9edf36e028de42c4c4ba6810bc0b18aa60981240f5.webp",
-            "card": "e009090c5518277628e6480e2ea99ff6ad9f066fe0417e1109ab8dea37cf702a.webp",
-            "thumb": "eddab52374217670870d76c1a6914d844d50a58c553b3eb4275c06ad5a3563a4.webp",
+            "full": "7a5a555ed3b543bff05f5291ec710710cd4350cdc7363efe76d232e88f045bae.webp",
+            "card": "4c6ba18849760bd3785a6c8cfee76ff6bf709f491a28a8b753c71e8c46dde326.webp",
+            "thumb": "917f56530e567efa41cc6ad4fd5cc6e4b5a46bdc2675a04b32a6e9837a6e963a.webp",
             "rgb": "6da2e8c45a06f93882f20c0cff0f6d4211cb2076d54492de46b8a17dae5bc669.png",
             "outline": "d04587d33bdb6c0407340307ff2132f2eea13bf635f95fd1895b4f1dfb698774.png"
           },
@@ -2298,15 +2298,15 @@
     {
       "id": "side-seat",
       "name": "Side Seat",
-      "revision": 1,
+      "revision": 2,
       "category": "chair",
-      "support": "Seat and palm",
-      "hands": "Left palm on bench, right hand near thigh",
-      "legs": "One leg extended",
-      "head": "Turned over shoulder",
+      "support": "Pelvis, palm and left toes",
+      "hands": "Left palm on bench, right on thigh",
+      "legs": "Right toe extended, left knee tucked",
+      "head": "Slight tilt",
       "mood": "Poised",
       "risks": [
-        "Far palm occlusion"
+        "Check right toe clearance and near knee"
       ],
       "crops": [
         "full-body"
@@ -2317,8 +2317,8 @@
         {
           "id": "main",
           "angles": [
-            35,
-            9
+            -39,
+            11
           ],
           "mirror": true,
           "geometry": "Review",
@@ -2336,45 +2336,45 @@
           ],
           "projection": {
             "margins": [
-              0.2348090277777778,
+              0.10894097222222222,
               0.051215277777777776,
-              0.234375,
+              0.10850694444444442,
               0.05092592592592593
             ],
             "landmarks": {
               "head": [
-                0.4583471110069978,
-                0.14040540987707054,
+                0.7055658607069326,
+                0.14181705618356938,
                 "in frame"
               ],
               "wrist.L": [
-                0.6103509930509143,
-                0.5650486971552161,
+                0.8655210706610414,
+                0.6039561893243822,
                 "possibly hidden"
               ],
               "wrist.R": [
-                0.3986834332425705,
-                0.4980864406847889,
+                0.46612694843079033,
+                0.48199814395479745,
                 "in frame"
               ],
               "foot.L": [
-                0.5748296227560856,
-                0.8374484210381065,
+                0.5852447929176452,
+                0.8396830412132728,
                 "in frame"
               ],
               "foot.R": [
-                0.44719836533120294,
-                0.8382100609096831,
+                0.19832825516611624,
+                0.8343678119205754,
                 "in frame"
               ],
               "finger3-2.L": [
-                0.7235488731261215,
-                0.572660198388313,
+                0.8455010543860585,
+                0.6227739977550718,
                 "in frame"
               ],
               "finger3-2.R": [
-                0.49385762071963046,
-                0.5289003792620628,
+                0.41739316439704366,
+                0.5249186754092402,
                 "in frame"
               ]
             },
@@ -2383,21 +2383,98 @@
             ]
           },
           "files": {
-            "full": "671dea311300f4cea5b3536782da4f28fff661148ce74158129eb4c14e0f1b4b.webp",
-            "card": "d7eae3be1b12075910f1adcc3d08c1fcf8ebda2bed42ec4bf16507d2ffaf9995.webp",
-            "thumb": "34e4b7ec86ce64d406d1d45c9023be66910040516fb897884ec79e34d2f519d4.webp",
-            "rgb": "6b5302920d247c69919bc567ea83075b6b98fd93c7170ee47fa398792e9cc372.png",
-            "outline": "b1bb6b660fc6cfb5b610bb466be01633ba442e85058c3b8a1eed2ebfcbca2319.png"
+            "full": "b163577342910b4217e09b5f3952628d6b9ff4a34edd634aa980c6e8aae8fae3.webp",
+            "card": "48f4818f87212deeda69fa4424f157c1af16dbba948c85743168a827a169e465.webp",
+            "thumb": "4300e3101750ba83c17ae3ea7578c4e7e839bf578d8f5ab29cbb9d6264b18995.webp",
+            "rgb": "83f5e20d792bc982a4702ac03e4baf7d3d53ea4ff2d517a94f877545cdec7748.png",
+            "outline": "e99560c55e4894f9736c8b9a461aafcee2395236abea3c20597a8c8221c928bc.png"
           },
-          "iou": 0.9709780993394006,
+          "iou": 0.9691445286322926,
           "art": "experimental",
           "anima": false
         },
         {
           "id": "alt-a",
           "angles": [
-            -21,
-            10
+            17,
+            12
+          ],
+          "mirror": true,
+          "geometry": "Ready",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.24348958333333334,
+              0.051215277777777776,
+              0.24305555555555558,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.49221882167319847,
+                0.1374223422310101,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.6350476917250083,
+                0.556566809290945,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.34087079242024065,
+                0.4890787285438506,
+                "in frame"
+              ],
+              "foot.L": [
+                0.5730903245381616,
+                0.8066248013987651,
+                "in frame"
+              ],
+              "foot.R": [
+                0.34557104196241084,
+                0.8452875671176912,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.7172844888020394,
+                0.5711660091020994,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.39269433022976874,
+                0.5306806531964424,
+                "in frame"
+              ]
+            },
+            "warnings": []
+          },
+          "files": {
+            "full": "eaa8c51165672dfe75f8115eba929dee9a933dfc542dab8ae8b5ce1feda0dece.webp",
+            "card": "dc91eff8292e064d3f9992ccadc9b7db304c737ebee35f338dcc326bce852af3.webp",
+            "thumb": "f8b8493debd0066a1dab8c4d2047ac13977f4b1dce0b4fc9385c5c3eb1a3e964.webp",
+            "rgb": "014ae67d15845a338cc48712e7ecb881b77bbf53c75e1dd90790290ae2bd89df.png",
+            "outline": "7246467b7801fb2a085c0ec4d417ec4187d5c7274e9becc3968e90895973d3d6.png"
+          },
+          "iou": 0.9703118517106428,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-b",
+          "angles": [
+            -62,
+            7
           ],
           "mirror": true,
           "geometry": "Review",
@@ -2415,45 +2492,45 @@
           ],
           "projection": {
             "margins": [
-              0.0685763888888889,
+              0.10850694444444445,
               0.051215277777777776,
-              0.06814236111111116,
+              0.10807291666666663,
               0.05092592592592593
             ],
             "landmarks": {
               "head": [
-                0.6421381296104989,
-                0.1432722222025761,
+                0.7419527256064137,
+                0.14337135835342327,
                 "in frame"
               ],
               "wrist.L": [
-                0.8512527858848952,
-                0.5989231561514735,
+                0.8621764534323846,
+                0.6168010007612333,
                 "possibly hidden"
               ],
               "wrist.R": [
-                0.379886198398942,
-                0.49291691022113326,
+                0.5308633815953105,
+                0.4849079504911777,
                 "in frame"
               ],
               "foot.L": [
-                0.5430304927313406,
-                0.8607737490646467,
+                0.5576714531242625,
+                0.8426548807302875,
                 "in frame"
               ],
               "foot.R": [
-                0.135960798687884,
-                0.8331702319945533,
+                0.20806944642546313,
+                0.826234168942898,
                 "in frame"
               ],
               "finger3-2.L": [
-                0.8893753401137511,
-                0.6166041353403726,
+                0.7972363468516881,
+                0.6290063693281099,
                 "in frame"
               ],
               "finger3-2.R": [
-                0.38501825494110864,
-                0.5315121735463697,
+                0.44672088040766433,
+                0.5218559729481987,
                 "in frame"
               ]
             },
@@ -2462,93 +2539,13 @@
             ]
           },
           "files": {
-            "full": "8ed703af4da95f66629be620994aec42067b6e823f1e190efeed9dfa9e5db7ef.webp",
-            "card": "667a747322bac7f8d336fe4ab7f328531e497374988fbf0005621ab0c00996dd.webp",
-            "thumb": "58d2de24d167e6773305f0402755147605ba8bf886340458d9c05fd997778f84.webp",
-            "rgb": "4bb6c55d30bcefe3b1a96934105a58719edad0efab7cd959ee851a949adc1548.png",
-            "outline": "d84471320415fa6fc9f85a3b42ace84ae2474ec9fc837a00e348967893f2f13d.png"
+            "full": "bfe570db4fa443ecb6f3085e31127be034962d76296a372afa8083d8b8277e09.webp",
+            "card": "2415ad99def6d4f7d7154ee2d4900caa9f8aee996f0dc45e11beacb01bc6235c.webp",
+            "thumb": "4186b894b787b976d18f5ede6ce08f62c7d7c4c38a32bc214e5bdf0273864cdd.webp",
+            "rgb": "2a53ceecc79cbbe1974ad319b3eeb70cd8487fa4e1aa5ff6adf15776f3de984f.png",
+            "outline": "e5724bed3e7df150316676b1e44e674471307d57ef3b84998dbc23c6c6e36d04.png"
           },
-          "iou": 0.9625583745254936,
-          "art": "experimental",
-          "anima": false
-        },
-        {
-          "id": "alt-b",
-          "angles": [
-            78,
-            6
-          ],
-          "mirror": true,
-          "geometry": "Review",
-          "scale": 0.898,
-          "default": "portrait",
-          "formats": [
-            "portrait",
-            "landscape",
-            "mobile",
-            "mobile-native",
-            "desktop",
-            "desktop-native",
-            "fhd",
-            "uhd"
-          ],
-          "projection": {
-            "margins": [
-              0.16276041666666666,
-              0.051215277777777776,
-              0.16232638888888884,
-              0.05092592592592593
-            ],
-            "landmarks": {
-              "head": [
-                0.34926031669145646,
-                0.1433626480921965,
-                "in frame"
-              ],
-              "wrist.L": [
-                0.36335199061806445,
-                0.5864889357194902,
-                "possibly hidden"
-              ],
-              "wrist.R": [
-                0.49309667245324806,
-                0.5041272350974966,
-                "in frame"
-              ],
-              "foot.L": [
-                0.5750718899988941,
-                0.8532467760890378,
-                "in frame"
-              ],
-              "foot.R": [
-                0.755147636415133,
-                0.8383919219396789,
-                "in frame"
-              ],
-              "finger3-2.L": [
-                0.4713449598083455,
-                0.5870865840461638,
-                "possibly hidden"
-              ],
-              "finger3-2.R": [
-                0.6062126024644652,
-                0.5283079494291515,
-                "in frame"
-              ]
-            },
-            "warnings": [
-              "wrist.L possibly hidden",
-              "finger3-2.L possibly hidden"
-            ]
-          },
-          "files": {
-            "full": "9a35ec91bd619763a3c1f4e6844ce5e9b5f53331a1105c4ee0434ce3908fb8a9.webp",
-            "card": "5d5010324766cc56d96c3166814d51fb2d9f514cac1a9e391ced84cf97d6d2fb.webp",
-            "thumb": "8af90ea603ba5aa620ad2587aed332b3c4b0ca6d8454a5d469f06a52f0e7a3c5.webp",
-            "rgb": "cc6d32af1191b7cfbfeb7c63835c89a2c5ff47bbb9de7dee379a33cf97e84aae.png",
-            "outline": "eb89043c6a2f8b3e776022388660871aae1060977d93ba8385f14485d515fce0.png"
-          },
-          "iou": 0.9564610628588253,
+          "iou": 0.9644390817073878,
           "art": "experimental",
           "anima": false
         }
@@ -2557,15 +2554,15 @@
     {
       "id": "dreaming",
       "name": "Dreaming",
-      "revision": 1,
+      "revision": 2,
       "category": "lying",
-      "support": "Back and forearms",
-      "hands": "Bent right elbow, open palm",
-      "legs": "Left knee raised",
-      "head": "Turned to side",
+      "support": "Back, elbow, heel and pelvis",
+      "hands": "Right arm overhead, left hand on abdomen",
+      "legs": "Left knee raised, extended right leg",
+      "head": "Turned toward raised arm",
       "mood": "Calm",
       "risks": [
-        "Far hand behind torso"
+        "Inspect abdomen contact and far wrist"
       ],
       "crops": [
         "full-body"
@@ -2576,8 +2573,8 @@
         {
           "id": "main",
           "angles": [
-            -79,
-            23
+            73,
+            57
           ],
           "mirror": true,
           "geometry": "Review",
@@ -2593,67 +2590,67 @@
           "projection": {
             "margins": [
               0.051215277777777776,
-              0.3138020833333333,
+              0.2582465277777778,
               0.05092592592592593,
-              0.3133680555555556
+              0.2578125
             ],
             "landmarks": {
               "head": [
-                0.8755272863774882,
-                0.4804367608201242,
+                0.2410151824842419,
+                0.3627102449811891,
                 "in frame"
               ],
               "wrist.L": [
-                0.5884992910554446,
-                0.6473763656185441,
+                0.4644062389839802,
+                0.27410603533630185,
                 "in frame"
               ],
               "wrist.R": [
-                0.7324423984838712,
-                0.40458892192855805,
-                "possibly hidden"
+                0.12814406972970788,
+                0.5538189653266272,
+                "in frame"
               ],
               "foot.L": [
-                0.31939783233509306,
-                0.5904126143475141,
+                0.7657027499569204,
+                0.47035310981546946,
                 "in frame"
               ],
               "foot.R": [
-                0.13885445403786698,
-                0.5241919413896965,
+                0.8656747132939823,
+                0.686284635084429,
                 "in frame"
               ],
               "finger3-2.L": [
-                0.5266244966353734,
-                0.6630707507174208,
+                0.46122931140360407,
+                0.36107656060278137,
                 "in frame"
               ],
               "finger3-2.R": [
-                0.7706021092371368,
-                0.37519954500038616,
+                0.07453335896380614,
+                0.5217531344990962,
                 "in frame"
               ]
             },
             "warnings": [
-              "wrist.R possibly hidden"
+              "check palm against torso .L"
             ]
           },
           "files": {
-            "full": "85d64d0e74a3ea25d41b04d4017f11f6a9e472d7e7499259d22802f7bea61ed7.webp",
-            "card": "f234d6812dbf60c1564968fb09e2c1ec4be2ab3f31d9f59576d6084616e42d00.webp",
-            "thumb": "63341eeb4e76eff1a35f2bd4a8804559d82bf67b0c72601eca42640f46bc332c.webp",
-            "rgb": "0157d849b486b4526b127f4a0465f2b2710c6e0b6288c579e7936921265711b2.png",
-            "outline": "ea88ff6958f54f890531553e6d1596c010eb4233425b66cfaf999b3cdd92bcc0.png"
+            "full": "d02db57a9f82b85dd7e808143822f087ac0145bc410a04a1b6df997ad88c8c1a.webp",
+            "card": "b6c376cb1133205c5e0962bac3f986c71be3cab578caa962ca84a822b42ff15b.webp",
+            "thumb": "fd1badb62dd84b5399c69fef9669831d190c9bac835d87fdc85bb93faabc0d12.webp",
+            "rgb": "fa55faf0dac28e76cd98ae4c3f3a69f3b2bcc38f86d889f914e01a5f76d3ce8f.png",
+            "outline": "e21583980d1b1f855970689ae8eaf248828f8ca94ec01357622b70c15d50ff26.png"
           },
-          "iou": 0.9555819419875445,
+          "iou": 0.9714699880146416,
           "art": "experimental",
           "anima": false
         },
         {
           "id": "alt-a",
           "angles": [
-            66,
-            28
+            -76,
+            49
           ],
           "mirror": true,
           "geometry": "Review",
@@ -2669,70 +2666,70 @@
           "projection": {
             "margins": [
               0.051215277777777776,
-              0.23046875,
+              0.2513020833333333,
               0.05092592592592593,
-              0.2300347222222222
+              0.2508680555555556
             ],
             "landmarks": {
               "head": [
-                0.14199495304827267,
-                0.41232330320934524,
+                0.8323787321370475,
+                0.45975716416266255,
                 "in frame"
               ],
               "wrist.L": [
-                0.5360642091292142,
-                0.46060685959814607,
-                "possibly hidden"
+                0.6376697941408722,
+                0.5055368938224787,
+                "in frame"
               ],
               "wrist.R": [
-                0.1416186694192294,
-                0.6566282980985427,
+                0.8662792995800461,
+                0.3087474698114989,
                 "in frame"
               ],
               "foot.L": [
-                0.7690981009671942,
-                0.5478070331710453,
+                0.3205894227064046,
+                0.6999278443905881,
                 "in frame"
               ],
               "foot.R": [
-                0.8596125199549149,
-                0.7070035283350449,
+                0.13891976938523296,
+                0.5843263060683619,
                 "in frame"
               ],
               "finger3-2.L": [
-                0.6043362736687411,
-                0.4823677419424209,
+                0.6114204324994121,
+                0.4722000420985341,
                 "in frame"
               ],
               "finger3-2.R": [
-                0.07326064583844843,
-                0.674200202768756,
+                0.9272314816679215,
+                0.29961038683160457,
                 "in frame"
               ]
             },
             "warnings": [
-              "wrist.L possibly hidden"
+              "check palm against torso .L"
             ]
           },
           "files": {
-            "full": "a3bc0b3176555cc4c2c7b0ca1e904db937c8c426a607fab152806e3a30bf7120.webp",
-            "card": "46abde8c0a085c25feb23d300a447576a34b68e3bea5f85140ef8b5ad1190d6d.webp",
-            "thumb": "b8446624e52159f0f8b16904617bf9d087aa8d07841614c3aa2220c809b0ff51.webp",
-            "rgb": "c7bf23f58f1b3b076392cef0cc6800acf81d3d7a27f50a20614ccbc03aad432a.png",
-            "outline": "62f061dfe7f3c1a1feb16cd3b8d97cb6d2d9d00a449481478be7834a8fbf3756.png"
+            "full": "ece3a2a23fef927e5b8d1b61afef7116cab79d94bd9aa722f298e096aa07ce62.webp",
+            "card": "7425bb8adeefb249f4f505c44fa1c9751576093a8ffd90dbf37445afca9c179c.webp",
+            "thumb": "28dd61e073f629bd43b2d08ebaa4eb7c9ffc0ad1e0b34bfd46fec5151bd44774.webp",
+            "rgb": "a339e97e730bd7d953ec8b6be97e1b2c89963851505f7599563d00c4dfe520d3.png",
+            "outline": "d7537b2de3141ecd192955cbcf7d7e0f910ff4ba1b5e1791038ac98f64dc1818.png"
           },
-          "iou": 0.96126692183849,
+          "iou": 0.9621382142204047,
           "art": "experimental",
           "anima": false
         },
         {
           "id": "alt-b",
           "angles": [
-            -50,
-            33
+            59,
+            36
           ],
           "mirror": true,
-          "geometry": "Ready",
+          "geometry": "Review",
           "scale": 0.898,
           "default": "landscape",
           "formats": [
@@ -2745,57 +2742,59 @@
           "projection": {
             "margins": [
               0.051215277777777776,
-              0.1753472222222222,
+              0.2322048611111111,
               0.05092592592592593,
-              0.17491319444444442
+              0.23177083333333337
             ],
             "landmarks": {
               "head": [
-                0.8692864858025631,
-                0.3363968777816969,
+                0.2766057202720486,
+                0.324683814323106,
                 "in frame"
               ],
               "wrist.L": [
-                0.6889734591044748,
-                0.695670774172427,
+                0.5134566344915176,
+                0.24281924583026016,
                 "in frame"
               ],
               "wrist.R": [
-                0.6028243985178443,
-                0.2777259492834755,
+                0.1253999194436782,
+                0.46934476217983534,
                 "in frame"
               ],
               "foot.L": [
-                0.397532109644337,
-                0.7560750159736873,
+                0.806268548404582,
+                0.5286733294796773,
                 "in frame"
               ],
               "foot.R": [
-                0.1429417056150779,
-                0.7443256929345163,
+                0.8660314365499541,
+                0.7094754196060612,
                 "in frame"
               ],
               "finger3-2.L": [
-                0.6351411924607367,
-                0.7456032083890664,
+                0.49589653343186213,
+                0.3223982884546963,
                 "in frame"
               ],
               "finger3-2.R": [
-                0.6124717105970345,
-                0.21684607951875615,
+                0.07551581201791739,
+                0.43235494900590665,
                 "in frame"
               ]
             },
-            "warnings": []
+            "warnings": [
+              "check palm against torso .L"
+            ]
           },
           "files": {
-            "full": "3dfc30676263d03a4aca1e3dac89ec6332615e937e96fa63d2ece3f0d253d5c0.webp",
-            "card": "85aec9026228d19438bb8ecf41c24ba999d18ef882e9a4f67993fe83fa449e6c.webp",
-            "thumb": "ca1a2d156b9422fc94a2972dd85502d69f78e9e4e6e03dc4cdec5f21b98595da.webp",
-            "rgb": "834d257ef7a4f5e6f429cc188bdbf95e1a1992701bba51721f7ed7d2d5cbe886.png",
-            "outline": "3bfb529c1ea5bc74e6874fecdd27c2b432cd6c98d0fefb85adb35392fdc69732.png"
+            "full": "2df89c1e19822b36a689dd22dbb008545e84137379ae43e2d7421a3d3ffca7d9.webp",
+            "card": "4da907ad9506f94d7e11bf670b41019626022924806d2d8e47177633c07e8cc5.webp",
+            "thumb": "b4be5b8724dde96a3a47f8d8f8240375fcdaab5c2c592f6fa454a5065f281ee6.webp",
+            "rgb": "3dc5dd83088625d9833c0663d5316075eb599541dbe11b376960d363d23c0937.png",
+            "outline": "7b335d3a1553467f23da9c7b3a00d0fc1340a59eaa69023a5671892f4259bdc9.png"
           },
-          "iou": 0.9589107383727612,
+          "iou": 0.9711528904452074,
           "art": "experimental",
           "anima": false
         }
@@ -2804,18 +2803,19 @@
     {
       "id": "graceful-gesture",
       "name": "Graceful Gesture",
-      "revision": 1,
+      "revision": 2,
       "category": "portrait",
       "support": "Both feet",
-      "hands": "Right hand near shoulder",
-      "legs": "Relaxed left knee",
-      "head": "Tilted",
+      "hands": "Right hand near base of neck, left relaxed",
+      "legs": "Bent left knee, weight to right",
+      "head": "Countertilt",
       "mood": "Gentle",
       "risks": [
-        "Hand near cheek in oblique view"
+        "Oblique foreshortening of fingers"
       ],
       "crops": [
         "full-body",
+        "waist",
         "portrait"
       ],
       "recommended": "main",
@@ -2824,84 +2824,7 @@
         {
           "id": "main",
           "angles": [
-            -6,
-            1
-          ],
-          "mirror": true,
-          "geometry": "Ready",
-          "scale": 0.898,
-          "default": "portrait",
-          "formats": [
-            "portrait",
-            "landscape",
-            "mobile",
-            "mobile-native",
-            "desktop",
-            "desktop-native",
-            "fhd",
-            "uhd"
-          ],
-          "projection": {
-            "margins": [
-              0.2608506944444444,
-              0.051215277777777776,
-              0.26041666666666663,
-              0.05092592592592593
-            ],
-            "landmarks": {
-              "head": [
-                0.529737816231337,
-                0.12900049158919624,
-                "in frame"
-              ],
-              "wrist.L": [
-                0.7139185194505165,
-                0.4803001826622309,
-                "in frame"
-              ],
-              "wrist.R": [
-                0.35265756828219214,
-                0.2512296225072037,
-                "in frame"
-              ],
-              "foot.L": [
-                0.5923753495967226,
-                0.8739193337888322,
-                "in frame"
-              ],
-              "foot.R": [
-                0.4742224274641782,
-                0.9055614135872099,
-                "in frame"
-              ],
-              "finger3-2.L": [
-                0.7092490742381727,
-                0.5484350040462134,
-                "in frame"
-              ],
-              "finger3-2.R": [
-                0.4306452414313584,
-                0.21510007360628067,
-                "in frame"
-              ]
-            },
-            "warnings": []
-          },
-          "files": {
-            "full": "7ea4c29d5e3cc127e88cff9caf3ccbafae125253e301a19589b3f3da6363bfaf.webp",
-            "card": "142a62bc7e1a76d2890ec3966c1afc17e76da6802f58fc7fc5276d0d4bb99364.webp",
-            "thumb": "ae118fb0089a6195e71ee360731676be4ac80da832d3c0da843b078dad998377.webp",
-            "rgb": "e695eb7905ecaedf9d3a328da432472e97c727b51d4c03b95aad41678bd2b050.png",
-            "outline": "1f22c0fb3fefd9390a5f75fe2b299c54ca7acc91b74c40ca023372fd73144ffa.png"
-          },
-          "iou": 0.9706852580008175,
-          "art": "experimental",
-          "anima": false
-        },
-        {
-          "id": "alt-a",
-          "angles": [
-            32,
+            7,
             5
           ],
           "mirror": true,
@@ -2920,65 +2843,65 @@
           ],
           "projection": {
             "margins": [
-              0.2990451388888889,
+              0.2881944444444444,
               0.051215277777777776,
-              0.29861111111111116,
+              0.28776041666666663,
               0.05092592592592593
             ],
             "landmarks": {
               "head": [
-                0.5041201838116751,
-                0.12856832690113795,
+                0.5293185593927908,
+                0.12847331496149414,
                 "in frame"
               ],
               "wrist.L": [
-                0.6687255586225784,
-                0.47282792778399535,
+                0.6974706663032446,
+                0.48499465060761565,
                 "in frame"
               ],
               "wrist.R": [
-                0.4476631668798696,
-                0.26119895080157474,
+                0.3787930819622994,
+                0.25162270170365114,
                 "in frame"
               ],
               "foot.L": [
-                0.5814996701517834,
-                0.8695330209976049,
+                0.5545993722349692,
+                0.8697565259504716,
                 "in frame"
               ],
               "foot.R": [
-                0.4441243624183285,
-                0.9027969254158958,
+                0.4710067807434256,
+                0.900391378119015,
                 "in frame"
               ],
               "finger3-2.L": [
-                0.6696602462475255,
-                0.5410863794824422,
+                0.6745544873132442,
+                0.5509684629372898,
                 "in frame"
               ],
               "finger3-2.R": [
-                0.48482187230717133,
-                0.22109355183285828,
+                0.4331599243682567,
+                0.20713617215997346,
                 "in frame"
               ]
             },
             "warnings": []
           },
           "files": {
-            "full": "8f5739aa5cdcf9277274ab904c6527235a6575e0a73d7a473c338fa11e688be9.webp",
-            "card": "550885e1395e02541292c0f04be7fc72ef0140cb792af58cd5b690d618f27e9a.webp",
-            "thumb": "ab4f446f86df16ff81bdf69d9987693148c3c5ca3b960f317178de5658ab8266.webp",
-            "rgb": "0c3a5927428f62b8dae0c95756e64ae1dec7072c81436cb9e44b540f1f846bc1.png",
-            "outline": "2ab704efa518dcd4896efb50f289ca5e8824049b4bbfb74f85687e53c2648a34.png"
+            "full": "f401a06398c5c96dbfdc58d6b81dda3ef820168151007d2615cbb214ec5ecd05.webp",
+            "card": "96aa0f48d73caccf7248e8e19b521efdc321c24681c403b2a6fe38a452cf74c7.webp",
+            "thumb": "13125c9cd5d16c190533df43a4d164acbf3de9ef766a65fd5f4f4b49adad0c24.webp",
+            "rgb": "f5e27f0b1d6879fd45abd6ee5e83808d8f16ca6f9ad5fdf7808b4e194ce36f35.png",
+            "outline": "8d8366ca57fb0a2fbccd8ba925b037ef73fb69f3e95d863b70ca0f51f09d1c0d.png"
           },
-          "iou": 0.9733591389498975,
+          "iou": 0.970570613324791,
           "art": "experimental",
           "anima": false
         },
         {
-          "id": "alt-b",
+          "id": "alt-a",
           "angles": [
-            -40,
+            -17,
             3
           ],
           "mirror": true,
@@ -2997,58 +2920,137 @@
           ],
           "projection": {
             "margins": [
-              0.2782118055555556,
+              0.27734375,
               0.051215277777777776,
-              0.2777777777777778,
+              0.2769097222222222,
               0.05092592592592593
             ],
             "landmarks": {
               "head": [
-                0.5246781580691938,
-                0.12886937165262896,
+                0.5334224085155242,
+                0.12859778006803352,
                 "in frame"
               ],
               "wrist.L": [
-                0.6591624710314671,
-                0.48279601809217043,
+                0.6903390285527996,
+                0.4891895386512281,
                 "in frame"
               ],
               "wrist.R": [
-                0.3031283070220939,
-                0.24945767121063547,
+                0.3248235767402476,
+                0.24552579227573978,
                 "in frame"
               ],
               "foot.L": [
-                0.5510232597464854,
-                0.872603154067656,
+                0.5299767128283426,
+                0.8716004297387118,
                 "in frame"
               ],
               "foot.R": [
-                0.4935488874559094,
-                0.900568195949513,
+                0.47706145516118553,
+                0.9027033229529275,
                 "in frame"
               ],
               "finger3-2.L": [
-                0.6511243906427954,
-                0.5506775388293222,
+                0.659925901571647,
+                0.5544997958181281,
                 "in frame"
               ],
               "finger3-2.R": [
-                0.38955986589940317,
-                0.2143197199821749,
+                0.3996272898843591,
+                0.2032513823438594,
                 "in frame"
               ]
             },
             "warnings": []
           },
           "files": {
-            "full": "d47efc1757d06ead4bdd69e3f2a9a20d69b13b95019b766c0d8cb93f7ef7c5e7.webp",
-            "card": "1ca9cbe24237a39b14a1d6833635eaf5586400522776909082832e56857f1758.webp",
-            "thumb": "0ac1bb76139e2ff7926ee64fc88ee1453297e2cd8e07116e45685ea8fc60b89f.webp",
-            "rgb": "d4fc324bf32e5f38d83ac397c8a3fd3c55a5e7b80df1ab09bc9ba5fdec538264.png",
-            "outline": "eab8ad45f18aae1b902e78df9f56d45fc011baabdf9f517b8f6f32a04a5f8ede.png"
+            "full": "da2589d33c43dd0d9d1b1d0c5f96e19ea39a7b04c69d78694c75014c35e53e57.webp",
+            "card": "cebf4693a516b05c326697c95edca1c60a3c32f008e95e5c90c2bc564566515f.webp",
+            "thumb": "b6f5b22ae6bc43978e7dce6e69b6b6edaeb3c432ccbb12b5c78ab1b9f567f5ec.webp",
+            "rgb": "6316ac7ced32ab3d6df4a9b0b8da14b7cdad6beb042c52e89b5cbc4d4f8c959e.png",
+            "outline": "1bf3e08d4400a6ace1caef7ce41f8864ae0b38d44e9a9e70efee787cd6933c0f.png"
           },
-          "iou": 0.9690681743536809,
+          "iou": 0.973464916166144,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-b",
+          "angles": [
+            39,
+            7
+          ],
+          "mirror": true,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.3376736111111111,
+              0.051215277777777776,
+              0.33723958333333337,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.505352752648447,
+                0.12811474362209432,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.6441789025537252,
+                0.4764549271786436,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.46980614693881306,
+                0.2593765617266222,
+                "in frame"
+              ],
+              "foot.L": [
+                0.5614352159316245,
+                0.8672599205939767,
+                "in frame"
+              ],
+              "foot.R": [
+                0.4597441411808643,
+                0.900787313485956,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.6370166828082288,
+                0.5435148203308802,
+                "possibly hidden"
+              ],
+              "finger3-2.R": [
+                0.4833456266017799,
+                0.21197455791093947,
+                "in frame"
+              ]
+            },
+            "warnings": [
+              "finger3-2.L possibly hidden"
+            ]
+          },
+          "files": {
+            "full": "dac4464ec812deb2007659f39aadc2b52c40a4c6b3210b9a4102449dd5500d79.webp",
+            "card": "95c31857b698150ce56c253a383bb30a90cd62d64ad85afd8a7c8a986c83374e.webp",
+            "thumb": "44bf813715538688be9f786e28c9d3116f9301e8c0b8303f557a6b0864457ccd.webp",
+            "rgb": "08fc37e97b91ffad1536c0a44610de3d4e623042da10119e65971aab550242ea.png",
+            "outline": "965c18f5489c628ab4044fa855177b54c213bde4e819f356acc1f346f1a48b81.png"
+          },
+          "iou": 0.9682717965032105,
           "art": "experimental",
           "anima": false
         }

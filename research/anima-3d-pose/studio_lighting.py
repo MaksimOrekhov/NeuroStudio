@@ -75,10 +75,25 @@ def setup(scene, axis, center, job):
 def supports(job):
     for name, low, high in job["props"]:
         a, b = Vector(low), Vector(high)
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(a + b) / 2)
-        block = bpy.context.object
-        block.dimensions = b - a
-        bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+        if job.get("layer") and name == "Bench":
+            # Clip rear corners of the prop in world space so the finite bench
+            # stays inside the source camera even in three-quarter views.
+            outline = [(-2.2, b.z), (b.x, b.z), (b.x, 0.52),
+                       (1.55, -1.13), (-1.25, -1.13), (-2.2, 0.15)]
+            n = len(outline)
+            data = bpy.data.meshes.new(name)
+            faces = [list(reversed(range(n))), list(range(n, 2 * n))]
+            for i in range(n):
+                j = (i + 1) % n
+                faces.append((i, j, j+n, i+n))
+            data.from_pydata([(x, y, z) for y in (a.y, b.y) for x, z in outline], [], faces)
+            block = bpy.data.objects.new(name, data)
+            bpy.context.scene.collection.objects.link(block)
+        else:
+            bpy.ops.mesh.primitive_cube_add(size=1, location=(a + b) / 2)
+            block = bpy.context.object
+            block.dimensions = b - a
+            bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
         bevel = block.modifiers.new("Edge", "BEVEL")
         bevel.width = 0.035
         bevel.segments = 4

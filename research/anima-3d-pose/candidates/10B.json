@@ -1,0 +1,134 @@
+{
+  "skeleton": {
+    "spine": [
+      -12,
+      16,
+      -14,
+      -21,
+      6
+    ],
+    "legs": {
+      "L": [
+        [
+          0.26,
+          -0.16,
+          1
+        ],
+        [
+          0.35,
+          -1,
+          -0.18
+        ],
+        22,
+        32
+      ],
+      "R": [
+        [
+          0.34,
+          -0.18,
+          1
+        ],
+        [
+          0.06,
+          -1,
+          0.88
+        ],
+        8,
+        41
+      ]
+    },
+    "arms": {
+      "R": {
+        "target": [
+          -0.59,
+          0.66,
+          2.57
+        ],
+        "pole": [
+          -1,
+          -0.5,
+          0.4
+        ],
+        "hand": [
+          0.39,
+          -0.32,
+          1
+        ],
+        "thumb": [
+          1,
+          0,
+          -0.6
+        ]
+      },
+      "L": {
+        "target": [
+          3.03,
+          -0.84,
+          -0.65
+        ],
+        "pole": [
+          1,
+          0.1,
+          -1
+        ],
+        "hand": [
+          0.72,
+          0.025,
+          1
+        ],
+        "thumb": [
+          -1,
+          0,
+          0.4
+        ]
+      }
+    },
+    "clavicle": {
+      "clavicle.L": [
+        -31,
+        6
+      ]
+    },
+    "finger_convergence": 0.76,
+    "roll": 0,
+    "support": {
+      "mode": "seat",
+      "y": -0.843,
+      "contacts": "Bench and left palm",
+      "seatFront": 2.04
+    },
+    "render": {
+      "shader": "violet-v1",
+      "ss": 3,
+      "outline": [
+        181,
+        255,
+        0
+      ],
+      "width": 4,
+      "depth_jump": 34
+    }
+  },
+  "cams": [
+    [
+      13,
+      10
+    ],
+    [
+      -27,
+      8
+    ],
+    [
+      54,
+      9
+    ]
+  ],
+  "hands": "Left palm behind hip, right at thigh",
+  "legs": "Both legs swept sideways",
+  "torso": "Reclining to the left",
+  "head": "Turned",
+  "support": "Bench and left palm",
+  "risks": [
+    "Feet overlap at oblique angle"
+  ]
+}
