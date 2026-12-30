@@ -252,6 +252,11 @@ def geometry(p):
     plane = support["y"]
     if plane is None:
         plane = mesh[:, 1].min()
+    if "seatFront" in support:
+        # Soft compression at the loaded pelvis and palm. Fade beyond the bench.
+        height = mesh[:, 1] - plane
+        blend = np.clip((support["seatFront"] + 0.27 - mesh[:, 2]) / 0.27, 0, 1)
+        mesh[:, 1] += blend * 0.04 * np.logaddexp(0, -height / 0.04)
     if support.get("flatten"):
         mesh[:, 1] = np.where(
             mesh[:, 1] < plane + 0.08,
