@@ -1,0 +1,135 @@
+{
+  "id": "kneeling-turn",
+  "name": "Midnight Onyx",
+  "family": "kneeling",
+  "rig": "default-110@a8bc2d54ff0ac92e78ff71431b1023eda42bf482",
+  "spine": [
+    -5,
+    26,
+    5,
+    92,
+    -4
+  ],
+  "legs": {
+    "L": [
+      [
+        0.22,
+        -1,
+        0.12
+      ],
+      [
+        0.09,
+        -0.02,
+        -1
+      ],
+      7,
+      163
+    ],
+    "R": [
+      [
+        -0.075,
+        -1,
+        0.34
+      ],
+      [
+        -0.11,
+        -0.06,
+        -1
+      ],
+      -9,
+      161
+    ]
+  },
+  "arms": {
+    "L": {
+      "target": [
+        2.15,
+        0.42,
+        -0.07
+      ],
+      "pole": [
+        1,
+        0,
+        -1
+      ],
+      "hand": [
+        0.06,
+        -1,
+        0.21
+      ],
+      "thumb": [
+        0,
+        0,
+        1
+      ]
+    },
+    "R": {
+      "target": [
+        -1.53,
+        1.69,
+        0.32
+      ],
+      "pole": [
+        -1,
+        0,
+        -0.7
+      ],
+      "hand": [
+        0.32,
+        -0.37,
+        1
+      ],
+      "thumb": [
+        0,
+        1,
+        0.25
+      ]
+    }
+  },
+  "clavicle": {},
+  "finger_convergence": 0.57,
+  "roll": 0,
+  "support": {
+    "mode": "knees",
+    "y": -4.075,
+    "contacts": "shins, knees, L hand by thigh, R at waist"
+  },
+  "camera": {
+    "type": "orthographic",
+    "size": [
+      768,
+      1152
+    ],
+    "orientation": "portrait",
+    "azimuth": -133,
+    "elevation": 12,
+    "scale": 0.898,
+    "crop": "center-bounds",
+    "checks": [
+      [
+        90,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tile": [
+      470,
+      660
+    ]
+  },
+  "render": {
+    "shader": "violet-v1",
+    "ss": 3,
+    "outline": [
+      181,
+      255,
+      0
+    ],
+    "width": 4,
+    "depth_jump": 34
+  },
+  "review": "2/2 turn, far elbow lost"
+}

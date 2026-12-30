@@ -1,0 +1,141 @@
+{
+  "id": "standing-raised",
+  "name": "Emerald Satin",
+  "family": "standing",
+  "rig": "default-110@a8bc2d54ff0ac92e78ff71431b1023eda42bf482",
+  "spine": [
+    0,
+    -6,
+    4
+  ],
+  "legs": {
+    "L": [
+      [
+        0.07,
+        -1,
+        0.12
+      ],
+      [
+        0.03,
+        -1,
+        -0.12
+      ],
+      10
+    ],
+    "R": [
+      [
+        -0.18,
+        -1,
+        0.18
+      ],
+      [
+        -0.12,
+        -1,
+        -0.085
+      ],
+      -13
+    ]
+  },
+  "arms": {
+    "L": {
+      "upper": [
+        0.235,
+        -1,
+        -0.1
+      ],
+      "lower": [
+        0.135,
+        -1,
+        0.33
+      ],
+      "hand": [
+        0.012,
+        -1,
+        0.25
+      ],
+      "thumb": [
+        0.38,
+        0,
+        1
+      ]
+    },
+    "R": {
+      "target": [
+        -1.18,
+        6.86,
+        -0.62
+      ],
+      "pole": [
+        -1,
+        0,
+        0.5
+      ],
+      "hand": [
+        1,
+        -0.04,
+        -0.2
+      ],
+      "thumb": [
+        0.1,
+        -1,
+        0
+      ],
+      "exact_lengths": true
+    }
+  },
+  "clavicle": {
+    "clavicle.R": [
+      -24,
+      0
+    ],
+    "shoulder01.R": [
+      -24,
+      0
+    ]
+  },
+  "finger_convergence": 0,
+  "roll": 0,
+  "support": {
+    "mode": "soles",
+    "y": null,
+    "contacts": "both feet, R hand behind head"
+  },
+  "camera": {
+    "type": "orthographic",
+    "size": [
+      768,
+      1152
+    ],
+    "orientation": "portrait",
+    "azimuth": 10,
+    "elevation": 1,
+    "scale": 0.898,
+    "crop": "center-bounds",
+    "checks": [
+      [
+        90,
+        1
+      ],
+      [
+        178,
+        1
+      ]
+    ],
+    "tile": [
+      360,
+      620
+    ]
+  },
+  "render": {
+    "shader": "violet-v1",
+    "ss": 3,
+    "outline": [
+      181,
+      255,
+      0
+    ],
+    "width": 4,
+    "depth_jump": 34
+  },
+  "review": "2/2 gesture, hand hidden"
+}
