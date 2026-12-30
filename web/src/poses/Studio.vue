@@ -21,7 +21,7 @@ watch(
       nextTick(() => el?.focus({ preventScroll: true }));
     }
   },
-  { flush: "sync" },
+  { flush: "pre" },
 );
 function key(e: KeyboardEvent) {
   if (e.key === "Escape") {

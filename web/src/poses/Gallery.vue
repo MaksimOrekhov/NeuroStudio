@@ -38,7 +38,7 @@ function warning(value: string) {
             : "Кисть") +
       " " +
       (key.endsWith(".R") ? "справа" : "слева") +
-      " могут быть скрыты"
+      " · возможно перекрытие"
     );
   if (value.startsWith("balance")) return "Требуется опора";
   if (value.startsWith("check palm")) return "Проверить контакт ладони";
