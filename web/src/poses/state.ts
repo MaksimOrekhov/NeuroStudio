@@ -92,11 +92,12 @@ export function modelConflict(index: number) {
 export const compatible = (v: View) => v.formats.includes(target.value);
 export const url = (v: View, kind: string) => "/poses/" + v.files[kind];
 export const dirty = computed(() => !!studio.work && studio.work.generation !== saved.draft.generation);
-guardPoseEditor(() => {
+function confirmExit() {
   const original = studio.gallery ? studio.selection : active.value.choice;
   return studio.conflict || (!dirty.value && (!studio.edit || JSON.stringify(studio.edit) === JSON.stringify(original))) ||
     window.confirm("Выйти без применения? Несохранённые изменения серии и композиции будут потеряны.");
-});
+}
+guardPoseEditor(confirmExit);
 function conflict() {
   studio.conflict = true;
   toast("Черновик изменён в другом окне. Обновите страницу.");
@@ -253,6 +254,7 @@ export function openSeries() {
   go("poses");
 }
 export function finish(apply: boolean) {
+  if (!apply && !confirmExit()) return;
   if (apply && studio.work) {
     if (studio.conflict || scenes.value.some(({ choice }) => choice &&
       (choice.profile !== target.value || !resolve(pack.value, choice)))) return;

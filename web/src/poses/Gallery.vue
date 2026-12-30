@@ -18,7 +18,7 @@ import {
   url,
   compatible,
 } from "./state";
-import { choose, resolve, matches, title, category, profiles, type Pose } from "./core";
+import { supports, choose, resolve, matches, title, category, profiles, type Pose } from "./core";
 import Icon from "./Icon.vue";
 import Print from "./Print.vue";
 import Angles from "./Angles.vue";
@@ -113,14 +113,19 @@ function pick(p: Pose) {
   technical.value = "full";
   panel.value = true;
 }
+const candidates = computed(() => results.value.flatMap(p => p.views.flatMap(v => {
+  const profile = s.work ? target.value : (s.profile as keyof typeof profiles || target.value);
+  if ((s.profile && s.profile !== profile) || (s.angle && v.id !== s.angle) ||
+      !supports(v, profile) || broken.has(url(v, "full"))) return [];
+  return [{ p, v, profile }];
+})));
 function random() {
-  const options = results.value.filter((p) => p.views.some(compatible));
-  const p = options[Math.floor(Math.random() * options.length)];
-  if (p) {
-    pick(p);
-    const v = p.views.find(compatible)!;
-    s.selection = choose(pack.value, p, target.value, v, s.work ? active.value.choice : undefined);
-  }
+  const pair = candidates.value[Math.floor(Math.random() * candidates.value.length)];
+  if (!pair) return;
+  const previous = s.selection ?? active.value.choice;
+  s.selection = choose(pack.value, pair.p, pair.profile, pair.v, previous);
+  technical.value = "full";
+  panel.value = true;
 }
 const incompatible = computed(() => s.work && s.selection?.profile !== target.value);
 onMounted(() => {
@@ -200,9 +205,10 @@ watch(
         <label><input type="checkbox" v-model="s.compatible" /> Подходит для {{ profiles[target].name }}</label>
         <button class="btn" @click="reset">Сбросить</button>
       </details>
-      <button class="btn" @click="random" :disabled="!results.some((p) => p.views.some(compatible))">
+      <button class="btn" @click="random" :disabled="!candidates.length">
         <Icon name="swap" />Случайная
       </button>
+      <small v-if="!candidates.length">Нет совместимых ракурсов. Измените фильтры или формат.</small>
     </aside>
     <div class="ps-grid" ref="grid">
       <article v-for="p in results" :key="p.id" @mouseleave="leave(p)"
