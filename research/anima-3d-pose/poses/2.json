@@ -1,0 +1,140 @@
+{
+  "id": "seated-cross",
+  "name": "Ruby Velvet",
+  "family": "seated",
+  "rig": "default-110@a8bc2d54ff0ac92e78ff71431b1023eda42bf482",
+  "spine": [
+    5,
+    8,
+    -14,
+    -27,
+    1
+  ],
+  "legs": {
+    "L": [
+      [
+        -0.02,
+        -0.16,
+        1
+      ],
+      [
+        -0.13,
+        -1,
+        -0.19
+      ],
+      14,
+      18
+    ],
+    "R": [
+      [
+        0.52,
+        0.47,
+        1
+      ],
+      [
+        0.52,
+        -1,
+        0.92
+      ],
+      4,
+      27
+    ]
+  },
+  "arms": {
+    "R": {
+      "target": [
+        0.34,
+        2.26,
+        2.71
+      ],
+      "pole": [
+        -1,
+        -0.5,
+        0.4
+      ],
+      "hand": [
+        0.59,
+        -0.12,
+        1
+      ],
+      "thumb": [
+        1,
+        0,
+        -0.6
+      ]
+    },
+    "L": {
+      "target": [
+        2.73,
+        -0.84,
+        0.5
+      ],
+      "pole": [
+        1,
+        0.1,
+        -1
+      ],
+      "hand": [
+        0.77,
+        0.04,
+        1
+      ],
+      "thumb": [
+        -1,
+        0,
+        0.4
+      ]
+    }
+  },
+  "clavicle": {
+    "clavicle.L": [
+      -31,
+      6
+    ]
+  },
+  "finger_convergence": 0.57,
+  "roll": 0,
+  "support": {
+    "mode": "seat",
+    "y": -1.043,
+    "contacts": "pelvis and L hand on seat, L foot below, R hand by knee"
+  },
+  "camera": {
+    "type": "orthographic",
+    "size": [
+      768,
+      1152
+    ],
+    "orientation": "portrait",
+    "azimuth": 22,
+    "elevation": 12,
+    "scale": 0.898,
+    "crop": "center-bounds",
+    "checks": [
+      [
+        90,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tile": [
+      470,
+      660
+    ]
+  },
+  "render": {
+    "shader": "violet-v1",
+    "ss": 3,
+    "outline": [
+      181,
+      255,
+      0
+    ],
+    "width": 4,
+    "depth_jump": 34
+  },
+  "review": "2/2 leg crossing, 1/2 hand at knee"
+}
