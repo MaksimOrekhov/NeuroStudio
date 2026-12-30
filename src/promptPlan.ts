@@ -10,6 +10,7 @@ import { CUSTOM_FRAMES } from "./custom.ts";
 import { MAX_FRAMES, isModelId, type ImageModelId } from "./imageModels.ts";
 
 export interface Frame {
+  sceneId?: string;
   intent?: Intent;
   outfitId?: string | null;
   heroine?: string;
