@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { studio as s, editing, apply, back, target, pack, broken, url } from "./state";
-import { profiles, matches, preferred, setView, choose, title, warnings, type Profile, type Pose } from "./core";
+import { profiles, matches, preferred, setView, crop, choose, title, warnings, type Profile, type Pose } from "./core";
 import Icon from "./Icon.vue";
 import Print from "./Print.vue";
 import Angles from "./Angles.vue";
@@ -21,7 +21,7 @@ const poses = computed(() =>
   ),
 );
 const mobile = computed(() => c.value.profile === "mobile");
-const alert = computed(() => warnings(view.value, c.value, mobile.value && narrow.value));
+const alert = computed(() => warnings(view.value, c.value, mobile.value && narrow.value, clock.value));
 const mismatch = computed(() => !!s.work && c.value.profile !== target.value);
 function change(id: Profile) {
   if (!view.value.formats.includes(id)) {
@@ -60,7 +60,7 @@ function start(e: PointerEvent) {
 function move(e: PointerEvent) {
   if (!drag || drag.id !== e.pointerId) return;
   const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
-  const clamp = (n: number) => Math.max(-0.8, Math.min(0.8, n));
+  const clamp = (n: number) => Math.max(-1, Math.min(1, n));
   c.value.x = clamp(drag.dx + (e.clientX - drag.x) / box.width);
   c.value.y = clamp(drag.dy + (e.clientY - drag.y) / box.height);
 }
@@ -113,6 +113,7 @@ function move(e: PointerEvent) {
         <div
           class="ps-paper"
           :style="{ '--ratio': profile.output[0] / profile.output[1], transform: 'scale(' + zoom / 100 + ')' }"
+          :class="{ technical: kind !== 'full' }"
           @pointerdown="start"
           @pointermove="move"
           @lostpointercapture="drag = null"
@@ -148,7 +149,7 @@ function move(e: PointerEvent) {
               aria-label="Масштаб манекена"
               type="range"
               min=".4"
-              max="2.5"
+              max="3"
               step=".01"
               v-model.number="c.zoom"
             />{{ Math.round(c.zoom * 100) }} %
@@ -164,6 +165,11 @@ function move(e: PointerEvent) {
             <Icon name="mirror" />Отразить</button
           ><button class="btn ps-flex" @click="center()"><Icon name="center" />По центру</button>
         </div>
+        <div v-if="editing.p.crops.includes('waist') && (mobile || c.profile === 'portrait')" class="segments presets">
+          <button @click="crop(view, c, 1)">В рост</button>
+          <button @click="crop(view, c, 1.86)">По пояс</button>
+          <button @click="crop(view, c, 3)">Портрет</button>
+        </div>
         <template v-if="mobile">
           <label class="ps-row"
             >Зона часов<span class="ps-flex" /><input type="checkbox" class="switch" v-model="clock"
@@ -171,6 +177,11 @@ function move(e: PointerEvent) {
           <div class="segments">
             <button :aria-pressed="!narrow" @click="narrow = false">9:16</button
             ><button :aria-pressed="narrow" @click="narrow = true">9:19.5</button>
+          </div>
+          <div class="segments presets" aria-label="Свободное пространство сверху">
+            <button v-for="(label, i) in ['Компактный', 'Стандартный', 'Свободный', 'Увеличенный']"
+              :key="label" :title="label" :aria-pressed="c.top === (20 + 5 * i) / 100"
+              @click="c.top = (20 + 5 * i) / 100">{{ 20 + i * 5 }}%</button>
           </div>
           <label class="ps-row"
             >Верх<input
@@ -185,14 +196,14 @@ function move(e: PointerEvent) {
           >
         </template>
         <div v-if="c.profile === 'desktop'" class="segments">
-          <button @click="center(-0.23)">Слева</button><button @click="center()">Центр</button
-          ><button @click="center(0.23)">Справа</button>
+          <button v-for="(label, i) in ['Слева', 'Центр', 'Справа']" :key="label"
+            :aria-pressed="c.x === (i - 1) * .23" @click="center((i - 1) * .23)">{{ label }}</button>
         </div>
         <details>
           <summary>Смещение и направляющие</summary>
           <label v-for="axis in ['x', 'y'] as const" :key="axis"
             >{{ axis.toUpperCase() }}
-            <input type="range" v-model.number="c[axis]" min="-.8" max=".8" step=".01" />{{
+            <input type="range" v-model.number="c[axis]" min="-1" max="1" step=".01" />{{
               Math.round(c[axis] * 100)
             }}
             %</label
@@ -205,7 +216,7 @@ function move(e: PointerEvent) {
           </select>
         </details>
         <small
-          >Первый проход и карта {{ profile.control.join(" × ") }} · выход {{ profile.output.join(" × ") }} ·
+          >Первый проход {{ profile.control.join(" × ") }} · карта {{ profiles[view.default].control.join(" × ") }} · выход {{ profile.output.join(" × ") }} ·
           только примерка</small
         >
         <p role="status" v-if="notice || alert || mismatch">
@@ -302,6 +313,14 @@ h3 {
   container-type: inline-size;
   border: 1px solid var(--line-2);
 }
+.ps-paper {
+  background: radial-gradient(ellipse at 50% 45%, #41424d, #24252e 76%, #1c1d26);
+}
+.ps-paper.technical { background: black; }
+.ps-paper:not(:active) :deep(.mapped img) {
+  transition: left .14s ease, top .14s ease, width .14s ease, height .14s ease;
+}
+.ps-tools .presets button { padding: .48em .2em; }
 .ps-paper:active {
   cursor: grabbing;
 }
@@ -337,7 +356,7 @@ h3 {
   position: absolute;
   inset: 0 auto 0 0;
   width: 20%;
-  background: #a99bff11;
+  background: repeating-linear-gradient(135deg, #a99bff0a 0 8px, #a99bff18 8px 9px), #a99bff0d;
   border-right: 1px dashed var(--accent-2);
   padding: 1em;
   font-size: 2cqw;

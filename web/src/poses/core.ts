@@ -120,8 +120,8 @@ export function validChoice(c: Choice) {
     Number.isSafeInteger(c.revision) && c.revision > 0 && Number.isSafeInteger(c.version) && c.version > 0 &&
     (c.mobileTop === undefined || (Number.isFinite(c.mobileTop) && c.mobileTop >= 0 && c.mobileTop <= 0.5)) &&
     Object.hasOwn(profiles, c.profile) && typeof c.mirror === "boolean" &&
-    [c.zoom, c.x, c.y, c.top].every(Number.isFinite) && c.zoom >= 0.4 && c.zoom <= 2.5 &&
-    Math.max(Math.abs(c.x), Math.abs(c.y)) <= 0.8 && c.top >= 0 && c.top <= 0.5;
+    [c.zoom, c.x, c.y, c.top].every(Number.isFinite) && c.zoom >= 0.4 && c.zoom <= 3 &&
+    Math.max(Math.abs(c.x), Math.abs(c.y)) <= 1 && c.top >= 0 && c.top <= 0.5;
 }
 export function clearAssignments(d: Draft) {
   for (const s of d.scenes) {
@@ -246,7 +246,14 @@ export function layout(v: View, c: Choice) {
   const corners = [point(l, t), point(1 - r, 1 - b)];
   return { style, point, corners };
 }
-export function warnings(v: View, c: Choice, narrow: boolean) {
+export function crop(v: View, c: Choice, zoom: number) {
+  c.zoom = zoom;
+  c.x = c.y = 0;
+  if (zoom === 1 || (c.profile === "mobile" && c.top)) return;
+  const { corners } = layout(v, c);
+  c.y = Math.min(1, Math.max(-1, .055 - corners[0][1]));
+}
+export function warnings(v: View, c: Choice, narrow: boolean, clock = true) {
   const { corners, point } = layout(v, c);
   const edge = narrow ? (1 - 1182 / 1440) / 2 : 0;
   const outside = ([x, y]: number[]) => x < edge || x > 1 - edge || y < 0 || y > 1;
@@ -255,7 +262,13 @@ export function warnings(v: View, c: Choice, narrow: boolean) {
   for (const [key, [x, y]] of Object.entries(v.projection.landmarks)) {
     const pos = point(x, y);
     if (outside(pos)) list.add(key === "head" ? "голова" : key.startsWith("foot") ? "стопы" : "кисти");
-    if (key === "head" && c.profile === "mobile" && pos[1] < c.top) list.add("Лицо в зоне часов");
+    if (key === "head" && c.profile === "mobile" && clock) {
+      // The landmark is at the base of the head. Include the projected forehead.
+      const crown = corners[0][1];
+      if (pos[1] >= .11 && crown < .217 && Math.abs(pos[0] - .5) < .31) list.add("Лицо в зоне часов");
+    }
   }
+  if (c.profile === "desktop" && corners.some(([x]) => c.x < 0 ? x > .8 : x < .2))
+    list.add("Силуэт в зоне значков");
   return [...list].join(" · ");
 }

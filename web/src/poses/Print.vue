@@ -24,10 +24,7 @@ const src = computed(() => url(props.view, props.kind));
 .technical {
   background: #000;
 }
-.mapped:not(.technical) img {
-  mask-image:
-    linear-gradient(to right, transparent, #000 3%, #000 97%, transparent),
-    linear-gradient(to bottom, transparent, #000 3%, #000 97%, transparent);
-  mask-composite: intersect;
+.mapped:not(.technical) {
+  background: transparent;
 }
 </style>
