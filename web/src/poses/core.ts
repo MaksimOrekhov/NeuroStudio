@@ -1,0 +1,214 @@
+export const profiles = {
+  portrait: { name: "X • Портрет", control: [768, 1152], output: [1536, 2304] },
+  landscape: { name: "X • Альбом", control: [1152, 768], output: [2304, 1536] },
+  mobile: { name: "Mobile", control: [720, 1280], output: [1440, 2560] },
+  desktop: { name: "Desktop", control: [1280, 720], output: [2560, 1440] },
+} as const;
+export type Profile = keyof typeof profiles;
+export type View = {
+  id: string;
+  angles: number[];
+  mirror: boolean;
+  scale: number;
+  geometry: string;
+  art: string;
+  anima: boolean;
+  formats: string[];
+  default: Profile;
+  files: Record<string, string>;
+  projection: { margins: number[]; landmarks: Record<string, [number, number, string]>; warnings: string[] };
+};
+export type Pose = {
+  id: string;
+  name: string;
+  revision: number;
+  category: string;
+  support: string;
+  art: string;
+  crops: string[];
+  recommended: string;
+  views: View[];
+  risks: string[];
+};
+export type Catalog = { id: string; version: number; poses: Pose[] };
+export type Choice = {
+  pose: string;
+  revision: number;
+  view: string;
+  profile: Profile;
+  zoom: number;
+  x: number;
+  y: number;
+  mirror: boolean;
+  top: number;
+  pack: string;
+  version: number;
+};
+export type Scene = { id: string; locked: boolean; choice?: Choice };
+export type Draft = { scenes: Scene[]; count: number; generation: number };
+export const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+export const names: Record<string, string> = {
+  "standing-raised": "Рука за головой",
+  "seated-cross": "Скрещённые ноги",
+  "kneeling-turn": "На коленях с поворотом",
+  "side-recline": "Лёжа на боку",
+  "weight-shift": "Контрапост",
+  "floor-recline": "Сидя на полу",
+  "wall-rest": "С опорой на стену",
+  "prone-rest": "На предплечьях",
+  "elegant-walk": "Элегантный шаг",
+  "side-seat": "На краю банкетки",
+  dreaming: "Мечтательность",
+  "graceful-gesture": "Изящный жест",
+};
+export const title = (p: Pose) => names[p.id] || p.name;
+export const category: Record<string, string> = {
+  all: "Все позы",
+  favorite: "Избранное",
+  standing: "Стоя",
+  chair: "Сидя",
+  floor: "На полу",
+  kneeling: "На коленях",
+  lying: "Лёжа",
+  wall: "С опорой",
+  motion: "В движении",
+  portrait: "Портретные",
+};
+export const viewTitle = (v: View) =>
+  v.id === "main" ? "Основной" : (v.angles[0] > 0 ? "Вправо " : "Влево ") + Math.abs(v.angles[0]) + "°";
+export function matches(p: Pose, query: string, group: string, stars: string[]) {
+  return (
+    (group === "all" || (group === "favorite" ? stars.includes(p.id) : group === p.category)) &&
+    [title(p), p.name, p.id, category[p.category]].join(" ").toLowerCase().includes(query.trim().toLowerCase())
+  );
+}
+export function resize(d: Draft, n: number) {
+  if (!Number.isInteger(n) || n < 1 || n > 16) throw Error("Размер серии");
+  while (d.scenes.length < n) d.scenes.push({ id: crypto.randomUUID(), locked: false });
+  d.count = n;
+}
+export function blank(n: number) {
+  const d: Draft = { scenes: [], count: n, generation: 0 };
+  resize(d, n);
+  return d;
+}
+export function free(d: Draft) {
+  for (const s of d.scenes) {
+    delete s.choice;
+    s.locked = false;
+  }
+  d.generation++;
+}
+export function assign(d: Draft, id: string, c?: Choice) {
+  const scene = d.scenes.slice(0, d.count).find((s) => s.id === id);
+  if (!scene) throw Error("Кадр больше недоступен");
+  if (c) scene.choice = copy(c);
+  else delete scene.choice;
+  scene.locked = !!c;
+  d.generation++;
+}
+export function choose(pack: Catalog, p: Pose, profile?: Profile): Choice {
+  const v = p.views.find((v) => v.id === p.recommended)!;
+  const target = profile ?? v.default;
+  return {
+    pose: p.id,
+    revision: p.revision,
+    view: v.id,
+    profile: target,
+    x: 0,
+    y: 0,
+    zoom: 1,
+    top: target === "mobile" ? 0.25 : 0,
+    mirror: false,
+    pack: pack.id,
+    version: pack.version,
+  };
+}
+export function resolve(pack: Catalog, c?: Choice) {
+  if (!c || pack.id !== c.pack || pack.version !== c.version) return;
+  const p = pack.poses.find((p) => p.id === c.pose && p.revision === c.revision);
+  const v = p?.views.find((v) => v.id === c.view);
+  if (
+    !p ||
+    !v ||
+    !Object.hasOwn(profiles, c.profile) ||
+    !v.formats.includes(c.profile) ||
+    !["Ready", "Review"].includes(v.geometry) ||
+    ![v.art, p.art].every((a) => ["experimental", "accepted"].includes(a)) ||
+    typeof c.mirror !== "boolean" ||
+    (c.mirror && !v.mirror) ||
+    ![c.zoom, c.x, c.y, c.top].every(Number.isFinite) ||
+    c.zoom < 0.4 ||
+    c.zoom > 2.5 ||
+    Math.max(Math.abs(c.x), Math.abs(c.y)) > 0.8 ||
+    c.top < 0 ||
+    c.top > 0.5
+  )
+    return;
+  return { p, v };
+}
+export function validate(data: Catalog) {
+  const ids = new Set<string>();
+  if (!data.id || !Number.isInteger(data.version) || !Array.isArray(data.poses)) throw Error();
+  for (const p of data.poses) {
+    if (
+      !p.id ||
+      ids.has(p.id) ||
+      !p.name ||
+      !p.views.some((v) => v.id === p.recommended) ||
+      new Set(p.views.map((v) => v.id)).size !== p.views.length
+    )
+      throw Error();
+    ids.add(p.id);
+    for (const v of p.views) {
+      if (
+        !v.formats.includes(v.default) ||
+        !Object.hasOwn(profiles, v.default) ||
+        v.projection.margins.length !== 4 ||
+        !v.projection.landmarks.head ||
+        !["thumb", "card", "full", "rgb", "outline"].every((k) => /^[a-f0-9]{64}\.(webp|png)$/.test(v.files[k]))
+      )
+        throw Error();
+    }
+  }
+  return data;
+}
+// One affine transform for the three source rasters. The normalized bounding box
+// is measured by the offline technical renderer, before any crop or mirroring.
+export function layout(v: View, c: Choice) {
+  const [w, h] = profiles[c.profile].control;
+  const [sw, sh] = profiles[v.default].control;
+  const [l, t, r, b] = v.projection.margins;
+  const bw = sw * (1 - l - r),
+    bh = sh * (1 - t - b);
+  const top = c.profile === "mobile" ? c.top : 0;
+  const fit = Math.min(w / bw, h / bh) * v.scale;
+  const scale = (top ? Math.min(fit, (h * (1 - top - (1 - v.scale) / 2)) / bh) : fit) * c.zoom;
+  const cx = 0.5 + c.x,
+    cy = (top ? top + (bh * scale) / (2 * h) : 0.5) + c.y;
+  const width = (sw * scale) / w,
+    height = (sh * scale) / h;
+  const point = (x: number, y: number) => [cx + (x - 0.5) * width * (c.mirror ? -1 : 1), cy + (y - 0.5) * height];
+  const style = {
+    left: (cx - width / 2) * 100 + "%",
+    top: (cy - height / 2) * 100 + "%",
+    width: width * 100 + "%",
+    height: height * 100 + "%",
+    transform: c.mirror ? "scaleX(-1)" : "none",
+  };
+  const corners = [point(l, t), point(1 - r, 1 - b)];
+  return { style, point, corners };
+}
+export function warnings(v: View, c: Choice, narrow: boolean) {
+  const { corners, point } = layout(v, c);
+  const edge = narrow ? (1 - 1182 / 1440) / 2 : 0;
+  const outside = ([x, y]: number[]) => x < edge || x > 1 - edge || y < 0 || y > 1;
+  const list = new Set<string>();
+  if (corners.some(outside)) list.add("Силуэт обрезан");
+  for (const [key, [x, y]] of Object.entries(v.projection.landmarks)) {
+    const pos = point(x, y);
+    if (outside(pos)) list.add(key === "head" ? "голова" : key.startsWith("foot") ? "стопы" : "кисти");
+    if (key === "head" && c.profile === "mobile" && pos[1] < c.top) list.add("Лицо в зоне часов");
+  }
+  return [...list].join(" · ");
+}

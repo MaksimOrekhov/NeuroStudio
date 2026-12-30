@@ -46,7 +46,7 @@ import { blank, buildStartRequest, compositionGuided, defaultForm } from "./requ
 
 import { PLANNER_KEY, restorePlanner, recommendedPlanner, generationSettings, restoreGeneration, SETTINGS_KEY } from "./settings";
 
-export type View = "create" | "library" | "activity" | "settings";
+export type View = "create" | "library" | "poses" | "activity" | "settings";
 
 export type SettingsSection = "generation" | "models" | "codex" | "personal" | "publishing" | "experimental";
 export const ui = reactive({
