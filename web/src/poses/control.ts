@@ -23,14 +23,34 @@ export function candidates(pack: Catalog, s: Control) {
   if (s.profile !== "portrait" && s.profile !== "landscape") return [];
   return pack.poses.filter(p => p.art === "accepted" && p.views.some(v => eligible(v, s)));
 }
+// A lock protects the choice. It does not change the provenance of that choice.
+export function seriesMode(rows: Scene[]): Control["mode"] {
+  const locked = rows.some(r => r.locked);
+  if (locked) return rows.every(r => r.locked) ? "manual" : "mixed";
+  if (!rows.some(r => r.origin === "auto")) return "manual";
+  return rows.some(r => r.origin === "manual") ? "mixed" : "auto";
+}
+export function migrateOrigins(rows: Scene[], seed?: number) {
+  for (const row of rows) {
+    if (!row.choice) {
+      row.locked = false;
+      delete row.origin;
+      delete row.selectionSeed;
+      delete row.reason;
+    } else if (row.origin === undefined) {
+      // Old unlocked rows in a seeded draft must pass strict Auto validation.
+      row.origin = !row.locked && Number.isSafeInteger(seed) ? "auto" : "manual";
+      if (row.origin === "auto") row.selectionSeed = seed;
+    }
+  }
+}
 export function checkControl(pack: Catalog, s: Control, models: readonly string[]) {
   if (!s || !["portrait", "landscape"].includes(s.profile) || !["manual", "auto", "mixed"].includes(s.mode) ||
     !["recommended", "rgb", "outline"].includes(s.method) || !Array.isArray(s.rows) ||
     s.rows.length !== models.length || models.length < 1 || models.length > 4 ||
     (s.repeats !== undefined && typeof s.repeats !== "boolean"))
     atFrame(0, "Проверьте режим, формат X и число активных сцен (1–4).");
-  if (s.mode !== "manual" && (s.algorithm !== algorithm || !Number.isSafeInteger(s.seed) || s.seed! < 0))
-    atFrame(0, "Подберите позы заново для текущей версии алгоритма.");
+  if (s.mode === "mixed" && !s.rows.some(r => r?.locked)) atFrame(0,"Закрепите ручной кадр или заполните свободные кадры заново.");
   const ids = new Set<string>();
   const used = new Set(s.rows.filter(r => r?.locked).map(r => r.choice?.pose));
   s.rows.forEach((row, i) => {
@@ -52,14 +72,23 @@ export function checkControl(pack: Catalog, s: Control, models: readonly string[
     if (!item || typeof c.profile !== "string" || c.top !== 0 || !/^[a-f0-9]{64}\.png$/.test(item.v.files[methodOf(s)]))
       return atFrame(i, "Проверьте ревизию, ракурс, карту, формат, зеркало и кадрирование.");
     const { p, v } = item;
-    const automatic = s.mode !== "manual" && !row.locked;
+    // The pre-R1 Manual contract did not have an origin. Never infer Auto from display text.
+    if (row.origin !== undefined && row.origin !== "manual" && row.origin !== "auto")
+      atFrame(i, "Неизвестный источник назначения.");
+    const automatic = row.origin === "auto";
+    if (s.mode !== "manual" && !row.locked && !automatic)
+      atFrame(i, "Свободный кадр требует подбора. Закрепите вручную или подберите заново.");
+    if (automatic && (s.algorithm !== algorithm || !Number.isSafeInteger(s.seed) || s.seed! < 0 ||
+        !Number.isSafeInteger(row.selectionSeed) || row.selectionSeed! < 0))
+      atFrame(i, "Подберите позы заново для текущей версии алгоритма.");
     if (automatic) {
       if (p.art !== "accepted" || !eligible(v, s) || layout(v, c).corners.some(pair => pair.some(x => x < 0 || x > 1)) || c.zoom !== 1 || c.x || c.y || c.mirror)
         atFrame(i, "Нет допуска Auto для этой позы, композиции или ракурса.");
-      if (used.has(p.id) && !s.repeats) atFrame(i, "Разрешите повторы или выберите другую позу.");
+      if (!row.locked && used.has(p.id) && !s.repeats) atFrame(i, "Разрешите повторы или выберите другую позу.");
       used.add(p.id);
     }
   });
+  if (seriesMode(s.rows) !== s.mode) atFrame(0, "Режим серии не соответствует назначениям.");
 }
 function tie(key: string) {
   let n = 2166136261;
@@ -124,10 +153,10 @@ export function selectSeries(pack: Catalog, s: Control, models: readonly string[
     !angles.has(v.angles[0]) ? "новый угол" : "совместимый угол",
     themes[p.category]?.test(theme) ? "по теме" : "",
     history.slice(0, 16).some(h => h.pose === p.id) ? "уже использована недавно" : ""].filter(Boolean).join(" · ");
-    rows[i] = { id: rows[i].id, locked: false, choice: choose(pack, p, s.profile, v), reason };
+    rows[i] = { id: rows[i].id, locked: false, origin: "auto", selectionSeed: s.seed, choice: choose(pack, p, s.profile, v), reason };
     angles.add(v.angles[0]);
   }
-  checkControl(pack, { ...s, rows }, models);
+  checkControl(pack, { ...s, mode: seriesMode(rows), rows }, models);
   return rows;
 }
 export function visible(v: View, c: Choice) {

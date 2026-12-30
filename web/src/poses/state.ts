@@ -1,6 +1,6 @@
 import { computed, reactive, ref, watch, shallowRef } from "vue";
 import { resolveComposition } from "../../../src/composition";
-import { algorithm, candidates, checkControl, selectSeries, type Control, type RecentPose } from "./control";
+import { seriesMode, migrateOrigins, algorithm, candidates, checkControl, selectSeries, type Control, type RecentPose } from "./control";
 import { app, order, form, go, guardPoseEditor, assigned, ui, toast } from "../store";
 import {
   blank,
@@ -36,7 +36,7 @@ function read(): Saved {
     if (data && validDraft(data.draft) && Array.isArray(data.stars) &&
       data.stars.every((id: unknown) => typeof id === "string")) {
       data.manual = data.manual === true && hasAssignments(data.draft);
-      for (const row of data.draft.scenes) if (!row.choice) row.locked = false;
+      migrateOrigins(data.draft.scenes,data.draft.seed);
       if (!validChoice(data.selection)) delete data.selection;
       return data;
     }
@@ -210,6 +210,7 @@ function restoreSession() {
     )
       return;
     if (x.work && (!validDraft(x.work) || x.work.generation < x.generation)) return;
+    if (x.work) migrateOrigins(x.work.scenes,x.work.seed);
     if (!(x.work ?? saved.draft).scenes.some((row: Scene) => row.id === x.active)) return;
     Object.assign(studio, {
       work: x.work,
@@ -317,11 +318,14 @@ export function usePrefix(){ confirmed.value=stamp.value; notice.value=""; }
 export const mismatch=computed(()=>(saved.manual || !!notice.value) && saved.draft.count!==form.frames && confirmed.value!==stamp.value);
 function request(d:Draft,n:number):Control {
   const rows=d.scenes.slice(0,Math.min(n,d.count));
-  const automatic=rows.some(r=>!r.locked && r.reason);
-  return {mode:automatic?(rows.some(r=>r.locked)?"mixed":"auto"):"manual",
+  const automatic=rows.some(r=>r.origin==="auto");
+  return {mode:seriesMode(rows),
     method:saved.method??"recommended",profile:target.value as Control["profile"],
     ...(automatic?{seed:d.seed,algorithm,repeats:!!saved.repeats}:{}),rows};
 }
+export const activeMode=computed(()=>saved.manual?request(saved.draft,form.frames).mode:"free");
+export const editorMode=computed(()=>seriesMode(scenes.value.slice(0,form.frames)));
+export const modeLabel={manual:"Manual",auto:"Auto 3D",mixed:"Mixed",free:"Free"};
 export const available=computed(()=>candidates(pack.value,request(draft.value,draft.value.count)).length);
 export function fill(){
   notice.value="";

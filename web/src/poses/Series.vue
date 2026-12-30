@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onBeforeUnmount } from "vue";
 import {
-  enabled, fill, notice, available,
+  enabled, fill, notice, available, editorMode, modeLabel,
   studio as s,
   broken,
   url,
@@ -84,7 +84,7 @@ onBeforeUnmount(() => {
         </option>
       </select>
       <small
-        >{{ enabled && scenes.some(r=>r.reason && !r.locked) ? (count?"Mixed":"Auto 3D") : count === draft.count ? "Manual" : count ? "Mixed" : "Черновик" }} · {{ profiles[target].name }}</small
+        >{{ enabled ? modeLabel[editorMode] : count === draft.count ? "Manual" : count ? "Mixed" : "Черновик" }} · {{ profiles[target].name }}</small
       >
       <span v-if="dirty" class="ps-pending" role="status">Не применено</span>
       <span class="ps-flex" />

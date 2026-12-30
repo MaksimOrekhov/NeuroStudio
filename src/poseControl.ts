@@ -83,9 +83,9 @@ export async function prepareMaps(s: Control, check = () => { }, read = (name: s
       }
       const sha = digest(png);
       const snapshot: Snapshot = {
-        scene: { id: row.id, choice: structuredClone(c), locked: row.locked }, family: p.category, framing: framing(c) ?? "partial",
+        scene: { id: row.id, choice: structuredClone(c), locked: row.locked, origin: row.origin ?? "manual", ...(row.origin==="auto"?{selectionSeed:row.selectionSeed}:{}) }, family: p.category, framing: framing(c) ?? "partial",
         mode: s.mode, profile: s.profile, method, adapter: adapters[method], strength: 1, start: 0, end: 1, source, size, sourceSha, sha, image: mapFile(sha),
-        ...(s.mode !== "manual" ? { algorithm: s.algorithm, seed: s.seed, repeats: s.repeats } : {})
+        ...(s.mode !== "manual" || row.origin==="auto" ? { algorithm: s.algorithm, seed: s.seed, repeats: s.repeats } : {})
       };
       result.push({ snapshot, png });
     } catch (e) { atFrame(i, "Ошибка управляющей карты. " + (e as Error).message); }

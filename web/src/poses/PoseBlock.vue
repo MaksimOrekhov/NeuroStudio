@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { studio, saved, manualCount, clearSeries, openSeries, setFree, target } from "./state";
 import { form } from "../store";
-import { enabled, available, fill, launch, mismatch, usePrefix, notice } from "./state";
+import { activeMode, enabled, available, fill, launch, mismatch, usePrefix, notice } from "./state";
 import { profiles } from "./core";
 const total = computed(() => saved.draft.scenes.filter(s => s.choice).length);
 const mode = computed(() =>
@@ -20,8 +20,8 @@ const mode = computed(() =>
     <select v-if="form.resolutionProfile==='standard'" aria-label="Формат Pose Studio" :value="target" @change="saved.profile=($event.target as HTMLSelectElement).value as 'portrait'|'landscape';notice=''">
       <option value="portrait">X · Портрет</option><option value="landscape">X · Альбом</option>
     </select>
-    <button class="btn ps-open" type="button" :disabled="studio.conflict" :aria-pressed="launch.control?.mode==='manual'" @click="openSeries">Manual · {{manualCount}}/{{saved.draft.count}}</button>
-    <button class="btn ps-auto" type="button" :disabled="studio.conflict || saved.draft.scenes.slice(0,Math.min(form.frames,saved.draft.count)).every(r=>r.locked)" :aria-pressed="!!launch.control?.algorithm" @click="fill">{{saved.draft.scenes.slice(0,Math.min(form.frames,saved.draft.count)).some(r=>r.locked)?'Mixed':'Auto 3D'}} · {{available}}</button>
+    <button class="btn ps-open" type="button" :disabled="studio.conflict" :aria-pressed="activeMode==='manual'" @click="openSeries">Manual · {{manualCount}}/{{saved.draft.count}}</button>
+    <button class="btn ps-auto" type="button" :disabled="studio.conflict || saved.draft.scenes.slice(0,Math.min(form.frames,saved.draft.count)).every(r=>r.locked)" :aria-pressed="activeMode==='auto' || activeMode==='mixed'" @click="fill">{{activeMode==='mixed' || (activeMode==='free' && saved.draft.scenes.slice(0,Math.min(form.frames,saved.draft.count)).some(r=>r.locked))?'Mixed':'Auto 3D'}} · {{available}}</button>
     <details><summary>Параметры</summary>
       <select aria-label="Метод управления" :value="saved.method||'recommended'" @change="saved.method=($event.target as HTMLSelectElement).value as typeof saved.method">
         <option value="recommended">Рекомендуемый · RGB</option><option value="rgb">RGB</option><option value="outline">Outline</option>
