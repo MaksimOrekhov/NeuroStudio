@@ -2,6 +2,7 @@
 const fs=require('node:fs')
 let [N,W,H]=process.argv.slice(2).map(Number)
 let b=fs.readFileSync(0),v=new Float32Array(b.buffer,b.byteOffset,N*6),f=new Uint32Array(b.buffer,b.byteOffset+24*N,(b.byteLength-24*N)/4)
+const matte=process.argv[5]==="matte"
 let z=new Float32Array(W*H).fill(-1e6),rgb=Buffer.alloc(W*H*3)
 for(let i=0;i<f.length;i+=3){
  let a=f[i]*6,c=f[i+1]*6,d=f[i+2]*6,x=v[a],y=v[a+1],u=v[c]-x,h=v[c+1]-y,r=v[d]-x,s=v[d+1]-y
@@ -18,6 +19,15 @@ for(let i=0;i<f.length;i+=3){
   let nx=q*v[a+3]+t*v[c+3]+p*v[d+3],ny=q*v[a+4]+t*v[c+4]+p*v[d+4],nz=q*v[a+5]+t*v[c+5]+p*v[d+5]
   let norm=1/Math.sqrt(nx*nx+ny*ny+nz*nz)
   nx*=norm;ny*=norm;nz*=norm
+  if(matte){
+   // Broad soft box, camera fill, separate rim. Same depth and triangles.
+   const diffuse=Math.max(0, .28-.39*nx+.52*ny+.52*nz)
+   const bounce=Math.max(0,.68*nx+.24*ny+.32*nz)
+   const edge=(1-Math.abs(nz))**3
+   const value=Math.min(249,52+124*diffuse+43*bounce+52*edge)
+   rgb[3*k]=rgb[3*k+1]=rgb[3*k+2]=value
+   continue
+  }
   let key=Math.max(0,-.42*nx+.74*ny+.524*nz),shine=96*Math.max(0,-.24*nx+.424*ny+.873*nz)**38
   let rim=Math.max(0,.925*nx+.27*ny-.265*nz)**2
   let l=.3+.77*key+.065*ny

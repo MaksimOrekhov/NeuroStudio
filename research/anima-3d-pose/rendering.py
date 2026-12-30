@@ -7,7 +7,7 @@ from scipy import ndimage as nd
 from scipy.spatial.transform import Rotation
 
 
-def render(m, az, el, width, height, scale):
+def render(m, az, el, width, height, scale, *, frame=None, matte=False, joints=None):
     """Orthographic rotation, isotropic fit with margins, smooth area-weighted normals."""
     a = (
         m
@@ -24,10 +24,37 @@ def render(m, az, el, width, height, scale):
     for j in range(3):
         np.add.at(ns, f[:, j], fn)
     ns /= np.maximum(1e-8, np.linalg.norm(ns, axis=1, keepdims=True))
+    if matte:
+        # Smooth lighting at full topology; keep the actual positions and z-buffer.
+        from rig import A
+        from rig import v as rest
+
+        head = rest[:N, 1] > 5.85
+        for _ in range(12):
+            ns = A @ ns
+        # Suppress fine surface detail on the neutral bodice without moving vertices.
+        bust = (rest[:N, 1] > 2.5) & (rest[:N, 1] < 4.6) & (rest[:N, 2] > 0.45)
+        for _ in range(60):
+            ns[bust] = (A @ ns)[bust]
+        c = a[head]
+        center = (c.max(0) + c.min(0)) / 2
+        # A featureless studio head, matching the design without moving its outline.
+        ns[head] = (c - center) / np.maximum(0.3, np.ptp(c, axis=0)) ** 2
+        ns /= np.maximum(1e-8, np.linalg.norm(ns, axis=1, keepdims=True))
     box = np.ptp(a, axis=0)
     sc = min(width / box[0], height / box[1]) * scale
-    a -= (a.max(0) + a.min(0)) / 2
-    a = a * [sc, -sc, sc] + [width / 2, height / 2, 0]
+    center = (a.max(0) + a.min(0)) / 2
+    offset = [width / 2, height / 2, 0]
+    if frame:
+        sc, offset = fit_frame(box, width, height, scale, frame)
+    if joints is not None:
+        rot = (
+            Rotation.from_euler("x", el, degrees=True).as_matrix()
+            @ Rotation.from_euler("y", az, degrees=True).as_matrix()
+        )
+        for key, v in joints.items():
+            joints[key] = (v @ rot.T - center) * [sc, -sc, sc] + offset
+    a = (a - center) * [sc, -sc, sc] + offset
     raw = np.c_[a, ns].astype("f").tobytes() + f.astype("I").tobytes()
     rgb = subprocess.check_output(
         [
@@ -36,6 +63,7 @@ def render(m, az, el, width, height, scale):
             str(N),
             str(width),
             str(height),
+            "matte" if matte else "control",
         ],
         input=raw,
     )
@@ -89,3 +117,13 @@ def export(m, cfg, out):
     for j, angle in enumerate([view, *cam["checks"]]):
         sheet.paste(render(m, *angle, w, h, cam["scale"])[0], (w * j, 0))
     sheet.save(out / "angles.png")
+
+
+def fit_frame(box, width, height, scale, frame):
+    top = frame["top"]
+    sc = min(width * (1 - 2 * frame["side"]) / box[0], height / box[1]) * scale
+    if top:
+        sc = min(sc, height * (1 - top - (1 - scale) / 2) / box[1])
+    sc *= frame["zoom"]
+    y = height * top + sc * box[1] / 2 if top else height / 2
+    return sc, [width * (0.5 + frame["x"]), y + frame["y"] * height, 0]

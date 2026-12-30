@@ -130,6 +130,7 @@ def vector(v, n=3):
 
 def validate_pose(p):
     token(p["id"])
+    require("size" not in p and "size" not in p["skeleton"], "sizes belong to profiles")
     require(
         p["rig"] == RIG and type(p["revision"]) is int and p["revision"] > 0,
         "geometry version",
@@ -160,6 +161,10 @@ def validate_pose(p):
     require(p["recommended"] in views, "missing recommended view")
     for v in views.values():
         require(v["status"] in STATES and type(v["mirror"]) is bool, "view status")
+        require(
+            "size" not in v and v.get("prop") in (None, "seat", "wall"),
+            "view parameters",
+        )
         vector(v["angles"], 2)
         require(
             all(abs(a) <= 360 for a in v["angles"]) and 0 < v["scale"] <= 1, "camera"
@@ -187,6 +192,35 @@ def validate_pose(p):
         and cfg["support"]["mode"] in ("soles", "seat", "knees", "side", "free"),
         "support",
     )
+    require(
+        cfg["render"]
+        == {
+            "shader": "violet-v1",
+            "ss": 3,
+            "outline": [181, 255, 0],
+            "width": 4,
+            "depth_jump": 34,
+        },
+        "unsupported technical shader",
+    )
+    require(
+        cfg["support"]["y"] is None or type(cfg["support"]["y"]) in (float, int),
+        "plane",
+    )
+    if cfg["support"].get("flatten") or cfg["support"]["mode"] in (
+        "side",
+        "knees",
+        "seat",
+    ):
+        require(cfg["support"]["y"] is not None, "missing support plane")
+    vector([cfg["roll"], cfg["finger_convergence"]], 2)
+    require(
+        0 <= cfg["finger_convergence"] <= 1 and abs(cfg["roll"]) <= 360, "rig range"
+    )
+    for value in cfg["clavicle"].values():
+        vector(value, 2)
+    for value in cfg.get("finger_angles", {}).values():
+        vector(value)
     vector(cfg["spine"], 3 if len(cfg["spine"]) == 3 else 5)
     for s in "LR":
         leg = cfg["legs"][s]
