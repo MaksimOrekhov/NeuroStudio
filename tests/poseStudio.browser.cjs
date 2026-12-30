@@ -15,7 +15,9 @@ fs.mkdirSync(dir, { recursive: true });
   });
   const page = await context.newPage();
   context.setDefaultTimeout(6500);
-  let fixture = "",
+  const live=process.argv.includes("--generation");
+  let synthetic=false;
+  let fixture = live?"request":"",
     requests = [],
     errors = [];
   page.on("pageerror", (e) => {
@@ -41,6 +43,7 @@ fs.mkdirSync(dir, { recursive: true });
         json:
           p === "/api/status"
             ? {
+                ...(live?{poseControl:true}:{}),
                 comfy: { ok: fixture === "request" },
                 director: "freedom",
                 run: { status: "idle" },
@@ -51,6 +54,8 @@ fs.mkdirSync(dir, { recursive: true });
       });
     if (p.startsWith("/poses/")) requests.push(p);
     if (p.endsWith("catalog.json")) {
+      if(synthetic) return r.fulfill({json:{...cat,poses:cat.poses.map(p=>({...p,art:"accepted",
+        views:p.views.map(v=>({...v,art:"accepted",geometry:"Ready",anima:true}))}))}});
       if (fixture === "missing") return r.fulfill({ status: 404 });
       if (fixture === "empty")
         return r.fulfill({ json: { ...cat, poses: [] } });
@@ -130,6 +135,62 @@ fs.mkdirSync(dir, { recursive: true });
         el.value = n;
         el.dispatchEvent(new Event("input", { bubbles: true }));
       }, num);
+    if(live){
+      const open=async(model="crimson-oath-v03",frames=4)=>{
+        await page.goto("http://localhost:5238");
+        await page.evaluate(({model,frames})=>{
+          localStorage.clear();sessionStorage.clear();
+          localStorage.setItem("neurostudio.generation.v1",JSON.stringify({frames,modelMode:"only:"+model}));
+        },{model,frames});
+        await page.reload();
+        await q(".ps-auto").waitFor();
+        if(synthetic) await page.evaluate(()=>{
+          const label=document.createElement("strong");
+          label.textContent="СИНТЕТИЧЕСКИЙ КАТАЛОГ · ТЕСТ AUTO";
+          label.style.cssText="position:fixed;bottom:8px;right:8px;background:#513366;padding:8px;color:white;z-index:9999";
+          document.body.append(label);
+        });
+      };
+      await open("crimson-oath-v03",1);
+      await shot("01-create-free");
+      await series(); await select(0); await btn("Композиция"); await btn("Отразить");
+      await shot("09-composition");await btn("Применить");await btn("Применить к серии");
+      await shot("02-create-manual");
+      await click(".create-button"); await page.waitForTimeout(150);
+      assert.equal(freeRequests.at(-1).poseControl.rows[0].choice.mirror,true);
+      await open("duskrose");await click(".ps-auto");await shot("07-incompatible");
+      await open();await click(".ps-auto");await shot("08-insufficient");
+      await q('[aria-label="Формат Pose Studio"]').selectOption("landscape");
+      await click(".ps-block summary");await click(".ps-block input");await click(".ps-block summary");
+      await click(".ps-auto");await shot("03-auto");
+      assert.equal((await storage()).draft.scenes.filter(r=>r.choice?.pose==="side-recline").length,4);
+      synthetic=true;
+      await open();await click(".ps-auto");await series();
+      await frame(0).locator('[title="Закрепить"]').click();
+      await frame(2).locator('[title="Закрепить"]').click();
+      await shot("05-locked");await btn("Применить к серии");
+      await shot("04-mixed");const first=(await storage()).draft;
+      await series();await btn("Подобрать заново");await shot("06-reselect");await btn("Применить к серии");
+      const second=(await storage()).draft;
+      assert.notEqual(first.seed,second.seed);
+      for(const i of [0,2]) assert.deepEqual(first.scenes[i],second.scenes[i]);
+      await q("#frames").selectOption({index:1});
+      assert.ok(await q(".create-button").isDisabled());
+      await page.getByText(/Взять первые/).click();
+      await click(".create-button");await page.waitForTimeout(150);
+      assert.equal(freeRequests.at(-1).poseControl.rows.length,2);
+      assert.equal((await storage()).draft.count,4);
+      await series();await setCount(16);await assignTo(15,0);await btn("Применить к серии");
+      const hidden=(await storage()).draft.scenes[15];
+      assert.ok(hidden.choice);
+      await page.getByText(/Взять первые/).click();
+      await click(".create-button");await page.waitForTimeout(150);
+      assert.equal(freeRequests.at(-1).poseControl.rows.length,2);
+      assert.deepEqual((await storage()).draft.scenes[15],hidden);
+      assert.deepEqual(errors,[]);
+      fs.writeFileSync(dir+"/assignments.json",JSON.stringify({first,second,requests:freeRequests},null,2));
+      return;
+    }
     const start = performance.now();
     await enter();
     await q(".ps-large img").waitFor();
