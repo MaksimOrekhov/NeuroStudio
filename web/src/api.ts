@@ -154,6 +154,7 @@ export interface RunState {
 }
 
 export interface ApiStatus {
+  poseControl?:boolean;
   director?: "classic" | "freedom";
   comfy: { ok: boolean; version?: string; queueRunning?: number; queuePending?: number; error?: string };
   run: RunState;
@@ -241,6 +242,7 @@ export const getRuns = (limit = RUNS_LIMIT) => json<RunRecord[]>(`/api/runs?limi
 
 /** Body of POST /api/autopilot/start (NS-014 contract). */
 export interface StartRequest {
+  poseControl?:import("./poses/control").Control;
   contentMode?: import("../../src/contentMode").ContentMode;
   customCollection?: true;
   reference?: string;

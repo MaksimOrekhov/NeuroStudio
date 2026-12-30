@@ -3,6 +3,7 @@ import { sizeLabel } from "../../../src/resolution";
 import { sceneryHint } from "../../../src/contentMode";
 import { computed, ref, watch } from "vue";
 import type { GenerationPreview } from "../../../src/generationPreview";
+import { launch } from "../poses/state";
 import { previewRun } from "../api";
 import { compositionGuided } from "../request";
 import { editSettings, form, generationRequest, resetConstraints, running, ui } from "../store";
@@ -13,7 +14,7 @@ import { directions, modes, memoryLabels, tasteLabels, evolutionLabels, negative
 const preview = ref<GenerationPreview>();
 const failed = ref(false);
 const revision = ref(0);
-watch([generationRequest, revision, running], ([request], _, cleanup) => {
+watch([()=>({...generationRequest(),...(launch.value.control?{poseControl:launch.value.control}:{})}), revision, running], ([request], _, cleanup) => {
   const controller = new AbortController();
   const { signal } = controller;
   preview.value = undefined;
@@ -93,6 +94,7 @@ function changeFrame(index: number) {
         <dd>Подсказки из оценок · {{ evolutionLabels[preview.evolution] }}</dd>
         <dt><button type="button" class="link" @click="editSettings('experimental')">Позы и Depth ↗</button></dt>
         <dd v-if="preview.custom">По брифу. Общие поля композиции, каталог поз и Depth не применяются.</dd>
+        <dd v-else-if="launch.control || launch.error">Pose Studio · {{ launch.error || launch.control?.mode }}</dd>
         <dd v-else>{{ preview.poses === 'free' ? 'Поза на выбор Codex.' : 'Codex может взять позу из каталога или предложить свою.' }}
           {{ preview.depth === 'conditional' ? 'Depth возможен при наличии подходящей карты и поддержке ComfyUI.' :
              preview.depth === 'unavailable' ? 'Depth включён, нет подходящих проверенных карт.' :

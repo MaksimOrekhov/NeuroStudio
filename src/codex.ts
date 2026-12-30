@@ -284,6 +284,7 @@ export interface CodexOptions {
 }
 
 export interface BatchOptions extends CodexOptions {
+  staging?: {ids:string[]; text:string};
   order?: { image?: Buffer; shotHistory?: string; taste?: string };
   signal?: AbortSignal;
   /** Cumulative usage of completed responses, including an invalid first plan. */
@@ -609,11 +610,17 @@ export async function generateBatch(opts: BatchOptions): Promise<BatchResult> {
   const poseIds = offer?.ids;
   const poseText = offer ? renderPoseOffer(offer, lib?.note) : "";
   const prompt = renderPlan(instructions + lookup,scenes,{...opts, models, asBatch:true, director,
-    visualHistory:opts.history, poseLibrary:poseText});
+    visualHistory:opts.history, poseLibrary:opts.staging?.text ?? poseText});
   await opts.onContext?.({ prompt, library, libraryVersion, instructionChars: (instructions + lookup).length + positiveDescription.length + artContract.length });
+  const schema = await batchSchema(opts.count, SCHEMA, models, poseIds, director);
+  if (opts.staging) {
+    const frame = (schema.properties.collections.items as any).properties.frames.items;
+    frame.properties.sceneId = {type:"string",enum:opts.staging.ids};
+    frame.required.push("sceneId");
+  }
   const r = await checkedPlan([
     prompt,
-    await batchSchema(opts.count, SCHEMA, models, poseIds, director),
+    schema,
     timeout(opts, opts.count), opts.launcher, selection(opts), { enhanced, resolutionProfile:opts.resolutionProfile, signal: opts.signal, onAttempt: opts.onAttempt },
   ], json => validateBatch(json, opts.count, {
     scenes, requireIntent: true, lightFreedom: director === "freedom" && !enhanced,

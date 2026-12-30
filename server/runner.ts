@@ -7,6 +7,10 @@ import { randomInt } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { CodexSelection } from "../src/codexModels.ts";
+import { catalog, framing, enabled, prepareMaps, restoreMap } from "../src/poseControl.ts";
+import { attach, dependencies, upload, verifyGraph, node, checkJob, poseBase } from "../src/poseWorkflow.ts";
+import { conflict, direction, stagedComposition } from "../src/poseDirection.ts";
+import { checkControl, atFrame, type Control } from "../web/src/poses/control.ts";
 import { MODELS, applyParams, graphImageSize, withResolution, type ComfyClient, type Graph } from "../src/comfy.ts";
 import { parseContentMode, type ContentMode } from "../src/contentMode.ts";
 import { sceneryMemory, sceneryRequirements } from "../src/scenery.ts";
@@ -119,6 +123,7 @@ const idle = (): RunState => ({ status: "idle", done: 0, total: MAX_FRAMES, coll
 
 /** Everything a run needs, validated once at start and frozen: later changes to the request or the UI form cannot affect it. */
 export interface RunSettings {
+  poseControl?:Control;
   contentMode?: ContentMode;
   enhanced?: boolean;
   requireReference?: boolean;
@@ -173,6 +178,7 @@ function prepareSettings(
   referenceLibrary = true,
   order?: { image?: Buffer },
   contentMode: ContentMode = "character",
+  poseControl?:Control,
 ) {
   if (parseContentMode(contentMode) === "scenery") {
     if (order || composition || poseSelection !== "free" || depth !== "off" || promptEvolution)
@@ -180,8 +186,23 @@ function prepareSettings(
     artDirection = sceneryRequirements({collectionFormat,artDirection}).direction;
   } else artDirection ??= "character";
   const imageModels: ImageModelAssignment = images ?? { mode: "auto", models: autoMix(MAX_FRAMES) as ImageModelId[] };
+  if(poseControl!==undefined) {
+    try {
+      if(!enabled()) atFrame(0,"Pose Control выключен.");
+      if(order || contentMode!=="character" || resolutionProfile!=="standard" || poseSelection!=="free" || depth!=="off")
+        atFrame(0,"Нужна обычная коллекция X без текстового каталога и Depth.");
+      checkControl(catalog(),poseControl,imageModels.models);
+      const scenes=compileScenes(theme??"",{count:imageModels.models.length,composition,collectionFormat});
+      poseControl.rows.forEach((r,i)=>{
+        const c=r.choice!;
+        const p=catalog().poses.find(p=>p.id===c.pose)!;
+        conflict(p.category,theme??"",i,framing(c)!=="full_body",scenes.resolved[i]);
+      });
+      composition=stagedComposition(poseControl,composition,scenes.resolved);
+    } catch(e) {throw new RunError("INVALID_GENERATION_SETTINGS",(e as Error).message,400);}
+  }
   const settings: RunSettings = deepFreeze(
-    structuredClone({ contentMode, enhanced, requireReference, artDirection, referenceLibrary, creativeMemory: useMemory, collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
+    structuredClone({ ...(poseControl?{poseControl}:{}), contentMode, enhanced, requireReference, artDirection, referenceLibrary, creativeMemory: useMemory, collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
   );
   return {settings,order,total:settings.frames * variations * count};
 }
@@ -197,7 +218,7 @@ function resolveRun(cfg: RunSettings, order: boolean, graph: Graph) {
   const requireReference = enhanced && cfg.requireReference === true;
   const scenes = cfg.contentMode === "scenery" ? undefined : compileScenes(theme ?? "", { count:frames, composition:cfg.composition, collectionFormat:order ? "same-heroine" : collectionFormat });
   const resolved = scenes && (cfg.composition || scenes.resolved.some(s => Object.keys(s).length)) ? scenes.resolved : null;
-  const baseGraph = withResolution(graph, cfg.resolutionProfile);
+  const baseGraph = cfg.poseControl ? poseBase(graph,cfg.poseControl.profile) : withResolution(graph, cfg.resolutionProfile);
   const [width, height] = graphImageSize(baseGraph) ?? [];
   const resolution = { ...(cfg.contentMode === "scenery" ? { contentMode:cfg.contentMode } : {}), resolutionProfile: cfg.resolutionProfile, width, height };
   const libraryEnabled = enhanced && (cfg.referenceLibrary !== false || (!scenes && requireReference));
@@ -298,6 +319,22 @@ export class AutopilotRunner {
         await this.deps.client.systemStats();
       } catch (e) {
         throw new RunError("COMFY_UNREACHABLE", `ComfyUI is not reachable: ${(e as Error).message}. Start ComfyUI and try again.`, 503);
+      }
+      if (src.poseControl || Object.values(src.graph).some(n=>n.class_type===node)) {
+        try {
+          if (!enabled() || !src.poseControl) throw Error("Нет снимка или Pose Control выключен.");
+          verifyGraph(src.graph,src.poseControl);
+          const item=await restoreMap(join(collectionsDir,id),src.poseControl);
+          // Legacy collections may predate the snapshot field. Never require a live catalog on replay.
+          const shot=item.snapshot.framing ?? src.requirements.framing;
+          if (shot || positive!==undefined && positive!==src.positive)
+            conflict(item.snapshot.family,positive??src.positive,frame-1,shot!=="full_body" && shot!=="wide_environmental_composition");
+          await dependencies(this.deps.client,item.snapshot);
+          await upload(this.deps.client,item);
+          src.graph.map.inputs.image=item.snapshot.image;
+          src.poseControl=item.snapshot;
+          await checkJob(this.deps.client,src.graph);
+        } catch(e) {throw new RegenError("INVALID_REQUEST","Кадр "+frame+". "+(e as Error).message,400);}
       }
       // NS-027: keep/drop the source's depth map is settled BEFORE the new slot is reserved (a conflict reserves nothing).
       const depth = await prepareRegenDepth({ src, positive, choice, client: this.deps.client, depthDir: this.deps.depthDir ?? DEPTH_DIR, poseCatalogPath: this.deps.poseCatalogPath });
@@ -555,6 +592,7 @@ export class AutopilotRunner {
       skills: enhanced ? { ...skillVersion, requireReference, requested: true, available: false, suppliedTopics: [] as string[], deliveredTopics: [] as string[] } : null,
       personalization: { memoryEnabled: cfg.creativeMemory !== false, memoryApplied: false, tasteApplied: false },
       poseMode: poseSelection,
+      ...(cfg.poseControl?{poseControl:cfg.poseControl}:{}),
       collectionFormat,
       createdAt: this.state.startedAt!,
       finishedAt: undefined as string | undefined,
@@ -579,6 +617,12 @@ export class AutopilotRunner {
       await saveBatch();
       this.checkCancellation();
 
+      const control=cfg.poseControl;
+      const maps=control && await prepareMaps(control,()=>this.checkCancellation());
+      if(maps) {
+        try {await dependencies(this.deps.client,maps[0].snapshot);}
+        catch(e) {atFrame(0,(e as Error).message);}
+      }
       // NS-020: Preference Memory is built by local code only (no Codex). If that fails the run goes on WITHOUT it and says so
       // (state.evolution + the snapshot); it never pretends to have been applied.
       const taste = scenes ? await tasteContext(collectionsDir, collectionFormat, batchesDir, scenes.guidance) : noTaste(collectionFormat);
@@ -642,6 +686,7 @@ export class AutopilotRunner {
       let r: BatchResult;
       try {
         r = await this.deps.plan({
+          ...(control?{staging:direction(control)}:{}),
           signal: this.planning.signal,
           onAttempt: async ({ ms, tokens }) => {
             codexMeta.seconds = ms / 1000;
@@ -691,6 +736,40 @@ export class AutopilotRunner {
           throw new CodexError("Content mode mismatch","CODEX_INVALID_JSON");
         plan.resolutionProfile = cfg.resolutionProfile;
       }
+      if(control && r.plans.length!==count) atFrame(0,"Неверное число коллекций.");
+      const prepared = maps && control && r.plans.map(plan=>{
+        if(plan.frames.length!==frames) atFrame(0,"Неверное число сцен или коллекций.");
+        plan.frames.forEach((f,i)=>{
+          const s=maps[i].snapshot;
+          if(f.frame!==i+1 || f.sceneId!==s.scene.id || f.model!==imageModels.models[i])
+            atFrame(i,"План изменил порядок сцен или модель.");
+          conflict(s.family,f.positive,i,s.framing!=="full_body");
+        });
+        return buildJobs(plan,baseGraph,slugify(plan.concept.title),variations,undefined,undefined,this.deps.replaySeeds);
+      });
+      if(maps && prepared) {
+        const uploaded=new Map<string,string>();
+        for(const [i,item] of maps.entries()) {
+          this.checkCancellation();
+          try {
+            const s=item.snapshot;
+            const name=uploaded.get(s.sha);
+            if(name) s.image=name;
+            else {
+              await upload(this.deps.client,item);
+              if([...uploaded.values()].includes(s.image)) throw Error("ComfyUI вернул одно имя для разных карт.");
+              uploaded.set(s.sha,s.image);
+            }
+            const jobs=prepared.flat().filter(j=>j.frame===i+1);
+            for(const job of jobs) {
+              job.graph=attach(job.graph,s);
+              job.poseControl=s;
+              job.controlMap=item.png;
+            }
+            await checkJob(this.deps.client,jobs[0].graph);
+          } catch(e) { atFrame(i,(e as Error).message); }
+        }
+      }
       batch.plans = r.plans;
       this.state = { ...this.state, titles: r.plans.map(p => titleOf(p.concept)) };
       await saveBatch();
@@ -711,7 +790,7 @@ export class AutopilotRunner {
         await runCollection({
           beforeSubmit: () => this.checkCancellation(),
           plan,
-          jobs: buildJobs(plan, baseGraph, slug, variations, poses?.catalogVersion, frameDepth, this.deps.replaySeeds),
+          jobs: prepared?.[i] ?? buildJobs(plan, baseGraph, slug, variations, poses?.catalogVersion, frameDepth, this.deps.replaySeeds),
           dir: join(collectionsDir, id),
           client: this.deps.client,
           codex: { ...codexMeta, seconds: r.ms / 1000 },

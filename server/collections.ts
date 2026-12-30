@@ -11,6 +11,7 @@ import { FREE_POSE, poseById, readFramePose, loadPoseCatalog } from "../src/pose
 import { readConditioning, type Conditioning } from "../src/depth.ts";
 
 export interface FrameView {
+  poseControl?: import("../src/poseControl.ts").Snapshot;
   heroine?: string;
   frame: number;
   /** 1 for collections created before seed variations existed. */
@@ -285,7 +286,7 @@ export async function readCollection(dir: string, id: string, activeId?: string)
         error: f.error,
         sourceVariant: f.sourceVariant,
         promptEdited: f.promptEdited,
-        ...poseView(f.pose),
+        ...(f.poseControl?{poseControl:f.poseControl}:{}), ...poseView(f.pose),
         ...conditioningView(f.conditioning),
         ...(f.repair && typeof f.repair === "object" ? { repair: f.repair } : {}),
       }))

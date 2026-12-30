@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { studio as s, editing, apply, back, target, pack, broken, url } from "./state";
+import { enabled, studio as s, editing, apply, back, target, pack, broken, url } from "./state";
 import { profiles, matches, preferred, setView, crop, choose, title, warnings, type Profile, type Pose } from "./core";
 import Icon from "./Icon.vue";
 import Print from "./Print.vue";
@@ -127,7 +127,7 @@ function move(e: PointerEvent) {
         </div>
       </div>
       <div class="ps-row">
-        <span>{{ profile.output.join(" × ") }}</span><span class="ps-flex" /><button
+        <span>{{ (enabled && (c.profile==="portrait" || c.profile==="landscape") ? profile.control : profile.output).join(" × ") }}</span><span class="ps-flex" /><button
           class="btn"
           aria-label="Уменьшить просмотр"
           @click="zoom = Math.max(50, zoom - 10)"
@@ -217,8 +217,7 @@ function move(e: PointerEvent) {
           </select>
         </details>
         <small
-          >Первый проход {{ profile.control.join(" × ") }} · карта {{ profiles[view.default].control.join(" × ") }} · выход {{ profile.output.join(" × ") }} ·
-          только примерка</small
+          >Первый проход {{ profile.control.join(" × ") }} · карта {{ profiles[view.default].control.join(" × ") }} <template v-if="!enabled || c.profile==='mobile' || c.profile==='desktop'">· целевой размер {{ profile.output.join(" × ") }} · только примерка</template></small
         >
         <p role="status" v-if="notice || alert || mismatch">
           {{ notice || alert }} {{ mismatch ? "Для серии верните " + profiles[target].name : "" }}

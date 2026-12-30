@@ -16,7 +16,8 @@ import { ComfyClient, depthOf } from "../src/comfy.ts";
 import { parseDepthMode, type DepthMode } from "../src/depth.ts";
 import { DEPTH_DIR, adapterInstructions, depthEnvironment, loadDepthLibrary } from "../src/depthLibrary.ts";
 import { loadPoseCatalog } from "../src/poses.ts";
-import { type CollectionView, FeedbackError, ImageFeedbackError, ImageFeedbackFileError, SelectionError, setImageFeedback, listCollections, readCollection, safeImagePath, setFeedback, setSelection } from "./collections.ts";
+import { enabled as poseEnabled } from "../src/poseControl.ts";
+import { planningHistory, type CollectionView, FeedbackError, ImageFeedbackError, ImageFeedbackFileError, SelectionError, setImageFeedback, listCollections, readCollection, safeImagePath, setFeedback, setSelection } from "./collections.ts";
 import { ExportError, planExport, zipStream } from "./export.ts";
 import { DesktopBridge } from "./desktopBridge.ts";
 import { DesktopStore } from "./desktopExport.ts";
@@ -92,6 +93,14 @@ export function buildApp(d: AppDeps) {
   const publisher=draftRoutes(app,d.collectionsDir,batchesDir,d.publishingDir,d.releaseVision,undefined,d.publicationRemote,bridge);
   desktopRoutes(app,bridge.store,()=>d.runner.active,{batches:batchesDir,main:d.desktopMain,bridge,publisher});
   publishing(app, d.publishingDir, undefined, undefined, d.desktopMain);
+  app.get("/api/poses/history",async (_,reply)=>{
+    if (!poseEnabled()) return reply.code(404).send();
+    const {collections}=await planningHistory(d.collectionsDir,Infinity,batchesDir);
+    return reply.header("Cache-Control","no-store").send(collections.flatMap(c=>c.frames.slice().reverse()
+      .filter(f=>f.status==="done" && f.poseControl)
+      .map(f=>({pose:f.poseControl!.scene.choice.pose,family:f.poseControl!.family,
+        rating:c.imageFeedback[f.frame+"-"+f.variant]?.rating ?? c.feedback?.rating ?? undefined}))).slice(0,16));
+  });
   app.get("/api/status", async () => {
     let comfy: Record<string, unknown>;
     try {
@@ -100,7 +109,7 @@ export function buildApp(d: AppDeps) {
     } catch (e) {
       comfy = { ok: false, error: (e as Error).message };
     }
-    return { comfy, run: d.runner.state, director: directorMode() };
+    return { ...(poseEnabled()?{poseControl:true}:{}), comfy, run: d.runner.state, director: directorMode() };
   });
 
   /** Error body: `error` = technical message (unchanged), `code` = stable machine code (src/errors.ts). */
@@ -179,6 +188,7 @@ export function buildApp(d: AppDeps) {
     try {
       const args: Parameters<AutopilotRunner["start"]> = [theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth, collectionFormat, resolutionProfile,
         body.planningMode === "enhanced" && (contentMode === "scenery" || directorMode() === "freedom"), custom ? body.creativeMemory === true : body.creativeMemory as boolean | undefined, body.requireReference === true, body.artDirection, body.referenceLibrary !== false, order, contentMode];
+      if (body.poseControl!==undefined) args.push(body.poseControl as import("../web/src/poses/control.ts").Control);
       if (preview) return reply.header("Cache-Control","no-store").send(await d.runner.preview(...args));
       return reply.code(202).send(await d.runner.start(...args));
     } catch (e) {

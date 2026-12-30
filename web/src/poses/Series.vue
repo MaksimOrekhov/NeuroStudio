@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onBeforeUnmount } from "vue";
 import {
+  enabled, fill, notice, available, editorMode, modeLabel,
   studio as s,
   broken,
   url,
@@ -83,12 +84,13 @@ onBeforeUnmount(() => {
         </option>
       </select>
       <small
-        >{{ count === draft.count ? "Manual" : count ? "Mixed" : "Черновик" }} · {{ profiles[target].name }}</small
+        >{{ enabled ? modeLabel[editorMode] : count === draft.count ? "Manual" : count ? "Mixed" : "Черновик" }} · {{ profiles[target].name }}</small
       >
       <span v-if="dirty" class="ps-pending" role="status">Не применено</span>
       <span class="ps-flex" />
       <button class="btn ghost" @click="finish(false)">Отмена</button>
-      <button class="btn" disabled :title="allLocked ? 'Все кадры закреплены' : 'Автоподбор пока не подключён'">
+      <button v-if="enabled" class="btn" :disabled="allLocked" @click="fill"><Icon name="swap" />Подобрать заново</button>
+      <button v-else class="btn" disabled :title="allLocked ? 'Все кадры закреплены' : 'Автоподбор пока не подключён'">
         <Icon name="swap" />Подобрать заново
       </button>
       <button class="btn primary" :disabled="conflicts" @click="finish(true)">Применить к серии</button>
@@ -155,7 +157,8 @@ onBeforeUnmount(() => {
       </article>
     </div>
     <div class="ps-replacements card">
-      <small v-if="modelNote" class="ps-model"
+      <small v-if="enabled && notice" class="ps-model">{{notice}}</small>
+      <small v-else-if="modelNote" class="ps-model"
         >Только примерка · модель без поддержки 3D в кадрах {{ modelNote }}</small
       >
       <div class="ps-row">
@@ -169,7 +172,7 @@ onBeforeUnmount(() => {
         >
           {{ label }}
         </button>
-        <span class="ps-flex" /><small>{{ allLocked ? "Все кадры закреплены" : "Автоподбор недоступен" }}</small>
+        <span class="ps-flex" /><small>{{ allLocked ? "Все кадры закреплены" : enabled ? (active.reason || "Auto · "+available+" доступно") : "Автоподбор недоступен" }}</small>
         <button class="btn" :disabled="!info(active)" @click="compose">Композиция</button>
         <button class="btn" @click="openGallery">Все позы</button>
       </div>

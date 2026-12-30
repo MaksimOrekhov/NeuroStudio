@@ -42,6 +42,8 @@ export function checkArtwork(graph: Graph, rules?: Requirements | FrameRules, ex
 const SEED_MAX = 2 ** 48 - 1;
 
 export interface Job {
+  poseControl?: import("./poseControl.ts").Snapshot;
+  controlMap?: Buffer;
   frame: number;
   /** 1-based seed variant of the frame; same prompt and settings, only the seed differs. */
   variant: number;
@@ -105,6 +107,7 @@ export function slugify(title: string): string {
 }
 
 export interface FrameRecord {
+  poseControl?: import("./poseControl.ts").Snapshot;
   frame: number;
   /** Absent in collections made before NS-006: means variant 1. */
   variant?: number;
@@ -209,6 +212,9 @@ export async function runCollection(opts: {
   const log = opts.log ?? (() => {});
   const frameTimeoutMs = opts.frameTimeoutMs ?? 20 * 60_000;
   await mkdir(dir, { recursive: true });
+  for (const j of jobs) if (j.poseControl && j.variant===1) {
+    await writeAtomic(join(dir, "pose-"+j.poseControl.sha+".png"),j.controlMap!);
+  }
   await writeAtomic(join(dir, "prompt-plan.json"), JSON.stringify(plan, null, 2));
 
   const m: Manifest = {
@@ -225,7 +231,7 @@ export async function runCollection(opts: {
       ...(opts.generation ?? {theme:null,composition:null,imageModels:{mode:"custom",models:plan.frames.map(f=>f.model)}}),
       contentMode:"scenery",
     } : opts.generation,
-    frames: jobs.map((j) => ({ frame: j.frame, variant: j.variant, model: j.model, seed: j.seed, status: "pending", ...(j.pose ? { pose: j.pose } : {}), ...(j.conditioning ? { conditioning: j.conditioning } : {}) })),
+    frames: jobs.map((j) => ({ frame: j.frame, variant: j.variant, model: j.model, seed: j.seed, status: "pending", ...(j.poseControl ? {poseControl:j.poseControl} : {}), ...(j.pose ? { pose: j.pose } : {}), ...(j.conditioning ? { conditioning: j.conditioning } : {}) })),
   };
   const save = async () => {
     await writeAtomic(join(dir, "collection.json"), JSON.stringify(m, null, 2));
@@ -286,7 +292,7 @@ export async function runCollection(opts: {
       await writeAtomic(join(dir, `${name}.png`), png);
       await writeAtomic(
         join(dir, `${name}.json`),
-        JSON.stringify({ contentMode:plan.contentMode, artRequirements, negativeSource, negativeOverride: job.negativeOverride, frame: job.frame, model: job.model, summary: job.summary, variant: job.variant, seed: job.seed, ...(job.pose ? { pose: job.pose } : {}), ...(job.conditioning ? { conditioning: job.conditioning } : {}), promptId: rec.promptId, seconds, image: images[0], graph: checkedPrompt.graph, negativePrompt: rec.negativePrompt, history }, null, 2),
+        JSON.stringify({ contentMode:plan.contentMode, artRequirements, negativeSource, negativeOverride: job.negativeOverride, frame: job.frame, model: job.model, summary: job.summary, variant: job.variant, seed: job.seed, ...(job.poseControl ? {poseControl:job.poseControl} : {}), ...(job.pose ? { pose: job.pose } : {}), ...(job.conditioning ? { conditioning: job.conditioning } : {}), promptId: rec.promptId, seconds, image: images[0], graph: checkedPrompt.graph, negativePrompt: rec.negativePrompt, history }, null, 2),
       );
       rec.png = `${name}.png`;
       rec.seconds = seconds;
