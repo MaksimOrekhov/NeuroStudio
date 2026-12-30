@@ -69,7 +69,15 @@ export function toast(text: string) {
 }
 
 let detailSeq = 0;
+let leavePoses: (() => boolean) | undefined;
+export function guardPoseEditor(guard: () => boolean) {
+  leavePoses = guard;
+}
 export function go(view: View, collectionId: string | null = null, scroll = true) {
+  if (ui.view === "poses" && view !== "poses" && leavePoses && !leavePoses()) {
+    if (location.hash !== "#poses") location.hash = "#poses";
+    return;
+  }
   detailSeq++; // invalidate a request from the previous open/closed detail, including reopening the same id
   if (typeof window !== "undefined" && ui.view === "library" && !ui.openCollection) ui.library.scroll = window.scrollY;
   if (view === "library" && !collectionId) ui.library.expanded = true; // direct detail links can still use the small list

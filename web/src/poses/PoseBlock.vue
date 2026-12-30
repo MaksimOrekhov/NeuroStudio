@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { saved, manualCount, openSeries, setFree, target } from "./state";
+import { saved, manualCount, clearSeries, openSeries, setFree, target } from "./state";
 import { profiles } from "./core";
+const total = computed(() => saved.draft.scenes.filter(s => s.choice).length);
 const mode = computed(() =>
   saved.manual
     ? saved.draft.scenes.slice(0, saved.draft.count).every((s) => s.locked)
@@ -15,14 +16,15 @@ const mode = computed(() =>
     <strong>Позы</strong>
     <button type="button" class="btn" :aria-pressed="!saved.manual" @click="setFree">Free</button>
     <button type="button" class="btn" disabled title="Автоподбор пока не подключён">Auto 3D</button>
-    <button type="button" class="btn" :aria-pressed="saved.manual" @click="openSeries">
-      {{ saved.manual ? mode + " · " + manualCount + " / " + saved.draft.count : "Собрать серию" }}
+    <button type="button" class="btn ps-open" :aria-pressed="saved.manual" @click="openSeries">
+      {{ saved.manual ? mode + " · " + manualCount + " / " + saved.draft.count : total ? "Черновик · " + total + " из " + saved.draft.scenes.length : "Собрать серию" }}
     </button>
     <small>{{
       saved.manual
         ? "Черновик " + profiles[target].name + " · для запуска выберите Free."
-        : "Manual / Mixed · черновик. Автоподбор пока недоступен."
+        : total ? "Позы сохранены и не участвуют в запуске." : "Manual / Mixed · черновик. Автоподбор пока недоступен."
     }}</small>
+    <button v-if="total" type="button" class="btn ghost" @click="clearSeries">Очистить серию</button>
   </div>
 </template>
 <style scoped>

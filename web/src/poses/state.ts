@@ -1,5 +1,5 @@
 import { computed, reactive, ref, watch, shallowRef } from "vue";
-import { form, go, assigned, ui, toast } from "../store";
+import { form, go, guardPoseEditor, assigned, ui, toast } from "../store";
 import {
   blank,
   copy,
@@ -7,7 +7,10 @@ import {
   resolve,
   assign,
   resize,
-  free,
+  hasAssignments,
+  clearAssignments,
+  validDraft,
+  validChoice,
   validate,
   type Choice,
   type Catalog,
@@ -20,23 +23,18 @@ import {
 
 const KEY = "neurostudio.pose.v1";
 type Saved = { draft: Draft; stars: string[]; manual: boolean; selection?: Choice };
+let snapshot: string | null = null;
 function read(): Saved {
   try {
-    const data = JSON.parse(localStorage.getItem(KEY) || "null");
-    if (
-      data &&
-      typeof data.manual === "boolean" &&
-      Array.isArray(data.stars) &&
-      Array.isArray(data.draft.scenes) &&
-      data.draft.scenes.length <= 16 &&
-      data.draft.scenes.every((s: any) => typeof s.id === "string" && typeof s.locked === "boolean") &&
-      new Set(data.draft.scenes.map((s: any) => s.id)).size === data.draft.scenes.length &&
-      Number.isInteger(data.draft.generation) &&
-      Number.isInteger(data.draft.count) &&
-      data.draft.count >= 1 &&
-      data.draft.count <= data.draft.scenes.length
-    )
+    snapshot = localStorage.getItem(KEY);
+    const data = JSON.parse(snapshot || "null");
+    if (data && validDraft(data.draft) && Array.isArray(data.stars) &&
+      data.stars.every((id: unknown) => typeof id === "string")) {
+      data.manual = data.manual === true && hasAssignments(data.draft);
+      for (const row of data.draft.scenes) if (!row.choice) row.locked = false;
+      if (!validChoice(data.selection)) delete data.selection;
       return data;
+    }
   } catch {}
   return { draft: blank(form.frames), stars: [], manual: false };
 }
@@ -85,35 +83,41 @@ export function modelConflict(index: number) {
 }
 export const compatible = (v: View) => v.formats.includes(target.value);
 export const url = (v: View, kind: string) => "/poses/" + v.files[kind];
-watch(
-  saved,
-  () => {
-    if (studio.conflict) return;
-    try {
-      localStorage.setItem(KEY, JSON.stringify(saved));
-    } catch {
-      toast("Черновик доступен только в этом окне");
-    }
-  },
-  { deep: true, flush: "post" },
-);
-watch(
-  () => form.frames,
-  (n) => {
-    resize(saved.draft, n);
-    saved.draft.generation++;
-  },
-);
-watch(
-  () => form.resolutionProfile,
-  () => saved.draft.generation++,
-);
+export const dirty = computed(() => !!studio.work && studio.work.generation !== saved.draft.generation);
+guardPoseEditor(() => {
+  const original = studio.gallery ? studio.selection : active.value.choice;
+  return studio.conflict || (!dirty.value && (!studio.edit || JSON.stringify(studio.edit) === JSON.stringify(original))) ||
+    window.confirm("Выйти без применения? Несохранённые изменения серии и композиции будут потеряны.");
+});
+function conflict() {
+  studio.conflict = true;
+  toast("Черновик изменён в другом окне. Обновите страницу.");
+}
+function persist() {
+  if (studio.conflict) return;
+  try {
+    if (localStorage.getItem(KEY) !== snapshot) return conflict();
+    const next = JSON.stringify(saved);
+    localStorage.setItem(KEY, next);
+    snapshot = next;
+  } catch {
+    toast("Черновик доступен только в этом окне");
+  }
+}
+function save() {
+  if (typeof navigator !== "undefined" && navigator.locks)
+    void navigator.locks.request(KEY, persist).catch(() => toast("Не удалось сохранить черновик"));
+  else persist();
+}
+watch(saved, save, { deep: true, flush: "post" });
+watch(() => form.frames, (n) => {
+  if (studio.conflict || studio.work || !Number.isInteger(n) || n < 1 || n > 16) return;
+  resize(saved.draft, n);
+  if (!hasAssignments(saved.draft)) saved.manual = false;
+});
 if (typeof window !== "undefined")
   window.addEventListener("storage", (e) => {
-    if (e.key === KEY) {
-      studio.conflict = true;
-      toast("Черновик изменён в другом окне. Обновите страницу.");
-    }
+    if (e.key === KEY || e.key === null) conflict();
   });
 export async function fetchPack() {
   if (loading.value) return;
@@ -147,6 +151,10 @@ if (typeof window !== "undefined")
           sessionKey,
           JSON.stringify({
             generation: saved.draft.generation,
+            baseline: JSON.stringify(saved.draft),
+            target: target.value,
+            version: pack.value.version,
+            ribbon: document.querySelector('.ps-strip > div')?.scrollLeft ?? studio.ribbon,
             work: studio.work,
             active: studio.active,
             gallery: studio.gallery,
@@ -168,28 +176,18 @@ function restoreSession() {
     if (!raw || studio.work) return;
     const x = JSON.parse(raw);
     if (
-      x.generation !== saved.draft.generation ||
+      x.generation !== saved.draft.generation || x.baseline !== JSON.stringify(saved.draft) ||
+      x.target !== target.value || x.version !== pack.value.version ||
       (x.gallery && !resolve(pack.value, x.selection)) ||
       typeof x.gallery !== "boolean" ||
       (!x.gallery && !x.work)
     )
       return;
-    if (
-      x.work &&
-      (!Number.isInteger(x.work.count) ||
-        x.work.count < 1 ||
-        x.work.count > 16 ||
-        x.work.count > x.work.scenes.length ||
-        x.work.scenes.length > 16 ||
-        !x.work.scenes.every(
-          (row: Scene) => typeof row.id === "string" && (!row.choice || resolve(pack.value, row.choice)),
-        ) ||
-        new Set(x.work.scenes.map((row: Scene) => row.id)).size !== x.work.scenes.length)
-    )
-      return;
+    if (x.work && (!validDraft(x.work) || x.work.generation < x.generation)) return;
     if (!(x.work ?? saved.draft).scenes.some((row: Scene) => row.id === x.active)) return;
     Object.assign(studio, {
       work: x.work,
+      ribbon: Number(x.ribbon) || 0,
       active: x.active,
       gallery: x.gallery,
       selection: x.selection,
@@ -209,7 +207,12 @@ export function favorite(id: string) {
 }
 export function setFree() {
   if (studio.conflict) return;
-  free(saved.draft);
+  if (saved.manual) saved.draft.generation++;
+  saved.manual = false;
+}
+export function clearSeries() {
+  if (studio.conflict || !window.confirm("Очистить серию? Все назначения, включая скрытые кадры, ракурсы, кадрирование и замки будут удалены. Избранное сохранится.")) return;
+  clearAssignments(saved.draft);
   saved.manual = false;
   saved.selection = undefined;
   studio.selection = undefined;
@@ -228,8 +231,10 @@ export function openSeries() {
 export function finish(apply: boolean) {
   if (apply && studio.work) {
     if (studio.conflict) return;
+    const manual = hasAssignments(studio.work);
+    if (manual !== saved.manual) studio.work.generation++;
     saved.draft = copy(studio.work);
-    saved.manual = true;
+    saved.manual = manual;
   }
   studio.work = null;
   studio.edit = undefined;
@@ -260,6 +265,7 @@ export function replace(c: Choice) {
 }
 const fingerprint = () =>
   JSON.stringify([
+    target.value,
     active.value,
     studio.gallery,
     studio.work?.generation,
@@ -299,12 +305,10 @@ watch(
   () => ui.view,
   (view, prev) => {
     if (view === "poses") {
-      try {
-        if (!localStorage.getItem(KEY)) localStorage.setItem(KEY, JSON.stringify(saved));
-      } catch {}
+      if (!snapshot) save();
       if (!pack.value.id) void fetchPack();
       else if (pack.value.poses.length && !studio.work && !studio.selection)
-        studio.selection = saved.selection ? copy(saved.selection) : choose(pack.value, pack.value.poses[0]);
+        studio.selection = resolve(pack.value, saved.selection) ? copy(saved.selection!) : choose(pack.value, pack.value.poses[0]);
     }
     if (prev === "poses" && view !== "poses") {
       studio.selection = undefined;

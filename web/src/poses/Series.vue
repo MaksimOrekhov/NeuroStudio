@@ -14,7 +14,7 @@ import {
   finish,
   replace,
 } from "./state";
-import { resolve, assign, resize, title, choose, profiles, matches, type Scene, type Pose } from "./core";
+import { resolve, assign, toggleLock, resize, title, choose, profiles, matches, type Scene, type Pose } from "./core";
 import Print from "./Print.vue";
 import Icon from "./Icon.vue";
 const strip = ref<HTMLElement>();
@@ -45,7 +45,6 @@ function move(index: number, delta: number) {
 function change(n: number) {
   resize(draft.value, n);
   s.active = active.value.id;
-  draft.value.generation++;
 }
 function applyPose(p: Pose) {
   const c = choose(pack.value, p, target.value);
@@ -106,7 +105,7 @@ onBeforeUnmount(() => {
             :disabled="!scene.choice"
             :aria-pressed="scene.locked"
             :title="scene.locked ? 'Открепить' : 'Закрепить'"
-            @click="scene.locked = !scene.locked"
+            @click="toggleLock(draft, scene.id)"
           >
             <Icon :name="scene.locked ? 'lock' : 'unlock'" />
           </button>

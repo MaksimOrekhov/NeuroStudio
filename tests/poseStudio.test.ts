@@ -7,7 +7,9 @@ import {
   blank,
   choose,
   copy,
-  free,
+  clearAssignments,
+  hasAssignments,
+  toggleLock,
   layout,
   matches,
   profiles,
@@ -80,7 +82,7 @@ test("NS-042 search, stars, malformed pack and 100 ID fixture", () => {
   assert.throws(() => validate(broken));
   assert.throws(() => validate({ ...catalog, poses: [first, first] }));
 });
-test("NS-095 resize, reorder, isolation and removing hidden bindings with Free", () => {
+test("NS-095 resize, reorder, isolation and removing hidden bindings on explicit clear", () => {
   const d = blank(4),
     id = d.scenes[3].id;
   const c = choose(catalog, first);
@@ -93,10 +95,25 @@ test("NS-095 resize, reorder, isolation and removing hidden bindings with Free",
   assign(working, id, { ...c, view: "alt-a" });
   assert.equal(d.scenes.find((s) => s.id === id)?.choice?.view, "main");
   resize(d, 1);
-  free(d);
+  assert.equal(hasAssignments(d), false);
+  clearAssignments(d);
   resize(d, 16);
   assert.ok(d.scenes.every((s) => !s.choice && !s.locked));
   assert.throws(() => assign(d, "stale", c));
+});
+test("NS-095 manual state follows visible assignments and locks version independently", () => {
+  const d = blank(16);
+  assert.equal(hasAssignments(d), false);
+  const scene = d.scenes[0];
+  assign(d, scene.id, choose(catalog, first));
+  const before = copy(d);
+  toggleLock(d, scene.id);
+  assert.equal(hasAssignments(d), true);
+  assert.deepEqual(scene.choice, before.scenes[0].choice);
+  assert.equal(scene.locked, false);
+  assert.equal(d.generation, before.generation + 1);
+  assign(d, scene.id);
+  assert.equal(hasAssignments(d), false);
 });
 test("NS-099 projection and mirror preserve proportions, crop and version checks", () => {
   const c = choose(catalog, first, "mobile");

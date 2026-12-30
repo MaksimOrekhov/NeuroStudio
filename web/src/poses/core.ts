@@ -89,6 +89,7 @@ export function resize(d: Draft, n: number) {
       id: Array.from(crypto.getRandomValues(new Uint32Array(4)), (x) => x.toString(16).padStart(8, "0")).join(""),
       locked: false,
     });
+  if (d.count !== n) d.generation++;
   d.count = n;
 }
 export function blank(n: number) {
@@ -96,7 +97,31 @@ export function blank(n: number) {
   resize(d, n);
   return d;
 }
-export function free(d: Draft) {
+export function hasAssignments(d: Draft) {
+  return d.scenes.slice(0, d.count).some((row) => !!row.choice);
+}
+export function toggleLock(d: Draft, id: string) {
+  const scene = d.scenes.slice(0, d.count).find((s) => s.id === id);
+  if (!scene?.choice) return;
+  scene.locked = !scene.locked;
+  d.generation++;
+}
+export function validDraft(d: Draft) {
+  return !!d && Number.isSafeInteger(d.generation) && d.generation >= 0 &&
+    Array.isArray(d.scenes) && d.scenes.length <= 16 &&
+    Number.isInteger(d.count) && d.count >= 1 && d.count <= d.scenes.length &&
+    d.scenes.every((row) => row && typeof row.id === "string" && row.id &&
+      typeof row.locked === "boolean" && (row.choice == null || validChoice(row.choice))) &&
+    new Set(d.scenes.map(row => row.id)).size === d.scenes.length;
+}
+export function validChoice(c: Choice) {
+  return !!c && [c.pose, c.pack, c.view].every(x => typeof x === "string" && x.length) &&
+    Number.isSafeInteger(c.revision) && c.revision > 0 && Number.isSafeInteger(c.version) && c.version > 0 &&
+    Object.hasOwn(profiles, c.profile) && typeof c.mirror === "boolean" &&
+    [c.zoom, c.x, c.y, c.top].every(Number.isFinite) && c.zoom >= 0.4 && c.zoom <= 2.5 &&
+    Math.max(Math.abs(c.x), Math.abs(c.y)) <= 0.8 && c.top >= 0 && c.top <= 0.5;
+}
+export function clearAssignments(d: Draft) {
   for (const s of d.scenes) {
     delete s.choice;
     s.locked = false;

@@ -91,7 +91,7 @@ fs.mkdirSync(dir, { recursive: true });
     await q(".ps-grid").waitFor();
   };
   const series = async () => {
-    await click(".ps-block button:last-of-type");
+    await click(".ps-block .ps-open");
     await q(".ps-frames").waitFor();
   };
   try {
@@ -198,7 +198,8 @@ fs.mkdirSync(dir, { recursive: true });
     );
     await btn("Создание");
     await btn("Free");
-    assert.ok(!(await storage()).draft.scenes[0].choice);
+    assert.ok((await storage()).draft.scenes[0].choice);
+    assert.equal((await storage()).manual, false);
     await shot("05-creation");
     await series();
     for (const n of [1, 8, 16, 4]) await setCount(n);
