@@ -314,7 +314,7 @@ const confirmed=ref("");
 const stamp=computed(()=>saved.draft.generation+"-"+form.frames);
 watch(()=>form.frames,()=>{confirmed.value="";notice.value="";});
 export function usePrefix(){ confirmed.value=stamp.value; notice.value=""; }
-export const mismatch=computed(()=>saved.manual && saved.draft.count!==form.frames && confirmed.value!==stamp.value);
+export const mismatch=computed(()=>(saved.manual || !!notice.value) && saved.draft.count!==form.frames && confirmed.value!==stamp.value);
 function request(d:Draft,n:number):Control {
   const rows=d.scenes.slice(0,Math.min(n,d.count));
   const automatic=rows.some(r=>!r.locked && r.reason);
@@ -335,18 +335,17 @@ export function fill(){
     if(target.value==="mobile"||target.value==="desktop") throw Error("Только примерка. Выберите формат X.");
     if(s.rows.every(r=>r.locked)) throw Error("Все активные кадры закреплены. Открепите нужные в серии.");
     const rows=selectSeries(pack.value,{...s,mode,seed,algorithm,repeats:!!saved.repeats},assigned.value.slice(0,n),form.theme,history.value,resolveComposition(form,n));
-    d.scenes.splice(0,n,...rows);
-    d.seed=seed;
-    d.generation++;
-    if(!studio.work) {
+    const next={...d,scenes:[...rows,...d.scenes.slice(n)],seed,generation:d.generation+1};
+    if(studio.work) studio.work=next;
+    else {
+      saved.draft=next;
       saved.manual=true;
       if(d.count!==form.frames) usePrefix();
     }
-  } catch(e) {notice.value=(e as Error).message; if(!studio.work && !saved.manual) saved.manual=true;}
+  } catch(e) {notice.value=(e as Error).message; }
 }
 export const launch=computed<{error?:string;control?:Control;warning?:string}>(()=>{
   if (!saved.manual || order.active || form.contentMode==="scenery") return {};
-  if (notice.value && !studio.work) return {error:notice.value};
   if (!enabled.value) return {error:"Только примерка"};
   if(studio.conflict) return {error:"Обновите страницу для сверки черновика."};
   if(mismatch.value) return {error:"В серии "+saved.draft.count+", для запуска "+form.frames+". Согласуйте число кадров."};
