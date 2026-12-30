@@ -1,0 +1,22 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import { url, broken } from "./state";
+import { layout, type Choice, type View } from "./core";
+const props = defineProps<{ view: View; kind: string; choice?: Choice; alt?: string }>();
+const src = computed(() => url(props.view, props.kind));
+</script>
+<template>
+  <span class="ps-print" :class="{ mapped: choice }">
+    <img
+      v-if="!broken.has(src)"
+      :key="src"
+      :alt="alt ?? ''"
+      :src="src"
+      :loading="kind === 'full' ? 'eager' : 'lazy'"
+      decoding="async"
+      :style="choice ? layout(view, choice).style : undefined"
+      @error="broken.add(($event.target as HTMLImageElement).getAttribute('src')!)"
+    />
+    <span v-else role="status">Превью недоступно</span>
+  </span>
+</template>
