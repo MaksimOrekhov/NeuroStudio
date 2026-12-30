@@ -250,6 +250,10 @@ def geometry(p):
     mesh = fit_mesh(pose, cfg)
     support = cfg["support"]
     plane = support["y"]
+    if support.get("supine"):
+        from rig import X
+
+        mesh = mesh @ X(-90).T
     if plane is None:
         plane = mesh[:, 1].min()
     if "seatFront" in support:
@@ -283,6 +287,8 @@ def geometry(p):
     if spine > 45 or neck > 45 or twist > 65:
         warnings.append("spine or neck rotation")
     world = {k: Z(cfg["roll"]) @ v for k, v in joints.items()}
+    if support.get("supine"):
+        world = {k: X(-90) @ j for k, j in world.items()}
     from scipy.spatial import cKDTree
 
     torso = cKDTree(

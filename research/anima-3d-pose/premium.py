@@ -35,7 +35,10 @@ def props(p, m, floor):
 
 def specs(mode, material, light):
     styles = load(HERE / "studio_styles.json")
-    for i, p in enumerate(revised()["poses"], 1):
+    from pilot12 import extended
+
+    source = extended() if mode == "pilot12" else revised()
+    for i, p in enumerate(source["poses"], 1):
         for v in p["views"]:
             name = f"{i:02}-{v['id']}"
             if mode == "matrix" and i in (2, 5, 8) and v["id"] == "main":
@@ -44,7 +47,7 @@ def specs(mode, material, light):
                         yield name + "-" + mat + "-" + lamp, p, v, mat, lamp, v[
                             "default"
                         ], framing()
-            if mode == "library":
+            if mode in ("library", "pilot12"):
                 yield name, p, v, material, light, v["default"], framing()
             if mode == "examples" and i == 5 and v["id"] == "main":
                 yield "mobile", p, v, material, light, "mobile-native", framing(
@@ -113,7 +116,7 @@ def batch(args, tmp):
         size = PROFILES[profile]["control"]
         output = name + ".png"
         files = [output]
-        if args.mode == "library":
+        if args.mode in ("library", "pilot12"):
             files.append(name + "-mask.png")
         key = fingerprint(
             [
@@ -196,7 +199,7 @@ def batch(args, tmp):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     cli.add_argument("out", type=Path)
-    cli.add_argument("mode", choices=["matrix", "library", "examples"])
+    cli.add_argument("mode", choices=["matrix", "library", "examples", "pilot12"])
     cli.add_argument("--blender", default=os.getenv("BLENDER", "blender"))
     cli.add_argument(
         "--material", choices=["pearl", "porcelain", "suit"], default="pearl"

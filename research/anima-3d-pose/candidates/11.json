@@ -1,0 +1,132 @@
+{
+  "id": "dreaming",
+  "name": "Dreaming",
+  "category": "lying",
+  "hands": "Bent right elbow, open palm",
+  "legs": "Left knee raised",
+  "torso": "Supine",
+  "head": "Turned to side",
+  "support": "Back and forearms",
+  "mood": "Calm",
+  "risk": "Far hand behind torso",
+  "skeleton": {
+    "spine": [
+      -4,
+      0,
+      1,
+      -29,
+      1
+    ],
+    "legs": {
+      "L": [
+        [
+          0.09,
+          -1,
+          1.25
+        ],
+        [
+          0.03,
+          -1,
+          -1.36
+        ],
+        12,
+        57
+      ],
+      "R": [
+        [
+          -0.07,
+          -1,
+          0.01
+        ],
+        [
+          -0.1,
+          -1,
+          -0.06
+        ],
+        -17,
+        47
+      ]
+    },
+    "arms": {
+      "L": {
+        "upper": [
+          0.41,
+          -1,
+          -0.29
+        ],
+        "lower": [
+          0.11,
+          -1,
+          0.04
+        ],
+        "hand": [
+          0.06,
+          -1,
+          0.03
+        ],
+        "thumb": [
+          -1,
+          0,
+          0
+        ]
+      },
+      "R": {
+        "upper": [
+          -0.95,
+          -1,
+          -0.33
+        ],
+        "lower": [
+          -0.65,
+          0.81,
+          0.03
+        ],
+        "hand": [
+          -0.62,
+          0.8,
+          0.02
+        ],
+        "thumb": [
+          0,
+          0,
+          1
+        ]
+      }
+    },
+    "clavicle": {},
+    "finger_convergence": 0.57,
+    "roll": 0,
+    "support": {
+      "mode": "free",
+      "y": -0.82,
+      "contacts": "Back and forearms",
+      "supine": true,
+      "flatten": true
+    },
+    "render": {
+      "shader": "violet-v1",
+      "ss": 3,
+      "outline": [
+        181,
+        255,
+        0
+      ],
+      "width": 4,
+      "depth_jump": 34
+    }
+  },
+  "cams": [
+    [
+      -79,
+      23
+    ],
+    [
+      66,
+      28
+    ],
+    [
+      -50,
+      33
+    ]
+  ]
+}

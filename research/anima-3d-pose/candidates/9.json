@@ -1,0 +1,130 @@
+{
+  "id": "elegant-walk",
+  "name": "Elegant Walk",
+  "category": "motion",
+  "hands": "Counter-swing, fingers loose",
+  "legs": "Forward stride",
+  "torso": "Slight forward twist",
+  "head": "Turned left",
+  "support": "Heel and rear toes",
+  "mood": "Dynamic",
+  "risk": "Near knee overlap",
+  "skeleton": {
+    "spine": [
+      4,
+      -9,
+      5,
+      16,
+      -7
+    ],
+    "legs": {
+      "L": [
+        [
+          -0.12,
+          -1,
+          0.44
+        ],
+        [
+          -0.045,
+          -1,
+          0.15
+        ],
+        6,
+        0
+      ],
+      "R": [
+        [
+          0.11,
+          -1,
+          -0.15
+        ],
+        [
+          0.06,
+          -1,
+          -1.0
+        ],
+        -7,
+        35
+      ]
+    },
+    "arms": {
+      "L": {
+        "upper": [
+          0.31,
+          -1,
+          -0.48
+        ],
+        "lower": [
+          0.21,
+          -1,
+          -0.17
+        ],
+        "hand": [
+          -0.09,
+          -1,
+          0.1
+        ],
+        "thumb": [
+          -0.23,
+          0,
+          1
+        ]
+      },
+      "R": {
+        "upper": [
+          -0.19,
+          -1,
+          0.34
+        ],
+        "lower": [
+          0.15,
+          -1,
+          0.69
+        ],
+        "hand": [
+          0.23,
+          -1,
+          0.37
+        ],
+        "thumb": [
+          0.18,
+          0,
+          1
+        ]
+      }
+    },
+    "clavicle": {},
+    "finger_convergence": 0.57,
+    "roll": 0,
+    "support": {
+      "mode": "free",
+      "y": null,
+      "contacts": "Heel and rear toes"
+    },
+    "render": {
+      "shader": "violet-v1",
+      "ss": 3,
+      "outline": [
+        181,
+        255,
+        0
+      ],
+      "width": 4,
+      "depth_jump": 34
+    }
+  },
+  "cams": [
+    [
+      -24,
+      4
+    ],
+    [
+      12,
+      4
+    ],
+    [
+      -62,
+      5
+    ]
+  ]
+}

@@ -1,0 +1,136 @@
+{
+  "id": "side-seat",
+  "name": "Side Seat",
+  "category": "chair",
+  "hands": "Left palm on bench, right hand near thigh",
+  "legs": "One leg extended",
+  "torso": "Lateral lean",
+  "head": "Turned over shoulder",
+  "support": "Seat and palm",
+  "mood": "Poised",
+  "risk": "Far palm occlusion",
+  "skeleton": {
+    "spine": [
+      5,
+      -12,
+      -12,
+      -36,
+      10
+    ],
+    "legs": {
+      "L": [
+        [
+          -0.02,
+          -0.16,
+          1
+        ],
+        [
+          -0.13,
+          -1,
+          -0.19
+        ],
+        14,
+        18
+      ],
+      "R": [
+        [
+          -0.24,
+          -0.18,
+          1
+        ],
+        [
+          -0.4,
+          -1,
+          0.65
+        ],
+        -17,
+        46
+      ]
+    },
+    "arms": {
+      "R": {
+        "target": [
+          -1.6,
+          0.59,
+          3.06
+        ],
+        "pole": [
+          -1,
+          -0.5,
+          0.4
+        ],
+        "hand": [
+          0.48,
+          -0.27,
+          1
+        ],
+        "thumb": [
+          1,
+          0,
+          -0.6
+        ]
+      },
+      "L": {
+        "target": [
+          2.73,
+          -0.84,
+          0.5
+        ],
+        "pole": [
+          1,
+          0.1,
+          -1
+        ],
+        "hand": [
+          0.77,
+          0.04,
+          1
+        ],
+        "thumb": [
+          -1,
+          0,
+          0.4
+        ]
+      }
+    },
+    "clavicle": {
+      "clavicle.L": [
+        -31,
+        6
+      ]
+    },
+    "finger_convergence": 0.57,
+    "roll": 0,
+    "support": {
+      "mode": "seat",
+      "y": -0.843,
+      "contacts": "Seat and palm",
+      "seatFront": 2.04
+    },
+    "render": {
+      "shader": "violet-v1",
+      "ss": 3,
+      "outline": [
+        181,
+        255,
+        0
+      ],
+      "width": 4,
+      "depth_jump": 34
+    }
+  },
+  "cams": [
+    [
+      35,
+      9
+    ],
+    [
+      -21,
+      10
+    ],
+    [
+      78,
+      6
+    ]
+  ]
+}
