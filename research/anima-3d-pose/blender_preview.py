@@ -86,6 +86,10 @@ def render(job):
     body.data.materials.append(material(job["material"]))
     setup(scene, axis, center, job)
     supports(job)
+    if job.get("layer"):
+        scene.render.film_transparent = True
+        scene.render.image_settings.color_mode = "RGBA"
+        bpy.data.objects["Studio"].is_shadow_catcher = True
     bpy.context.view_layer.update()
     if job.get("projection"):
         projection(scene, body, job["projection"])

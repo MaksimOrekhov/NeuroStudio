@@ -35,7 +35,15 @@ def props(p, m, floor):
 
 def specs(mode, material, light):
     styles = load(HERE / "studio_styles.json")
-    for i, p in enumerate(revised()["poses"], 1):
+    from pilot12 import extended
+
+    if mode == "layers":
+        from art_review import collection
+
+        source = collection()
+    else:
+        source = extended() if mode == "pilot12" else revised()
+    for i, p in enumerate(source["poses"], 1):
         for v in p["views"]:
             name = f"{i:02}-{v['id']}"
             if mode == "matrix" and i in (2, 5, 8) and v["id"] == "main":
@@ -44,7 +52,7 @@ def specs(mode, material, light):
                         yield name + "-" + mat + "-" + lamp, p, v, mat, lamp, v[
                             "default"
                         ], framing()
-            if mode == "library":
+            if mode in ("library", "pilot12", "layers"):
                 yield name, p, v, material, light, v["default"], framing()
             if mode == "examples" and i == 5 and v["id"] == "main":
                 yield "mobile", p, v, material, light, "mobile-native", framing(
@@ -113,10 +121,11 @@ def batch(args, tmp):
         size = PROFILES[profile]["control"]
         output = name + ".png"
         files = [output]
-        if args.mode == "library":
+        if args.mode in ("library", "pilot12", "layers"):
             files.append(name + "-mask.png")
         key = fingerprint(
             [
+                args.mode == "layers",
                 code,
                 renderer_id(),
                 build_id,
@@ -141,11 +150,15 @@ def batch(args, tmp):
         if not path.exists():
             write(path, shell(m, collar))
         floor = float(m[:, 1].min()) + 0.012
+        blocks = props(p, m, floor)
+        if args.mode == "layers" and blocks and blocks[0][0] == "Wall":
+            blocks[0][2][1] = float(m[:, 1].max()) + 0.18
         jobs.append(
             dict(
+                layer=args.mode == "layers",
                 camera=camera(m, v, size, frame),
                 floor=floor,
-                props=props(p, m, floor),
+                props=blocks,
                 light=light,
                 material=mat,
                 engine=args.engine,
@@ -155,7 +168,7 @@ def batch(args, tmp):
                 projection=str(tmp / (name + ".npz")) if len(files) > 1 else None,
             )
         )
-        pending.append((key, files))
+        pending.append((key, files, fingerprint([p["skeleton"], v["angles"], v["scale"]])))
     print("New renders", len(jobs), flush=True)
     if not jobs:
         return
@@ -179,7 +192,7 @@ def batch(args, tmp):
         env={**os.environ, "BLENDER_USER_RESOURCES": str(tmp / "profile")},
     )
     print("BLENDER_SECONDS", time.time() - start, flush=True)
-    for job, (key, files) in zip(jobs, pending):
+    for job, (key, files, binding) in zip(jobs, pending):
         with Image.open(job["output"]) as im:
             require(list(im.size) == job["camera"]["size"], "dimensions")
             im.verify()
@@ -189,14 +202,18 @@ def batch(args, tmp):
             os.replace(tmp / file, root / file)
         atomic(
             root / (files[0] + ".json"),
-            dict(key=key, sha256={f: digest((root / f).read_bytes()) for f in files}),
+            dict(
+                key=key,
+                binding=binding,
+                sha256={f: digest((root / f).read_bytes()) for f in files},
+            ),
         )
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     cli.add_argument("out", type=Path)
-    cli.add_argument("mode", choices=["matrix", "library", "examples"])
+    cli.add_argument("mode", choices=["matrix", "library", "examples", "pilot12", "layers"])
     cli.add_argument("--blender", default=os.getenv("BLENDER", "blender"))
     cli.add_argument(
         "--material", choices=["pearl", "porcelain", "suit"], default="pearl"

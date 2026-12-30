@@ -46,7 +46,7 @@ import { blank, buildStartRequest, compositionGuided, defaultForm } from "./requ
 
 import { PLANNER_KEY, restorePlanner, recommendedPlanner, generationSettings, restoreGeneration, SETTINGS_KEY } from "./settings";
 
-export type View = "create" | "library" | "activity" | "settings";
+export type View = "create" | "library" | "poses" | "activity" | "settings";
 
 export type SettingsSection = "generation" | "models" | "codex" | "personal" | "publishing" | "experimental";
 export const ui = reactive({
@@ -69,7 +69,15 @@ export function toast(text: string) {
 }
 
 let detailSeq = 0;
+let leavePoses: (() => boolean) | undefined;
+export function guardPoseEditor(guard: () => boolean) {
+  leavePoses = guard;
+}
 export function go(view: View, collectionId: string | null = null, scroll = true) {
+  if (ui.view === "poses" && view !== "poses" && leavePoses && !leavePoses()) {
+    if (location.hash !== "#poses") location.hash = "#poses";
+    return;
+  }
   detailSeq++; // invalidate a request from the previous open/closed detail, including reopening the same id
   if (typeof window !== "undefined" && ui.view === "library" && !ui.openCollection) ui.library.scroll = window.scrollY;
   if (view === "library" && !collectionId) ui.library.expanded = true; // direct detail links can still use the small list
@@ -86,9 +94,9 @@ export function go(view: View, collectionId: string | null = null, scroll = true
   if (scroll && typeof window !== "undefined") window.scrollTo({ top: 0 });
 }
 
-// The current screen lives in the URL hash (#create, #library, #library/<id>, #activity, #settings): a reload or a shared link
+// The current screen lives in the URL hash (#create, #library, #library/<id>, #poses, #activity, #settings): a reload or a shared link
 // opens the same screen, and the browser's Back button works. Data always comes from the API, never from the hash.
-const VIEWS: View[] = ["create", "library", "activity", "settings"];
+const VIEWS: View[] = ["create", "library", "poses", "activity", "settings"];
 export function parseHash(hash: string): { view: View; id: string | null } {
   const [v, id] = hash.replace(/^#\/?/, "").split("/");
   const view = VIEWS.includes(v as View) ? (v as View) : "create";

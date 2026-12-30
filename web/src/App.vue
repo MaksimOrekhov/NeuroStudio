@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from "vue";
+import Studio from "./poses/Studio.vue";
 import PilotTimer from "./components/PilotTimer.vue";
 import { listen, unlisten } from "./pilot";
 import ActivityView from "./components/ActivityView.vue";
@@ -12,6 +13,7 @@ import { app, go, pendingSelection, run, running, startPolling, stopPolling, ui,
 const tabs: { id: View; label: string }[] = [
   { id: "create", label: "Создание" },
   { id: "library", label: "Библиотека" },
+  { id: "poses", label: "Pose Studio" },
   { id: "activity", label: "Запуски" },
 ];
 const state = computed(() => run.value?.status ?? "idle");
@@ -68,10 +70,11 @@ onBeforeUnmount(stopPolling);
       Нет связи с сервером NeuroStudio. Показано последнее известное состояние. Связь проверяется автоматически.
     </p>
 
-    <main :class="{ gallery: ui.view === 'library' || ui.view === 'activity' }">
+    <main :class="{ 'pose-main': ui.view === 'poses', gallery: ui.view === 'library' || ui.view === 'activity' }">
       <CreateView v-if="ui.view === 'create'" />
       <SettingsView v-else-if="ui.view === 'settings'" />
       <LibraryView v-else-if="ui.view === 'library'" />
+      <Studio v-else-if="ui.view === 'poses'" />
       <ActivityView v-else />
     </main>
 
@@ -132,4 +135,7 @@ main { padding: 28px 40px 80px; max-width: 2240px; margin: 0 auto; }
   .studio main { padding-top: 24px; }
   .toast { width: 92%; }
 }
+main.pose-main { padding: 0; max-width: none; width: 100%; }
+.shell:has(.pose-main) { height:100dvh;display:flex;flex-direction:column; }
+.pose-main {flex:1;min-height:0;}
 </style>

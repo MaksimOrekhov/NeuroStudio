@@ -1,0 +1,130 @@
+{
+  "skeleton": {
+    "spine": [
+      -4,
+      -4,
+      3,
+      -23,
+      4
+    ],
+    "legs": {
+      "L": [
+        [
+          0.09,
+          -1,
+          1.25
+        ],
+        [
+          0.03,
+          -1,
+          -1.45
+        ],
+        12,
+        57
+      ],
+      "R": [
+        [
+          -0.07,
+          -1,
+          0.01
+        ],
+        [
+          -0.1,
+          -1,
+          -0.06
+        ],
+        -17,
+        61
+      ]
+    },
+    "arms": {
+      "L": {
+        "target": [
+          1.19,
+          1.95,
+          2.01
+        ],
+        "pole": [
+          1,
+          -1,
+          -1
+        ],
+        "hand": [
+          -1,
+          -0.2,
+          -0.33
+        ],
+        "thumb": [
+          0,
+          1,
+          0
+        ]
+      },
+      "R": {
+        "upper": [
+          -1,
+          0.72,
+          -0.3
+        ],
+        "lower": [
+          0.03,
+          1,
+          -0.04
+        ],
+        "hand": [
+          0.23,
+          1,
+          0.02
+        ],
+        "thumb": [
+          0.47,
+          0.15,
+          1
+        ]
+      }
+    },
+    "clavicle": {},
+    "finger_convergence": 0.76,
+    "roll": 0,
+    "support": {
+      "mode": "free",
+      "y": -0.82,
+      "contacts": "Back, elbow, heel and pelvis",
+      "supine": true,
+      "flatten": true
+    },
+    "render": {
+      "shader": "violet-v1",
+      "ss": 3,
+      "outline": [
+        181,
+        255,
+        0
+      ],
+      "width": 4,
+      "depth_jump": 34
+    }
+  },
+  "cams": [
+    [
+      73,
+      57
+    ],
+    [
+      -76,
+      49
+    ],
+    [
+      59,
+      36
+    ]
+  ],
+  "hands": "Right arm overhead, left hand on abdomen",
+  "legs": "Left knee raised, extended right leg",
+  "torso": "Supine with gentle twist",
+  "head": "Turned toward raised arm",
+  "support": "Back, elbow, heel and pelvis",
+  "risks": [
+    "Inspect abdomen contact and far wrist"
+  ]
+}

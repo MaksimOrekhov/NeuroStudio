@@ -1,0 +1,3060 @@
+{
+  "id": "studio-pilot",
+  "version": 4,
+  "poses": [
+    {
+      "id": "standing-raised",
+      "name": "Raised reach",
+      "revision": 1,
+      "category": "standing",
+      "support": "soles",
+      "hands": "R behind head, L down",
+      "legs": "apart",
+      "head": "forward",
+      "mood": "calm",
+      "risks": [
+        "hidden hand"
+      ],
+      "crops": [
+        "full-body"
+      ],
+      "recommended": "main",
+      "art": "accepted",
+      "views": [
+        {
+          "id": "main",
+          "angles": [
+            10,
+            1
+          ],
+          "mirror": true,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.2543402777777778,
+              0.051215277777777776,
+              0.25390625,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.5254886967397636,
+                0.12972519674419922,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.7279271853148531,
+                0.47467468356456166,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.4165530576446796,
+                0.09820775706382416,
+                "in frame"
+              ],
+              "foot.L": [
+                0.6359516417408886,
+                0.9081578689581079,
+                "in frame"
+              ],
+              "foot.R": [
+                0.36133117157234684,
+                0.9039192050794951,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.7240499334309809,
+                0.541079119008718,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.5149934699767467,
+                0.09821089129376646,
+                "possibly hidden"
+              ]
+            },
+            "warnings": [
+              "finger3-2.R possibly hidden"
+            ]
+          },
+          "files": {
+            "full": "ffa4fb415fe0d46ce1c330f5a5699da5eafc8d065ae55296a6f4e7dbde2764aa.webp",
+            "card": "e50e3e351634b21c66bbbe432ce4cfa84fcd010ebadd3b1e189f09d043cfbb57.webp",
+            "thumb": "2416d58201171f3515d59382b1fe4ee7e8a475b2b0e05ba06221324c6a0b2f94.webp",
+            "rgb": "b5e82738c80eec8373125e34afc42d5231bca9b3065e529f7fdbca2ab9830d2a.png",
+            "outline": "3dd89e7c4789a1402ce7acde25ab566af57563ffb58995418eaec64832c6b6c2.png"
+          },
+          "iou": 0.9709013366504329,
+          "art": "accepted",
+          "anima": true
+        },
+        {
+          "id": "alt-a",
+          "angles": [
+            -26,
+            4
+          ],
+          "mirror": true,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.2712673611111111,
+              0.051215277777777776,
+              0.27083333333333337,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.5263358916183071,
+                0.12947810983047958,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.6988490034901234,
+                0.4775414531319788,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.4789764682194486,
+                0.09338416350239348,
+                "possibly hidden"
+              ],
+              "foot.L": [
+                0.6389980953735966,
+                0.9053876512497955,
+                "in frame"
+              ],
+              "foot.R": [
+                0.37216426229044625,
+                0.895703913497127,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.680492587178302,
+                0.5441315729800399,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.5752609205941115,
+                0.09531976390139178,
+                "possibly hidden"
+              ]
+            },
+            "warnings": [
+              "wrist.R possibly hidden",
+              "finger3-2.R possibly hidden"
+            ]
+          },
+          "files": {
+            "full": "285e3f923290da435243161436e4b78c75c70e8641d43aecde2d0875b5636743.webp",
+            "card": "b16c85e6c6874c586f895fe702a411423cf8d9bf1a4401c9b5b852d0efe88e65.webp",
+            "thumb": "b8a0385ec3e8ae0816cb7802f17a8a85c1d0dbbd365a4de50c47e93d64c90f82.webp",
+            "rgb": "65505fbad4339bfa5ece0c9ee221d2dd81a017d11b57ccfe32c9cc2174ca502b.png",
+            "outline": "728ec1c1c9f677ac103c8ef688ca8dc7b0ae03d52935707699fcdc6b09fc03e8.png"
+          },
+          "iou": 0.9665862939169632,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-b",
+          "angles": [
+            38,
+            6
+          ],
+          "mirror": true,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.2860243055555556,
+              0.051215277777777776,
+              0.2855902777777778,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.5067833624054684,
+                0.12851194432910748,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.6764871129492623,
+                0.46111420602067704,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.37935177971688094,
+                0.09756301173718397,
+                "in frame"
+              ],
+              "foot.L": [
+                0.5846703768217236,
+                0.8900885651747733,
+                "in frame"
+              ],
+              "foot.R": [
+                0.38051103569107103,
+                0.8986523043405149,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.68519022250934,
+                0.5279690304058822,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.45203024978199086,
+                0.0929452927711816,
+                "possibly hidden"
+              ]
+            },
+            "warnings": [
+              "finger3-2.R possibly hidden"
+            ]
+          },
+          "files": {
+            "full": "ff1f7aa7ef48e62f20c1f32257629a084b61817f145ddc08e1f85bae22c1a7ff.webp",
+            "card": "8f2b9df2555011933c926f899470e4929c7f62b76a7b6404da7d03394dc070fc.webp",
+            "thumb": "798c6d8b9290091d712f0afb1530ff0b950b5b91c8445a3b431752bffe34dc75.webp",
+            "rgb": "c2d1b45d5c879690ecf304b299e14a70b220bde0122d197c2fd4fd62a0434ace.png",
+            "outline": "ea7630ae5471b3639e665c186a4d9c83c54fbb177091f24521c93d3bed16a7c5.png"
+          },
+          "iou": 0.9729942811418889,
+          "art": "experimental",
+          "anima": false
+        }
+      ]
+    },
+    {
+      "id": "seated-cross",
+      "name": "Crossed seat",
+      "revision": 2,
+      "category": "chair",
+      "support": "bench",
+      "hands": "R at knee, L on seat",
+      "legs": "R above L",
+      "head": "left in frame",
+      "mood": "poised",
+      "risks": [
+        "knee contact"
+      ],
+      "crops": [
+        "full-body"
+      ],
+      "recommended": "main",
+      "art": "experimental",
+      "views": [
+        {
+          "id": "main",
+          "angles": [
+            22,
+            12
+          ],
+          "mirror": true,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.19053819444444445,
+              0.051215277777777776,
+              0.19010416666666663,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.45887973452552544,
+                0.1430891938741673,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.6077417032530473,
+                0.5791113127830556,
+                "possibly hidden"
+              ],
+              "wrist.R": [
+                0.4725501504903261,
+                0.4274179043248736,
+                "in frame"
+              ],
+              "foot.L": [
+                0.4921487543791472,
+                0.8602176773629535,
+                "in frame"
+              ],
+              "foot.R": [
+                0.7326008777641577,
+                0.6819817964755962,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.7135416903306279,
+                0.5914874286998154,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.5641864542278515,
+                0.45269755450629146,
+                "in frame"
+              ]
+            },
+            "warnings": [
+              "wrist.L possibly hidden"
+            ]
+          },
+          "files": {
+            "full": "d3579a4ecde650467bafa2f126193ff2df872b121051c19248f4405b1922f4f8.webp",
+            "card": "ab5f75eb0414bc3fbd9ccdb514794d9de478fb346cc3dadf7a11e9a6bbd5246b.webp",
+            "thumb": "28fb19479d34d77b9941ceb3d75a67de4128ed19dbe674ac57fb57209fbc776a.webp",
+            "rgb": "f7bd87375a4f49e5bd9dd339cf1f185b0138e4a6c7e81989373f90336251d430.png",
+            "outline": "61fd013d9a16f829c26fcc204a34e8dfb67a4cdb2f667a3f294cb75f9abf9545.png"
+          },
+          "iou": 0.9702280473512747,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-a",
+          "angles": [
+            -18,
+            9
+          ],
+          "mirror": true,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.21223958333333334,
+              0.051215277777777776,
+              0.21180555555555558,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.5241160875613482,
+                0.14348041384031596,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.7017087940981328,
+                0.6031022047826845,
+                "possibly hidden"
+              ],
+              "wrist.R": [
+                0.40777287227632664,
+                0.4218862048554578,
+                "in frame"
+              ],
+              "foot.L": [
+                0.3983844921267271,
+                0.8613481951003842,
+                "in frame"
+              ],
+              "foot.R": [
+                0.47479638419813125,
+                0.6860081286478239,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.746036030739617,
+                0.6193536003205893,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.4298389180800528,
+                0.4492532371606828,
+                "in frame"
+              ]
+            },
+            "warnings": [
+              "wrist.L possibly hidden"
+            ]
+          },
+          "files": {
+            "full": "6fe24ee1aa5725aba40aa09061cc50ce63664422cfc2f4d7bdb7f71fbd283b4c.webp",
+            "card": "5c153d4cebc28abf8c99e42162f2bd1058980bf9be0d503024387672680d0bd7.webp",
+            "thumb": "9e2fb9e6c19c3997f350f3d5510d7f6f7255a76c8358624e3b0d92f9d34551e8.webp",
+            "rgb": "4f68459119402ba78376e3b5773ed3fd9c0613d80e71904d17e34835dfff3644.png",
+            "outline": "cd29c725efc32447e46a394f96567728ff43b6f14456768c45c399d6aea6f8c9.png"
+          },
+          "iou": 0.9646276771367568,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-b",
+          "angles": [
+            48,
+            16
+          ],
+          "mirror": true,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.1037326388888889,
+              0.051215277777777776,
+              0.10329861111111116,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.35329253638689134,
+                0.14384638388952636,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.4459051820341574,
+                0.5630935898978462,
+                "possibly hidden"
+              ],
+              "wrist.R": [
+                0.45276696893961194,
+                0.43164129883562563,
+                "in frame"
+              ],
+              "foot.L": [
+                0.48743256920020883,
+                0.8621796332321765,
+                "in frame"
+              ],
+              "foot.R": [
+                0.7813470899847231,
+                0.6699901690532868,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.5678871704513079,
+                0.5684735739584456,
+                "possibly hidden"
+              ],
+              "finger3-2.R": [
+                0.5696156145039679,
+                0.451541118060659,
+                "in frame"
+              ]
+            },
+            "warnings": [
+              "wrist.L possibly hidden",
+              "finger3-2.L possibly hidden"
+            ]
+          },
+          "files": {
+            "full": "41dc7369816c490dc5d2c33005acd9551c0dcde81e00f1bec35e6b545dd282f3.webp",
+            "card": "ca04b6174f741f648911b336cba35b463e5e736414dc5066c4a2756b07936e3d.webp",
+            "thumb": "05fc58661f9a63ba6269e12630b52a07d98888f9ca4eba214de647c3d99058f8.webp",
+            "rgb": "c45f54b85835c0a15b1f1473b4524af3eb31c5278bcfc4ad5d0ddbd844e88063.png",
+            "outline": "375722987fe467ec8b67d9bebc8f01965c7ff08d90c20f576fa3b74ac09b437f.png"
+          },
+          "iou": 0.9688089098827761,
+          "art": "experimental",
+          "anima": false
+        }
+      ]
+    },
+    {
+      "id": "kneeling-turn",
+      "name": "Kneeling turn",
+      "revision": 1,
+      "category": "kneeling",
+      "support": "shins",
+      "hands": "L thigh, R waist",
+      "legs": "folded",
+      "head": "over shoulder",
+      "mood": "assertive",
+      "risks": [
+        "far elbow"
+      ],
+      "crops": [
+        "full-body"
+      ],
+      "recommended": "main",
+      "art": "accepted",
+      "views": [
+        {
+          "id": "main",
+          "angles": [
+            -133,
+            12
+          ],
+          "mirror": true,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.15711805555555555,
+              0.051215277777777776,
+              0.1566840277777778,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.4181860014184001,
+                0.15227652267476588,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.23683465493835643,
+                0.5966854102215804,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.48064691661266945,
+                0.46044140173345904,
+                "in frame"
+              ],
+              "foot.L": [
+                0.4917352581044488,
+                0.9242445752596857,
+                "in frame"
+              ],
+              "foot.R": [
+                0.7064067876329108,
+                0.8790134819729594,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.2225799274189589,
+                0.6796169232673193,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.3635371915198246,
+                0.48544934456674715,
+                "possibly hidden"
+              ]
+            },
+            "warnings": [
+              "spine or neck rotation",
+              "check palm against torso .R",
+              "finger3-2.R possibly hidden"
+            ]
+          },
+          "files": {
+            "full": "343876c9fbbf81daf15bee1a86d44c68347fe286a312bff207f1ff41828dcff9.webp",
+            "card": "1e819cafa16c80742479f05bf92f934532ea2cc6243d8c51dfef2990c0801868.webp",
+            "thumb": "769973a996d22d12df166cba68b336c9a97ecc88b70eb3cb387fb5acf32aa99b.webp",
+            "rgb": "bf8f9bc0e61067ce7fd3f7069d563bdb2fb4f78f396e9f98e37fa890baacf8b1.png",
+            "outline": "41cc2aff1f4b1dcf48488fb78586670dcc2562a231ee70e044bd4a2b00cb806f.png"
+          },
+          "iou": 0.9604016337938263,
+          "art": "accepted",
+          "anima": true
+        },
+        {
+          "id": "alt-a",
+          "angles": [
+            -111,
+            7
+          ],
+          "mirror": true,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.15104166666666666,
+              0.051215277777777776,
+              0.15060763888888884,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.3817700391865055,
+                0.1545120123658195,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.27799194768195973,
+                0.6080640925398741,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.3845333065944662,
+                0.4811676242353325,
+                "possibly hidden"
+              ],
+              "foot.L": [
+                0.6053594433776881,
+                0.9239281190155215,
+                "in frame"
+              ],
+              "foot.R": [
+                0.6727700698495686,
+                0.8941043990920444,
+                "possibly hidden"
+              ],
+              "finger3-2.L": [
+                0.25748920351287546,
+                0.6955204885962778,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.25775509457782286,
+                0.5134752724938847,
+                "possibly hidden"
+              ]
+            },
+            "warnings": [
+              "spine or neck rotation",
+              "check palm against torso .R",
+              "wrist.R possibly hidden",
+              "foot.R possibly hidden",
+              "finger3-2.R possibly hidden"
+            ]
+          },
+          "files": {
+            "full": "23b3ff11f38521e895332f6d7135a3c8d988003165ea290305abe0186bcb2662.webp",
+            "card": "d2c3729591547e15d210ea2333c9abe29772f24a9690a278d1a064c03cabfde2.webp",
+            "thumb": "30fdf6bac91c1b396d10a76b2fa2fbcdba6c178ad311ad5d8cf9366a424ca649.webp",
+            "rgb": "624a2bcfae683d950e03f8f05d485406f536a4d41da6df87e3181b8cf54623be.png",
+            "outline": "bdeda27025dd00ce4021677b0ce4e2ae48a57b838db5373f20e340576e50bad9.png"
+          },
+          "iou": 0.9626722892507126,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-b",
+          "angles": [
+            -151,
+            15
+          ],
+          "mirror": true,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.1879340277777778,
+              0.051215277777777776,
+              0.1875,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.45605182990873644,
+                0.15099077038712802,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.23075294249165307,
+                0.5813562566060879,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.5601117359796196,
+                0.45207510264273376,
+                "in frame"
+              ],
+              "foot.L": [
+                0.40179083581923536,
+                0.9216948015677502,
+                "possibly hidden"
+              ],
+              "foot.R": [
+                0.7129646688870114,
+                0.8791751818217849,
+                "possibly hidden"
+              ],
+              "finger3-2.L": [
+                0.22294965906575437,
+                0.6613135866783428,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.46257479113917466,
+                0.4692343908770586,
+                "possibly hidden"
+              ]
+            },
+            "warnings": [
+              "spine or neck rotation",
+              "check palm against torso .R",
+              "foot.L possibly hidden",
+              "foot.R possibly hidden",
+              "finger3-2.R possibly hidden"
+            ]
+          },
+          "files": {
+            "full": "7b902dd1f9197f3a5ec6ce396c226d63a15aa018d57e05855d09866988b05fae.webp",
+            "card": "fc3982ac924e20fe8e2f53d8b4d77ddb5574a8c3578f5fd1badadb350cba7d3e.webp",
+            "thumb": "a1e53dfaaa8962809c40c26187805ad96edeed63736547cbfa031a7c562fce2a.webp",
+            "rgb": "cb9b1030d128219ac8e9630d6b4b56cd3e6e13e2698a4bad3644d6960512ee9a.png",
+            "outline": "c9489e71d69e4ad53f22c41cc393eb341fb31801d99320d7d9eba279bc31b31b.png"
+          },
+          "iou": 0.9687762943558582,
+          "art": "experimental",
+          "anima": false
+        }
+      ]
+    },
+    {
+      "id": "side-recline",
+      "name": "Side recline",
+      "revision": 1,
+      "category": "lying",
+      "support": "side and elbow",
+      "hands": "L near head",
+      "legs": "bent and straight",
+      "head": "right in frame",
+      "mood": "relaxed",
+      "risks": [
+        "head support"
+      ],
+      "crops": [
+        "full-body"
+      ],
+      "recommended": "main",
+      "art": "accepted",
+      "views": [
+        {
+          "id": "main",
+          "angles": [
+            0,
+            13
+          ],
+          "mirror": true,
+          "geometry": "Ready",
+          "scale": 0.898,
+          "default": "landscape",
+          "formats": [
+            "landscape",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.051215277777777776,
+              0.2964409722222222,
+              0.05092592592592593,
+              0.2960069444444444
+            ],
+            "landmarks": {
+              "head": [
+                0.8762207972979105,
+                0.42734787320557643,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.8647833949911294,
+                0.5147692623046608,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.5320848192498916,
+                0.4021491236890392,
+                "in frame"
+              ],
+              "foot.L": [
+                0.13821704770380647,
+                0.605762063524487,
+                "in frame"
+              ],
+              "foot.R": [
+                0.1938455293044997,
+                0.5266575715598971,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.9217682687275603,
+                0.4658328063041908,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.4693641207739706,
+                0.42661192079582133,
+                "in frame"
+              ]
+            },
+            "warnings": []
+          },
+          "files": {
+            "full": "8d7e94fc511898b18c1e7c0d4749127aa9ff34f338a656431359e3b30273f216.webp",
+            "card": "a21529328fb3505b25fd1af855ad5afa967c29b813f36a7daf90a8b45d6490be.webp",
+            "thumb": "d2e0a192908efe5826fa164eb4e6742cc13c64244233644ffb5a56ef8e061aa4.webp",
+            "rgb": "83b889c14686ce062f480b754a3a45a7002846fde54feca560c3a34d333d3119.png",
+            "outline": "b039828d0543056e561a43e111b56a556ecb0030289b661f6a96665a476ee6bd.png"
+          },
+          "iou": 0.9736611721153605,
+          "art": "accepted",
+          "anima": true
+        },
+        {
+          "id": "alt-a",
+          "angles": [
+            24,
+            18
+          ],
+          "mirror": true,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "landscape",
+          "formats": [
+            "landscape",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.051215277777777776,
+              0.2465277777777778,
+              0.05092592592592593,
+              0.24609375
+            ],
+            "landmarks": {
+              "head": [
+                0.8703964719221349,
+                0.33844934394636267,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.8656127181057292,
+                0.4346433069586198,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.5366246708957029,
+                0.3835483460703715,
+                "in frame"
+              ],
+              "foot.L": [
+                0.12107770928333789,
+                0.6729653337245335,
+                "in frame"
+              ],
+              "foot.R": [
+                0.1979807550002766,
+                0.5831168128187987,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.9167402951743284,
+                0.3701137016530869,
+                "possibly hidden"
+              ],
+              "finger3-2.R": [
+                0.481176205596476,
+                0.4237070533882673,
+                "in frame"
+              ]
+            },
+            "warnings": [
+              "finger3-2.L possibly hidden"
+            ]
+          },
+          "files": {
+            "full": "77158e7a7cce36ade61540c5983c8d4a83eb2cf887f51271b7f029686c4e9c0c.webp",
+            "card": "4bba5c823d6238606578ee0d1b739bcc34a6e397e6d221ef21931b282c220ead.webp",
+            "thumb": "d21fa46ba4a1dd4e0b6612724f2456c21e08e2b4ecef4cfdc6e074fb0db7ea3e.webp",
+            "rgb": "88e27eb9c00119b29cd45297683501337d76817f2f691c6430e30f17d3314429.png",
+            "outline": "43bb5e552a5a8b562e16ef31ad9680474ab385a3bf15fb960e81ef613dce6165.png"
+          },
+          "iou": 0.9732395113866262,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-b",
+          "angles": [
+            -29,
+            11
+          ],
+          "mirror": true,
+          "geometry": "Ready",
+          "scale": 0.898,
+          "default": "landscape",
+          "formats": [
+            "landscape",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.051215277777777776,
+              0.2517361111111111,
+              0.05092592592592593,
+              0.25130208333333337
+            ],
+            "landmarks": {
+              "head": [
+                0.868706809061326,
+                0.4372568488536126,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.8491985495097525,
+                0.5339037040979349,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.5190091117497132,
+                0.35275331802505927,
+                "in frame"
+              ],
+              "foot.L": [
+                0.16069973126845488,
+                0.5295683554339051,
+                "in frame"
+              ],
+              "foot.R": [
+                0.1885416155852455,
+                0.44282245400663495,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.91228045237297,
+                0.48812965309259027,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.4485460377686164,
+                0.36932957557526336,
+                "in frame"
+              ]
+            },
+            "warnings": []
+          },
+          "files": {
+            "full": "92138bdf145af6dea572dfda6eb1dc1b106881383729541eb5693f8edb62ac1b.webp",
+            "card": "8d2062cfce2e3cab70ff3454acf1da86dc42e56efb5de2829a2b07f56afa9d01.webp",
+            "thumb": "68c13e6dee01b4b9beb34a4a179150628856da1532461e316e3f8ca921cea14e.webp",
+            "rgb": "6363307fd8f3f6a685805e92b9c966918e0e9c44203bedebc644151bff244e18.png",
+            "outline": "6deed52586e67c5bd799de0a13676c2afa8cd8b61138be2c3a1c8e2de4fbec66.png"
+          },
+          "iou": 0.9731114773270958,
+          "art": "experimental",
+          "anima": false
+        }
+      ]
+    },
+    {
+      "id": "weight-shift",
+      "name": "Weight shift",
+      "revision": 2,
+      "category": "standing",
+      "support": "R foot",
+      "hands": "relaxed at sides",
+      "legs": "L forward",
+      "head": "towards R",
+      "mood": "poised",
+      "risks": [
+        "balance"
+      ],
+      "crops": [
+        "full-body"
+      ],
+      "recommended": "main",
+      "art": "experimental",
+      "views": [
+        {
+          "id": "main",
+          "angles": [
+            -8,
+            3
+          ],
+          "mirror": true,
+          "geometry": "Ready",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.2608506944444444,
+              0.051215277777777776,
+              0.26041666666666663,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.4400641817985333,
+                0.13035430366523867,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.7242789132007407,
+                0.4510797956111741,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.2759347757817321,
+                0.4957922703776825,
+                "in frame"
+              ],
+              "foot.L": [
+                0.6435603694318573,
+                0.8920167025969896,
+                "in frame"
+              ],
+              "foot.R": [
+                0.4899092240093423,
+                0.9035875524699053,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.697467014100904,
+                0.5178387870878184,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.285567049531231,
+                0.5649103273675277,
+                "in frame"
+              ]
+            },
+            "warnings": []
+          },
+          "files": {
+            "full": "b49d5797256bb434b37d4f63ce9daff502b70a3586bd374d49da9588d4bd9ae2.webp",
+            "card": "4afc5355105957f038cd6bb30d506417e06da5abaf7995dd11b373f8135b8ba5.webp",
+            "thumb": "a442837cbba25d5137c282e804a35852c7cf213dfab129d2f08676388b88a134.webp",
+            "rgb": "98ce1aaf5edc47c4e065941f68d434b26e2e9281cf930cb52dc555185db8944f.png",
+            "outline": "860435b4e43c25045d00782357982bd980da512b31e7c7bc057b7d05bf2969f0.png"
+          },
+          "iou": 0.9714822652644729,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-a",
+          "angles": [
+            -34,
+            4
+          ],
+          "mirror": true,
+          "geometry": "Ready",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.2703993055555556,
+              0.051215277777777776,
+              0.2703993055555556,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.45869870382743705,
+                0.13011883206162628,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.7036012741674211,
+                0.45446523271857164,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.2858806247771151,
+                0.49004735633900687,
+                "in frame"
+              ],
+              "foot.L": [
+                0.6159656307588204,
+                0.890876982832252,
+                "in frame"
+              ],
+              "foot.R": [
+                0.517609037410319,
+                0.8986357850551228,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.6729406657559811,
+                0.5203124794451032,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.29337297357268294,
+                0.5588867165290977,
+                "in frame"
+              ]
+            },
+            "warnings": []
+          },
+          "files": {
+            "full": "d0f6c320bf03242d0397d0e1b2a5eafadbe10f0b27bcb8392a44c3f7fb439645.webp",
+            "card": "ef85622c3f4f7a35f8df3f31cdda664e7a663b029e15b40c556e40b3c4b86e79.webp",
+            "thumb": "5fb024d91fc34667b68c7a0913c76935694e02924d74fb30e4d98e214bdc89e7.webp",
+            "rgb": "8f52b9c2f97bcd15ef884d7cf478d9d1450fcf02bd0d728f6305eb99da17ab6b.png",
+            "outline": "715b4caab4e85aa9fce534150cf1fbeb17f28300fbc2f5c213d21a24b1b7bd18.png"
+          },
+          "iou": 0.9673569432354423,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-b",
+          "angles": [
+            29,
+            2
+          ],
+          "mirror": true,
+          "geometry": "Ready",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.27734375,
+              0.051215277777777776,
+              0.2769097222222222,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.41903445947800394,
+                0.13082938676993944,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.6598172318311364,
+                0.44928733009809,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.3235904639180828,
+                0.4999543252509734,
+                "in frame"
+              ],
+              "foot.L": [
+                0.6165507959593546,
+                0.893627087808076,
+                "in frame"
+              ],
+              "foot.R": [
+                0.4390931661337822,
+                0.9089035295038881,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.6476002004780237,
+                0.5166026875337091,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.33287261290235626,
+                0.5693417790174568,
+                "in frame"
+              ]
+            },
+            "warnings": []
+          },
+          "files": {
+            "full": "7db1a6d6991005e8aac19b968e391e0ed48df8de6cabfa4869bb1b3433768518.webp",
+            "card": "224cc8fdefdb707f8dfb7dffa26efa33542ca0d5763fafffb4224ec845fae3e6.webp",
+            "thumb": "2e025a66eb8f677c2bc06befe80504ba2f4dc2b7d7513b919b10abc3e115b7dd.webp",
+            "rgb": "6e186a8b91bd0ed90c297f4786810fa1074691e4285fc9a1ff6b970e7fe9131a.png",
+            "outline": "34eea66e516a482c70869f9d043b9c218903834e4dd0ff83a96dee7e7ebb0d3a.png"
+          },
+          "iou": 0.9740080693718383,
+          "art": "experimental",
+          "anima": false
+        }
+      ]
+    },
+    {
+      "id": "floor-recline",
+      "name": "Floor seat",
+      "revision": 1,
+      "category": "floor",
+      "support": "palms and pelvis",
+      "hands": "behind torso",
+      "legs": "ankles crossed",
+      "head": "forward",
+      "mood": "relaxed",
+      "risks": [
+        "fingers and heel"
+      ],
+      "crops": [
+        "full-body"
+      ],
+      "recommended": "main",
+      "art": "experimental",
+      "views": [
+        {
+          "id": "main",
+          "angles": [
+            42,
+            15
+          ],
+          "mirror": true,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.051215277777777776,
+              0.25578703703703703,
+              0.05078125,
+              0.25549768518518523
+            ],
+            "landmarks": {
+              "head": [
+                0.3525435311650884,
+                0.32593230828253433,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.4616684381458336,
+                0.6054104943272847,
+                "possibly hidden"
+              ],
+              "wrist.R": [
+                0.17068123372125607,
+                0.6506185990926711,
+                "in frame"
+              ],
+              "foot.L": [
+                0.8471063804491633,
+                0.6714010683319083,
+                "in frame"
+              ],
+              "foot.R": [
+                0.8502794308637137,
+                0.7068213867711043,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.4361184106702782,
+                0.5926131483990269,
+                "possibly hidden"
+              ],
+              "finger3-2.R": [
+                0.08471089660142904,
+                0.6472082215493523,
+                "in frame"
+              ]
+            },
+            "warnings": [
+              "wrist.L possibly hidden",
+              "finger3-2.L possibly hidden"
+            ]
+          },
+          "files": {
+            "full": "9e2045385fd0d6588d47f7a6b91175551e38c138af4113b7faf5d2746e0d5c33.webp",
+            "card": "cdd324b1bb58e70ad5db2959d320188f96b4cbdc22250f74fa45c4306f810b75.webp",
+            "thumb": "b9e96cf54ea6dcfc4de8cfad0a4d0087b1daac233a82d8e9a60e60d6c9a2f586.webp",
+            "rgb": "c69b696c3ac82694d72dbc62f7b2cb593c6bcee61269594c2f66d540d34bc426.png",
+            "outline": "ba386ab764bada19a3297c1a433b1e30a920a439616fb1e9ea04651540d2eeb7.png"
+          },
+          "iou": 0.961410800086506,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-a",
+          "angles": [
+            -44,
+            12
+          ],
+          "mirror": true,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.051215277777777776,
+              0.27922453703703703,
+              0.05078125,
+              0.27893518518518523
+            ],
+            "landmarks": {
+              "head": [
+                0.665211598129759,
+                0.3461305656930663,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.8338461972028366,
+                0.6564166364081356,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.5659011612823849,
+                0.6205516599655994,
+                "possibly hidden"
+              ],
+              "foot.L": [
+                0.1629936469930401,
+                0.6554515547629569,
+                "in frame"
+              ],
+              "foot.R": [
+                0.15055303933344785,
+                0.6878968117940184,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.9167316748702743,
+                0.6547230109642915,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.5931507835177139,
+                0.6114110645206939,
+                "possibly hidden"
+              ]
+            },
+            "warnings": [
+              "wrist.R possibly hidden",
+              "finger3-2.R possibly hidden"
+            ]
+          },
+          "files": {
+            "full": "8b8ad39a87e7e48842d28e9cd9e3e94768eb13f8d3804fcfa657ab00eaebcad8.webp",
+            "card": "c930d3e4010950679fa8c09acf299a87f3cb225c6339455d2fe6e1e55de55b36.webp",
+            "thumb": "53a22a9fb6cb3604373ed1ff79dc64310f6e5b590ff132a4b161acaadfb45709.webp",
+            "rgb": "570cb4ec51b8b9c03180b7ac310933a9b26cce8d848a69aef1308b4f18be46aa.png",
+            "outline": "70ec57f87112e28fcea8c3013eeb865dcf01c6e305373dbd7e187be636b0a063.png"
+          },
+          "iou": 0.9590149057331488,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-b",
+          "angles": [
+            66,
+            8
+          ],
+          "mirror": true,
+          "geometry": "Ready",
+          "scale": 0.898,
+          "default": "landscape",
+          "formats": [
+            "landscape",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.051215277777777776,
+              0.09331597222222222,
+              0.05092592592592593,
+              0.09288194444444442
+            ],
+            "landmarks": {
+              "head": [
+                0.26776384807946685,
+                0.2285709802949246,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.29366724402121036,
+                0.7978617877710571,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.15847760392930985,
+                0.8612497568646029,
+                "in frame"
+              ],
+              "foot.L": [
+                0.8459368472781411,
+                0.7701545266691139,
+                "in frame"
+              ],
+              "foot.R": [
+                0.85300021761701,
+                0.836934269017282,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.24308164990157927,
+                0.790329432520879,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.07982135999810798,
+                0.8668792199422346,
+                "in frame"
+              ]
+            },
+            "warnings": []
+          },
+          "files": {
+            "full": "e5e8a714318437264a59b71c9b187559922ba8f76450c73e9f5708511b5be518.webp",
+            "card": "799d32327e29134a9c1b317f8bf1605c829f101f169ab74675144635914e4cb6.webp",
+            "thumb": "d5f1f1274bb0379d22d558cb3ce0f94b0ccd89825bd1203df5f97c087a05d478.webp",
+            "rgb": "7bb6c74812756fe80d26e17a5be0a28b0d0c5f320c362f5aff0b335e00fc73b8.png",
+            "outline": "d835cd3170ce191debf1ee963b49a8966bbf9d0fbfeb25661655fb6a2940e8dd.png"
+          },
+          "iou": 0.9569414234544255,
+          "art": "experimental",
+          "anima": false
+        }
+      ]
+    },
+    {
+      "id": "wall-rest",
+      "name": "Wall lean",
+      "revision": 2,
+      "category": "wall",
+      "support": "wall and foot",
+      "hands": "folded",
+      "legs": "L toe forward",
+      "head": "turned",
+      "mood": "reserved",
+      "risks": [
+        "forearms and wall"
+      ],
+      "crops": [
+        "full-body"
+      ],
+      "recommended": "main",
+      "art": "experimental",
+      "views": [
+        {
+          "id": "main",
+          "angles": [
+            -18,
+            3
+          ],
+          "mirror": false,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.3355034722222222,
+              0.051215277777777776,
+              0.3350694444444444,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.4861275609840795,
+                0.1304057050189302,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.4188761009716928,
+                0.3260596709107307,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.5027726554382842,
+                0.382952948728478,
+                "in frame"
+              ],
+              "foot.L": [
+                0.39733880042690156,
+                0.8679447271002588,
+                "in frame"
+              ],
+              "foot.R": [
+                0.4340907059305662,
+                0.9055616959104886,
+                "possibly hidden"
+              ],
+              "finger3-2.L": [
+                0.36048877253309536,
+                0.3101688901159618,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.590498012411035,
+                0.3651757020014483,
+                "in frame"
+              ]
+            },
+            "warnings": [
+              "balance requires additional support",
+              "foot.R possibly hidden"
+            ]
+          },
+          "files": {
+            "full": "0c6d37a3fcad0dbf2d0479b4589b4d8bfb66e317a6ce4d02fd65a87116d68a73.webp",
+            "card": "276777763acca71853c6c0441c3e2eb8238bd5188cfd0f6667377f3b3a37d62f.webp",
+            "thumb": "1032ff240c60cb2d648d3ee2e0e1bc1d302ac57491d8cc6939cc7bf6acafd320.webp",
+            "rgb": "72c67646b0e9ae3718a937546e800d6840ab929552b87c2e24894df3cb63d42d.png",
+            "outline": "e29ae6a10d91df5cd1b7ebca23061dff9628917519def2f516ab15bb025bec7d.png"
+          },
+          "iou": 0.9767860105518134,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-a",
+          "angles": [
+            22,
+            2
+          ],
+          "mirror": false,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.2964409722222222,
+              0.051215277777777776,
+              0.2960069444444444,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.4525145274924978,
+                0.13089379022820824,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.5625537114378379,
+                0.3241517512073297,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.6238012964078145,
+                0.38013295445456813,
+                "in frame"
+              ],
+              "foot.L": [
+                0.5524125701947756,
+                0.8686710562970114,
+                "in frame"
+              ],
+              "foot.R": [
+                0.5293035410290484,
+                0.9072746924039895,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.46390532247498784,
+                0.31049415900296157,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.659308615154407,
+                0.36180701685510913,
+                "in frame"
+              ]
+            },
+            "warnings": [
+              "balance requires additional support"
+            ]
+          },
+          "files": {
+            "full": "7934c88ed72a802e772f482f0fa080e98aa19e1b695d6f3d7f99897c64a7e4ea.webp",
+            "card": "816aa75579e69bd15c9b7b0e11a9babc0402c8f5c0c59fadb0a66db4b0bfd675.webp",
+            "thumb": "b739ad0879c49ca09bd8f3f41060285ca5877decf6f9dcdd29625609faf77cbf.webp",
+            "rgb": "f9e5f3fc38c6633d4d26ae20b38341ec0b9483199df5f27a95a4b0acb0f744eb.png",
+            "outline": "b60e9cc7501eb971ee77d5629d1e333b09fc361d4cc4871d054ebf1807f24cf7.png"
+          },
+          "iou": 0.9710145797444193,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-b",
+          "angles": [
+            49,
+            4
+          ],
+          "mirror": false,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.2821180555555556,
+              0.051215277777777776,
+              0.2816840277777778,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.41578414156962734,
+                0.13080280383859383,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.6207603662189295,
+                0.325414369885418,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.6489500063622486,
+                0.37886898875340946,
+                "in frame"
+              ],
+              "foot.L": [
+                0.621506163674738,
+                0.868788490740984,
+                "in frame"
+              ],
+              "foot.R": [
+                0.5624387825018571,
+                0.9062105521936251,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.5210249715975507,
+                0.31340068885531536,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.637618742264378,
+                0.3581314511587268,
+                "possibly hidden"
+              ]
+            },
+            "warnings": [
+              "balance requires additional support",
+              "finger3-2.R possibly hidden"
+            ]
+          },
+          "files": {
+            "full": "0737e5d297f62fb33c655ec098135c849d5ccfd6c1ec9d0e52e66e1c0ec91424.webp",
+            "card": "e023ed3aa25f26d7d62d6db901d4416a57bce6c9616d155dda81af6f3a8dc7e9.webp",
+            "thumb": "6f5bdf1e5dbb30a276ca61ad4887fb94158df890a7058e616fbbbe812efd4bb7.webp",
+            "rgb": "b3481389470f20fd50f0127d51593ca10a9f31f8a0de8bf3860036f84b86b48c.png",
+            "outline": "4c3ab231781d8b0dee625e27aa00399adc3a0af14df69c5514295236262f1eae.png"
+          },
+          "iou": 0.9695561967324176,
+          "art": "experimental",
+          "anima": false
+        }
+      ]
+    },
+    {
+      "id": "prone-rest",
+      "name": "Prone lift",
+      "revision": 1,
+      "category": "lying",
+      "support": "forearms and hips",
+      "hands": "forearms forward",
+      "legs": "extended",
+      "head": "raised",
+      "mood": "alert",
+      "risks": [
+        "neck extension"
+      ],
+      "crops": [
+        "full-body"
+      ],
+      "recommended": "main",
+      "art": "experimental",
+      "views": [
+        {
+          "id": "main",
+          "angles": [
+            -62,
+            12
+          ],
+          "mirror": true,
+          "geometry": "Ready",
+          "scale": 0.898,
+          "default": "landscape",
+          "formats": [
+            "landscape",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.051215277777777776,
+              0.2630208333333333,
+              0.05092592592592593,
+              0.2625868055555556
+            ],
+            "landmarks": {
+              "head": [
+                0.21225859308726452,
+                0.37532661654576516,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.20616718700395217,
+                0.696768351219317,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.13149891795886293,
+                0.6529726091941397,
+                "in frame"
+              ],
+              "foot.L": [
+                0.8726990664702657,
+                0.5572652261679167,
+                "in frame"
+              ],
+              "foot.R": [
+                0.8024185467148344,
+                0.5162590970551326,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.14731064092900958,
+                0.7123761193437741,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.07433089916691935,
+                0.6695707619389237,
+                "in frame"
+              ]
+            },
+            "warnings": []
+          },
+          "files": {
+            "full": "ae19aeaddc6876f2bcfa1b771d5dfade4ef4fae5ec82489977d88d21ed918fdb.webp",
+            "card": "e58a03ac8ecfa4f36b9e28f3459f92dab5496b85071852d08b61f81b935be694.webp",
+            "thumb": "8845b31e58a8241a7cbc340b344d0cbab628b8630bb03250bd94ea0cc280bc20.webp",
+            "rgb": "0504ec7d4c4705dc80ee6bdc707323932ee13434e7e447c30d82759eb2bf719b.png",
+            "outline": "fcc7dd68b6ee00d0784e12f0c0824f807c516d6dbe7ff89aba367158f2370e3d.png"
+          },
+          "iou": 0.9560763733263794,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-a",
+          "angles": [
+            66,
+            14
+          ],
+          "mirror": true,
+          "geometry": "Ready",
+          "scale": 0.898,
+          "default": "landscape",
+          "formats": [
+            "landscape",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.051215277777777776,
+              0.2673611111111111,
+              0.05092592592592593,
+              0.26692708333333337
+            ],
+            "landmarks": {
+              "head": [
+                0.7929097510864859,
+                0.37690047770706225,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.8684911302402789,
+                0.6418536937192617,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.8052190221003217,
+                0.6934235122582385,
+                "in frame"
+              ],
+              "foot.L": [
+                0.18694730307503815,
+                0.5095174845603007,
+                "in frame"
+              ],
+              "foot.R": [
+                0.12803029448064127,
+                0.5578357987858831,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.9264823851384312,
+                0.6582119287237115,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.8646410946967209,
+                0.7086155618576163,
+                "in frame"
+              ]
+            },
+            "warnings": []
+          },
+          "files": {
+            "full": "147e4ec7c3b5d7d87d554ed873a9f9924390c517b17615b25df766b13f1faf43.webp",
+            "card": "1493c3a5f0270f2d5105044f33750bbecb91224b941c64a0c8a7c62cbcef6333.webp",
+            "thumb": "0a9b9e0067351b369a8a8004b36eb016276a73588fa5bf0790d63ad6112cb559.webp",
+            "rgb": "b48306efcd26fddc6b3c344be66e47c955ca6eeb25f7631302fa829094b8df9c.png",
+            "outline": "a0be7ca4960700139d5968549746277412b434ae547d25ed79d4f573c2c70b0a.png"
+          },
+          "iou": 0.9578628635199895,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-b",
+          "angles": [
+            84,
+            6
+          ],
+          "mirror": true,
+          "geometry": "Ready",
+          "scale": 0.898,
+          "default": "landscape",
+          "formats": [
+            "landscape",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.051215277777777776,
+              0.2799479166666667,
+              0.05092592592592593,
+              0.27951388888888884
+            ],
+            "landmarks": {
+              "head": [
+                0.8101787502641598,
+                0.3876266264661946,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.8644904779056545,
+                0.6587246973905194,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.8487119995157018,
+                0.6822627607421242,
+                "in frame"
+              ],
+              "foot.L": [
+                0.1471154643473964,
+                0.6228930166751492,
+                "in frame"
+              ],
+              "foot.R": [
+                0.13270283023249047,
+                0.6449056718636945,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.9263279850084495,
+                0.6662689221488111,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.9109063167010975,
+                0.6892747023409637,
+                "in frame"
+              ]
+            },
+            "warnings": []
+          },
+          "files": {
+            "full": "dd6c4bd18b7d8c4a6b519c214b5c612ef34c50709fbe47e2c51774945821b957.webp",
+            "card": "78f2edfe90b178db72d023496791a6a42f9736150f20432baabedb7e5ffe47ad.webp",
+            "thumb": "1caa1009aef0a80a7b7491c11b4537e66e286fa9717cf6ddb61d48165e84fc2b.webp",
+            "rgb": "c81602934557fab2a4dcf60ba887ac2f088a6da99da1240c6a8db1d192f7c93b.png",
+            "outline": "264527498148978f7ce0273914961261a0d4f3713aff0719c443bb701bf64256.png"
+          },
+          "iou": 0.9574000418672807,
+          "art": "experimental",
+          "anima": false
+        }
+      ]
+    },
+    {
+      "id": "elegant-walk",
+      "name": "Elegant Walk",
+      "revision": 1,
+      "category": "motion",
+      "support": "Heel and rear toes",
+      "hands": "Counter-swing, fingers loose",
+      "legs": "Forward stride",
+      "head": "Turned left",
+      "mood": "Dynamic",
+      "risks": [
+        "Near knee overlap"
+      ],
+      "crops": [
+        "full-body"
+      ],
+      "recommended": "main",
+      "art": "experimental",
+      "views": [
+        {
+          "id": "main",
+          "angles": [
+            -24,
+            4
+          ],
+          "mirror": true,
+          "geometry": "Ready",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.2712673611111111,
+              0.051215277777777776,
+              0.27083333333333337,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.4643506253326495,
+                0.13011828297960937,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.7132819351846506,
+                0.459871578834841,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.28586097648241193,
+                0.4687250773764172,
+                "in frame"
+              ],
+              "foot.L": [
+                0.46591831571733333,
+                0.9047531901776327,
+                "in frame"
+              ],
+              "foot.R": [
+                0.5912077322239374,
+                0.8389752083463364,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.6954577231391581,
+                0.5278241910361762,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.3011243529012862,
+                0.5335419442952043,
+                "in frame"
+              ]
+            },
+            "warnings": []
+          },
+          "files": {
+            "full": "e4e4daa489035eb64653ab124282f01b708e4018055e3529d083a6d4fb457ad7.webp",
+            "card": "07bd343062ccb5eb76dbd469ad2c920ece9cd4edb4c5d8be294e32aa574c3a91.webp",
+            "thumb": "e200511a432225821545a099c813074faa2c7236bdb994652692a90666166735.webp",
+            "rgb": "7dcd4db4d67c819d360225881fd4ada5ecfd659436f4b10641493dbdaef82a0c.png",
+            "outline": "e7a774216fe049c344c1624e2964885fb5572e87b17d3fcc6b705892d3ef8b1e.png"
+          },
+          "iou": 0.9702394436043272,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-a",
+          "angles": [
+            12,
+            4
+          ],
+          "mirror": true,
+          "geometry": "Ready",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.3033854166666667,
+              0.051215277777777776,
+              0.30295138888888884,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.4914741122769492,
+                0.13036082706020277,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.6840308753058127,
+                0.4536703710430847,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.3782841290140398,
+                0.4736128288689214,
+                "in frame"
+              ],
+              "foot.L": [
+                0.5741899832994825,
+                0.9042620776290824,
+                "in frame"
+              ],
+              "foot.R": [
+                0.41719456680913036,
+                0.8389160139246946,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.668132699208155,
+                0.5221800829665404,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.41421620227525957,
+                0.5377011387161552,
+                "in frame"
+              ]
+            },
+            "warnings": []
+          },
+          "files": {
+            "full": "d0eb49ab693548d87d4ca164678c3395722eef831bda6057943a2506f7ff2dce.webp",
+            "card": "c48e2cef32645eaa76daa17a602919198f80ae5089b10af5aa354ff7fef55db0.webp",
+            "thumb": "ad3e2ec6c769242a2641626b8503badbb68e23769c910dec29f5891e17f95524.webp",
+            "rgb": "382cd029cf2fa35ad7bd13efec8a089700d2a678e269d8da81ef5f370921f4fa.png",
+            "outline": "81d0a12e555d7d0856aa8c6914f7be6610746e2321c8d34fb9696cd4379ebdd0.png"
+          },
+          "iou": 0.9717234402111558,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-b",
+          "angles": [
+            -62,
+            5
+          ],
+          "mirror": true,
+          "geometry": "Ready",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.2243923611111111,
+              0.051215277777777776,
+              0.22395833333333337,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.43998590949077915,
+                0.1302086044689006,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.6462795722638854,
+                0.4696430359139772,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.2659351341046606,
+                0.4631263582251953,
+                "in frame"
+              ],
+              "foot.L": [
+                0.3556685062937914,
+                0.9065336031664822,
+                "in frame"
+              ],
+              "foot.R": [
+                0.72622358093632,
+                0.8453956027029571,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.633725404494192,
+                0.5371086697928854,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.2532412443638971,
+                0.5286092029657199,
+                "in frame"
+              ]
+            },
+            "warnings": []
+          },
+          "files": {
+            "full": "7a5a555ed3b543bff05f5291ec710710cd4350cdc7363efe76d232e88f045bae.webp",
+            "card": "4c6ba18849760bd3785a6c8cfee76ff6bf709f491a28a8b753c71e8c46dde326.webp",
+            "thumb": "917f56530e567efa41cc6ad4fd5cc6e4b5a46bdc2675a04b32a6e9837a6e963a.webp",
+            "rgb": "6da2e8c45a06f93882f20c0cff0f6d4211cb2076d54492de46b8a17dae5bc669.png",
+            "outline": "d04587d33bdb6c0407340307ff2132f2eea13bf635f95fd1895b4f1dfb698774.png"
+          },
+          "iou": 0.962023085734426,
+          "art": "experimental",
+          "anima": false
+        }
+      ]
+    },
+    {
+      "id": "side-seat",
+      "name": "Side Seat",
+      "revision": 2,
+      "category": "chair",
+      "support": "Pelvis, palm and left toes",
+      "hands": "Left palm on bench, right on thigh",
+      "legs": "Right toe extended, left knee tucked",
+      "head": "Slight tilt",
+      "mood": "Poised",
+      "risks": [
+        "Check right toe clearance and near knee"
+      ],
+      "crops": [
+        "full-body"
+      ],
+      "recommended": "main",
+      "art": "experimental",
+      "views": [
+        {
+          "id": "main",
+          "angles": [
+            -39,
+            11
+          ],
+          "mirror": true,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.10894097222222222,
+              0.051215277777777776,
+              0.10850694444444442,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.7055658607069326,
+                0.14181705618356938,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.8655210706610414,
+                0.6039561893243822,
+                "possibly hidden"
+              ],
+              "wrist.R": [
+                0.46612694843079033,
+                0.48199814395479745,
+                "in frame"
+              ],
+              "foot.L": [
+                0.5852447929176452,
+                0.8396830412132728,
+                "in frame"
+              ],
+              "foot.R": [
+                0.19832825516611624,
+                0.8343678119205754,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.8455010543860585,
+                0.6227739977550718,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.41739316439704366,
+                0.5249186754092402,
+                "in frame"
+              ]
+            },
+            "warnings": [
+              "wrist.L possibly hidden"
+            ]
+          },
+          "files": {
+            "full": "b163577342910b4217e09b5f3952628d6b9ff4a34edd634aa980c6e8aae8fae3.webp",
+            "card": "48f4818f87212deeda69fa4424f157c1af16dbba948c85743168a827a169e465.webp",
+            "thumb": "4300e3101750ba83c17ae3ea7578c4e7e839bf578d8f5ab29cbb9d6264b18995.webp",
+            "rgb": "83f5e20d792bc982a4702ac03e4baf7d3d53ea4ff2d517a94f877545cdec7748.png",
+            "outline": "e99560c55e4894f9736c8b9a461aafcee2395236abea3c20597a8c8221c928bc.png"
+          },
+          "iou": 0.9691445286322926,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-a",
+          "angles": [
+            17,
+            12
+          ],
+          "mirror": true,
+          "geometry": "Ready",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.24348958333333334,
+              0.051215277777777776,
+              0.24305555555555558,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.49221882167319847,
+                0.1374223422310101,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.6350476917250083,
+                0.556566809290945,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.34087079242024065,
+                0.4890787285438506,
+                "in frame"
+              ],
+              "foot.L": [
+                0.5730903245381616,
+                0.8066248013987651,
+                "in frame"
+              ],
+              "foot.R": [
+                0.34557104196241084,
+                0.8452875671176912,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.7172844888020394,
+                0.5711660091020994,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.39269433022976874,
+                0.5306806531964424,
+                "in frame"
+              ]
+            },
+            "warnings": []
+          },
+          "files": {
+            "full": "eaa8c51165672dfe75f8115eba929dee9a933dfc542dab8ae8b5ce1feda0dece.webp",
+            "card": "dc91eff8292e064d3f9992ccadc9b7db304c737ebee35f338dcc326bce852af3.webp",
+            "thumb": "f8b8493debd0066a1dab8c4d2047ac13977f4b1dce0b4fc9385c5c3eb1a3e964.webp",
+            "rgb": "014ae67d15845a338cc48712e7ecb881b77bbf53c75e1dd90790290ae2bd89df.png",
+            "outline": "7246467b7801fb2a085c0ec4d417ec4187d5c7274e9becc3968e90895973d3d6.png"
+          },
+          "iou": 0.9703118517106428,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-b",
+          "angles": [
+            -62,
+            7
+          ],
+          "mirror": true,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.10850694444444445,
+              0.051215277777777776,
+              0.10807291666666663,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.7419527256064137,
+                0.14337135835342327,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.8621764534323846,
+                0.6168010007612333,
+                "possibly hidden"
+              ],
+              "wrist.R": [
+                0.5308633815953105,
+                0.4849079504911777,
+                "in frame"
+              ],
+              "foot.L": [
+                0.5576714531242625,
+                0.8426548807302875,
+                "in frame"
+              ],
+              "foot.R": [
+                0.20806944642546313,
+                0.826234168942898,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.7972363468516881,
+                0.6290063693281099,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.44672088040766433,
+                0.5218559729481987,
+                "in frame"
+              ]
+            },
+            "warnings": [
+              "wrist.L possibly hidden"
+            ]
+          },
+          "files": {
+            "full": "bfe570db4fa443ecb6f3085e31127be034962d76296a372afa8083d8b8277e09.webp",
+            "card": "2415ad99def6d4f7d7154ee2d4900caa9f8aee996f0dc45e11beacb01bc6235c.webp",
+            "thumb": "4186b894b787b976d18f5ede6ce08f62c7d7c4c38a32bc214e5bdf0273864cdd.webp",
+            "rgb": "2a53ceecc79cbbe1974ad319b3eeb70cd8487fa4e1aa5ff6adf15776f3de984f.png",
+            "outline": "e5724bed3e7df150316676b1e44e674471307d57ef3b84998dbc23c6c6e36d04.png"
+          },
+          "iou": 0.9644390817073878,
+          "art": "experimental",
+          "anima": false
+        }
+      ]
+    },
+    {
+      "id": "dreaming",
+      "name": "Dreaming",
+      "revision": 2,
+      "category": "lying",
+      "support": "Back, elbow, heel and pelvis",
+      "hands": "Right arm overhead, left hand on abdomen",
+      "legs": "Left knee raised, extended right leg",
+      "head": "Turned toward raised arm",
+      "mood": "Calm",
+      "risks": [
+        "Inspect abdomen contact and far wrist"
+      ],
+      "crops": [
+        "full-body"
+      ],
+      "recommended": "main",
+      "art": "experimental",
+      "views": [
+        {
+          "id": "main",
+          "angles": [
+            73,
+            57
+          ],
+          "mirror": true,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "landscape",
+          "formats": [
+            "landscape",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.051215277777777776,
+              0.2582465277777778,
+              0.05092592592592593,
+              0.2578125
+            ],
+            "landmarks": {
+              "head": [
+                0.2410151824842419,
+                0.3627102449811891,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.4644062389839802,
+                0.27410603533630185,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.12814406972970788,
+                0.5538189653266272,
+                "in frame"
+              ],
+              "foot.L": [
+                0.7657027499569204,
+                0.47035310981546946,
+                "in frame"
+              ],
+              "foot.R": [
+                0.8656747132939823,
+                0.686284635084429,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.46122931140360407,
+                0.36107656060278137,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.07453335896380614,
+                0.5217531344990962,
+                "in frame"
+              ]
+            },
+            "warnings": [
+              "check palm against torso .L"
+            ]
+          },
+          "files": {
+            "full": "d02db57a9f82b85dd7e808143822f087ac0145bc410a04a1b6df997ad88c8c1a.webp",
+            "card": "b6c376cb1133205c5e0962bac3f986c71be3cab578caa962ca84a822b42ff15b.webp",
+            "thumb": "fd1badb62dd84b5399c69fef9669831d190c9bac835d87fdc85bb93faabc0d12.webp",
+            "rgb": "fa55faf0dac28e76cd98ae4c3f3a69f3b2bcc38f86d889f914e01a5f76d3ce8f.png",
+            "outline": "e21583980d1b1f855970689ae8eaf248828f8ca94ec01357622b70c15d50ff26.png"
+          },
+          "iou": 0.9714699880146416,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-a",
+          "angles": [
+            -76,
+            49
+          ],
+          "mirror": true,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "landscape",
+          "formats": [
+            "landscape",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.051215277777777776,
+              0.2513020833333333,
+              0.05092592592592593,
+              0.2508680555555556
+            ],
+            "landmarks": {
+              "head": [
+                0.8323787321370475,
+                0.45975716416266255,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.6376697941408722,
+                0.5055368938224787,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.8662792995800461,
+                0.3087474698114989,
+                "in frame"
+              ],
+              "foot.L": [
+                0.3205894227064046,
+                0.6999278443905881,
+                "in frame"
+              ],
+              "foot.R": [
+                0.13891976938523296,
+                0.5843263060683619,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.6114204324994121,
+                0.4722000420985341,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.9272314816679215,
+                0.29961038683160457,
+                "in frame"
+              ]
+            },
+            "warnings": [
+              "check palm against torso .L"
+            ]
+          },
+          "files": {
+            "full": "ece3a2a23fef927e5b8d1b61afef7116cab79d94bd9aa722f298e096aa07ce62.webp",
+            "card": "7425bb8adeefb249f4f505c44fa1c9751576093a8ffd90dbf37445afca9c179c.webp",
+            "thumb": "28dd61e073f629bd43b2d08ebaa4eb7c9ffc0ad1e0b34bfd46fec5151bd44774.webp",
+            "rgb": "a339e97e730bd7d953ec8b6be97e1b2c89963851505f7599563d00c4dfe520d3.png",
+            "outline": "d7537b2de3141ecd192955cbcf7d7e0f910ff4ba1b5e1791038ac98f64dc1818.png"
+          },
+          "iou": 0.9621382142204047,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-b",
+          "angles": [
+            59,
+            36
+          ],
+          "mirror": true,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "landscape",
+          "formats": [
+            "landscape",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.051215277777777776,
+              0.2322048611111111,
+              0.05092592592592593,
+              0.23177083333333337
+            ],
+            "landmarks": {
+              "head": [
+                0.2766057202720486,
+                0.324683814323106,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.5134566344915176,
+                0.24281924583026016,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.1253999194436782,
+                0.46934476217983534,
+                "in frame"
+              ],
+              "foot.L": [
+                0.806268548404582,
+                0.5286733294796773,
+                "in frame"
+              ],
+              "foot.R": [
+                0.8660314365499541,
+                0.7094754196060612,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.49589653343186213,
+                0.3223982884546963,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.07551581201791739,
+                0.43235494900590665,
+                "in frame"
+              ]
+            },
+            "warnings": [
+              "check palm against torso .L"
+            ]
+          },
+          "files": {
+            "full": "2df89c1e19822b36a689dd22dbb008545e84137379ae43e2d7421a3d3ffca7d9.webp",
+            "card": "4da907ad9506f94d7e11bf670b41019626022924806d2d8e47177633c07e8cc5.webp",
+            "thumb": "b4be5b8724dde96a3a47f8d8f8240375fcdaab5c2c592f6fa454a5065f281ee6.webp",
+            "rgb": "3dc5dd83088625d9833c0663d5316075eb599541dbe11b376960d363d23c0937.png",
+            "outline": "7b335d3a1553467f23da9c7b3a00d0fc1340a59eaa69023a5671892f4259bdc9.png"
+          },
+          "iou": 0.9711528904452074,
+          "art": "experimental",
+          "anima": false
+        }
+      ]
+    },
+    {
+      "id": "graceful-gesture",
+      "name": "Graceful Gesture",
+      "revision": 2,
+      "category": "portrait",
+      "support": "Both feet",
+      "hands": "Right hand near base of neck, left relaxed",
+      "legs": "Bent left knee, weight to right",
+      "head": "Countertilt",
+      "mood": "Gentle",
+      "risks": [
+        "Oblique foreshortening of fingers"
+      ],
+      "crops": [
+        "full-body",
+        "waist",
+        "portrait"
+      ],
+      "recommended": "main",
+      "art": "experimental",
+      "views": [
+        {
+          "id": "main",
+          "angles": [
+            7,
+            5
+          ],
+          "mirror": true,
+          "geometry": "Ready",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.2881944444444444,
+              0.051215277777777776,
+              0.28776041666666663,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.5293185593927908,
+                0.12847331496149414,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.6974706663032446,
+                0.48499465060761565,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.3787930819622994,
+                0.25162270170365114,
+                "in frame"
+              ],
+              "foot.L": [
+                0.5545993722349692,
+                0.8697565259504716,
+                "in frame"
+              ],
+              "foot.R": [
+                0.4710067807434256,
+                0.900391378119015,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.6745544873132442,
+                0.5509684629372898,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.4331599243682567,
+                0.20713617215997346,
+                "in frame"
+              ]
+            },
+            "warnings": []
+          },
+          "files": {
+            "full": "f401a06398c5c96dbfdc58d6b81dda3ef820168151007d2615cbb214ec5ecd05.webp",
+            "card": "96aa0f48d73caccf7248e8e19b521efdc321c24681c403b2a6fe38a452cf74c7.webp",
+            "thumb": "13125c9cd5d16c190533df43a4d164acbf3de9ef766a65fd5f4f4b49adad0c24.webp",
+            "rgb": "f5e27f0b1d6879fd45abd6ee5e83808d8f16ca6f9ad5fdf7808b4e194ce36f35.png",
+            "outline": "8d8366ca57fb0a2fbccd8ba925b037ef73fb69f3e95d863b70ca0f51f09d1c0d.png"
+          },
+          "iou": 0.970570613324791,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-a",
+          "angles": [
+            -17,
+            3
+          ],
+          "mirror": true,
+          "geometry": "Ready",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.27734375,
+              0.051215277777777776,
+              0.2769097222222222,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.5334224085155242,
+                0.12859778006803352,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.6903390285527996,
+                0.4891895386512281,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.3248235767402476,
+                0.24552579227573978,
+                "in frame"
+              ],
+              "foot.L": [
+                0.5299767128283426,
+                0.8716004297387118,
+                "in frame"
+              ],
+              "foot.R": [
+                0.47706145516118553,
+                0.9027033229529275,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.659925901571647,
+                0.5544997958181281,
+                "in frame"
+              ],
+              "finger3-2.R": [
+                0.3996272898843591,
+                0.2032513823438594,
+                "in frame"
+              ]
+            },
+            "warnings": []
+          },
+          "files": {
+            "full": "da2589d33c43dd0d9d1b1d0c5f96e19ea39a7b04c69d78694c75014c35e53e57.webp",
+            "card": "cebf4693a516b05c326697c95edca1c60a3c32f008e95e5c90c2bc564566515f.webp",
+            "thumb": "b6f5b22ae6bc43978e7dce6e69b6b6edaeb3c432ccbb12b5c78ab1b9f567f5ec.webp",
+            "rgb": "6316ac7ced32ab3d6df4a9b0b8da14b7cdad6beb042c52e89b5cbc4d4f8c959e.png",
+            "outline": "1bf3e08d4400a6ace1caef7ce41f8864ae0b38d44e9a9e70efee787cd6933c0f.png"
+          },
+          "iou": 0.973464916166144,
+          "art": "experimental",
+          "anima": false
+        },
+        {
+          "id": "alt-b",
+          "angles": [
+            39,
+            7
+          ],
+          "mirror": true,
+          "geometry": "Review",
+          "scale": 0.898,
+          "default": "portrait",
+          "formats": [
+            "portrait",
+            "landscape",
+            "mobile",
+            "mobile-native",
+            "desktop",
+            "desktop-native",
+            "fhd",
+            "uhd"
+          ],
+          "projection": {
+            "margins": [
+              0.3376736111111111,
+              0.051215277777777776,
+              0.33723958333333337,
+              0.05092592592592593
+            ],
+            "landmarks": {
+              "head": [
+                0.505352752648447,
+                0.12811474362209432,
+                "in frame"
+              ],
+              "wrist.L": [
+                0.6441789025537252,
+                0.4764549271786436,
+                "in frame"
+              ],
+              "wrist.R": [
+                0.46980614693881306,
+                0.2593765617266222,
+                "in frame"
+              ],
+              "foot.L": [
+                0.5614352159316245,
+                0.8672599205939767,
+                "in frame"
+              ],
+              "foot.R": [
+                0.4597441411808643,
+                0.900787313485956,
+                "in frame"
+              ],
+              "finger3-2.L": [
+                0.6370166828082288,
+                0.5435148203308802,
+                "possibly hidden"
+              ],
+              "finger3-2.R": [
+                0.4833456266017799,
+                0.21197455791093947,
+                "in frame"
+              ]
+            },
+            "warnings": [
+              "finger3-2.L possibly hidden"
+            ]
+          },
+          "files": {
+            "full": "dac4464ec812deb2007659f39aadc2b52c40a4c6b3210b9a4102449dd5500d79.webp",
+            "card": "95c31857b698150ce56c253a383bb30a90cd62d64ad85afd8a7c8a986c83374e.webp",
+            "thumb": "44bf813715538688be9f786e28c9d3116f9301e8c0b8303f557a6b0864457ccd.webp",
+            "rgb": "08fc37e97b91ffad1536c0a44610de3d4e623042da10119e65971aab550242ea.png",
+            "outline": "965c18f5489c628ab4044fa855177b54c213bde4e819f356acc1f346f1a48b81.png"
+          },
+          "iou": 0.9682717965032105,
+          "art": "experimental",
+          "anima": false
+        }
+      ]
+    }
+  ]
+}

@@ -14,6 +14,8 @@ import {
   app, cancelGeneration, canStart, comfyOk, form, go, loadCodex, missingCodexModel,
   run, running, startGeneration, total, unverifiedEffort,
 } from "../store";
+import PoseBlock from "../poses/PoseBlock.vue";
+import { saved as poseDraft } from "../poses/state";
 import ErrorNote from "./ErrorNote.vue";
 
 const codexWarning = computed(() => {
@@ -23,6 +25,7 @@ const codexWarning = computed(() => {
   return "";
 });
 const scenery = computed(()=>form.contentMode === "scenery");
+const posePreview = computed(() => poseDraft.manual && !scenery.value && !order.active);
 const classic = computed(() => !scenery.value && app.status?.director === "classic");
 const picker = ref<HTMLInputElement>();
 async function attach() {
@@ -57,7 +60,7 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
 <template>
   <div class="create">
     <h1>Создание</h1>
-    <form @submit.prevent="canStart && startGeneration()">
+    <form @submit.prevent="canStart && !posePreview && startGeneration()">
       <div class="row">
       <div class="modes">
         <button type="button" class="link" :aria-pressed="!order.active" @click="order.active = false">Autopilot</button>
@@ -146,8 +149,9 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
         </label>
       </div>
       <small>{{ order.active ? "Кадры и модель относятся к черновику заказа. Размер и варианты сохраняются и для Autopilot." : "Размер, кадры и варианты сохраняются. Тема, формат и число коллекций — до перезагрузки." }}</small>
+      <PoseBlock v-if="!order.active && !scenery" />
       <GenerationSummary />
-      <button class="create-button" type="submit" :disabled="!canStart">
+      <button class="create-button" type="submit" :disabled="!canStart || posePreview">
         <span v-if="app.starting || running" class="spinner" />
         <svg v-else width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
           <path d="M10 4c1.2 6.2 2.8 7.8 9 9-6.2 1.2-7.8 2.8-9 9-1.2-6.2-2.8-7.8-9-9 6.2-1.2 7.8-2.8 9-9Z M19 2v6m-3-3h6"/>

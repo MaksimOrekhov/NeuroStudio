@@ -3,7 +3,26 @@
 from pathlib import Path
 from PIL import Image, ImageChops, ImageStat
 from factory_pack import verify, atomic, checked
-from studio import digest, load, require
+from studio import digest, load, require, fingerprint
+
+
+def feather_shadow(im):
+    """Fade only the black Cycles catcher. Keep solid props and body opaque."""
+    import numpy as np
+
+    if im.mode != "RGBA":
+        return im
+    pixels = np.array(im)
+    h, w = pixels.shape[:2]
+    y, x = np.ogrid[:h, :w]
+    edge = np.minimum(np.minimum(x, w - 1 - x), np.minimum(y, h - 1 - y))
+    t = np.clip(edge / (min(w, h) * 0.095), 0, 1)
+    strength = t * t * (3 - 2 * t)
+    alpha = pixels[:, :, 3]
+    shadow = (pixels[:, :, :3].max(2) == 0) & (alpha < 255)
+    softened = alpha * strength * np.clip((alpha.astype(float) - 6) / 55, 0, 1)
+    alpha[shadow] = np.rint(softened[shadow]).astype(np.uint8)
+    return Image.fromarray(pixels)
 
 
 def publish(pack, prints, out):
@@ -19,6 +38,9 @@ def publish(pack, prints, out):
             png = prints / (name + ".png")
             mask = prints / (name + "-mask.png")
             source = load(prints / (png.name + ".json"))
+            if catalog["version"] == 4:
+                require(source.get("binding") == fingerprint(
+                    [p["skeleton"], v["angles"], v["scale"]]), "stale geometry")
             for path in (png, mask):
                 require(
                     digest(path.read_bytes()) == source["sha256"][path.name],
@@ -42,17 +64,18 @@ def publish(pack, prints, out):
                     iou=iou,
                     files={},
                 )
+                layer = feather_shadow(im)
                 for tag, edge in (
                     ("full", max(im.size)),
                     ("card", 480),
                     ("thumb", 192),
                 ):
-                    copy = im.copy()
+                    copy = layer.copy()
                     copy.thumbnail((edge, edge), Image.Resampling.LANCZOS)
                     file = out / (name + "-" + tag + ".webp")
-                    copy.save(file, quality=95, method=6)
+                    copy.save(file, quality=95, method=3 if copy.mode == "RGBA" else 6)
                     with Image.open(file) as encoded:
-                        err = ImageStat.Stat(ImageChops.difference(copy, encoded))
+                        err = ImageStat.Stat(ImageChops.difference(copy, encoded.convert(copy.mode)))
                         entry["files"][tag] = dict(
                             path=file.name,
                             size=list(copy.size),

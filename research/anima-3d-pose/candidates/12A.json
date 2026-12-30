@@ -1,0 +1,133 @@
+{
+  "skeleton": {
+    "spine": [
+      3,
+      -11,
+      5,
+      18,
+      -13
+    ],
+    "legs": {
+      "L": [
+        [
+          -0.1,
+          -1,
+          0.55
+        ],
+        [
+          0.02,
+          -1,
+          -0.35
+        ],
+        14,
+        27
+      ],
+      "R": [
+        [
+          0.105,
+          -1,
+          0.05
+        ],
+        [
+          0.04,
+          -1,
+          -0.12
+        ],
+        -13,
+        1
+      ]
+    },
+    "arms": {
+      "L": {
+        "upper": [
+          0.47,
+          -1,
+          -0.09
+        ],
+        "lower": [
+          0.07,
+          -1,
+          0.33
+        ],
+        "hand": [
+          -0.18,
+          -1,
+          0.26
+        ],
+        "thumb": [
+          -0.23,
+          0,
+          1
+        ]
+      },
+      "R": {
+        "target": [
+          -2.29,
+          4.03,
+          1.68
+        ],
+        "pole": [
+          -0.35,
+          -1,
+          0.46
+        ],
+        "hand": [
+          0.8,
+          0.72,
+          -0.36
+        ],
+        "thumb": [
+          0.15,
+          -0.67,
+          -1
+        ]
+      }
+    },
+    "clavicle": {},
+    "finger_convergence": 0.76,
+    "roll": 0,
+    "support": {
+      "mode": "free",
+      "y": null,
+      "contacts": "Both feet"
+    },
+    "render": {
+      "shader": "violet-v1",
+      "ss": 3,
+      "outline": [
+        181,
+        255,
+        0
+      ],
+      "width": 4,
+      "depth_jump": 34
+    }
+  },
+  "cams": [
+    [
+      19,
+      6
+    ],
+    [
+      -13,
+      4
+    ],
+    [
+      49,
+      8
+    ]
+  ],
+  "hands": "Right fingertips near collarbone, left by hip",
+  "legs": "Left knee relaxed",
+  "torso": "Shoulders counterturned",
+  "head": "Inclined toward right",
+  "support": "Both feet",
+  "risks": [
+    "Hand contour against collarbone"
+  ],
+  "crops": [
+    "full-body",
+    "waist",
+    "portrait"
+  ]
+}
