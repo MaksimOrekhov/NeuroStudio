@@ -95,6 +95,21 @@ class Transactions(unittest.TestCase):
             with self.assertRaises(ValueError):
                 return_composition(self.plan, tx, True, pack=self.pack)
 
+    def test_incompatible_view_and_profile(self):
+        target = self.pack["poses"][0]["views"][1]
+        target["formats"].remove("portrait")
+        target["excluded"]["portrait"] = "landscape only"
+        target["default"] = "landscape"
+        tx = open_composition(self.plan, "s", "A")
+        tx["assignment"]["view"] = target["id"]
+        with self.assertRaisesRegex(ValueError, "landscape only"):
+            return_composition(self.plan, tx, True, pack=self.pack)
+        tx["assignment"]["profile"] = "landscape"
+        _, result = return_composition(self.plan, tx, True, pack=self.pack)
+        self.assertEqual(result["poseStudio"]["s"]["profile"], "landscape")
+        with self.assertRaises(ValueError):
+            restore_assignment(self.pack, "s", dict(self.manual, revision=99))
+
     def test_ready_is_not_approval(self):
         self.assertTrue(auto_available(self.pack, "s", self.choice))
         self.assertFalse(
