@@ -86,7 +86,7 @@ def desktop_original(actual):
 def framing(top=0, side=0, focus=0.5, zoom=1, x=0, y=0, mirror=False):
     require(
         all(
-            isinstance(v, (int, float)) and math.isfinite(v)
+            type(v) in (int, float) and math.isfinite(v)
             for v in [top, side, focus, zoom, x, y]
         ),
         "framing numbers",
@@ -250,14 +250,14 @@ def validate(pack):
 def resolve(pack, scene, mode, manual=None, automatic=None):
     """Resolve a stable scene before writing its positive. No implicit fallback."""
     require(mode in ("free", "manual", "auto", "mixed"), "mode")
-    if mode == "free" and manual is None:
+    if mode == "free":
         return None
+    if mode == "auto":
+        manual = None
     choice = (
         manual
         if manual is not None
-        else automatic
-        if mode in ("auto", "mixed")
-        else None
+        else automatic if mode in ("auto", "mixed") else None
     )
     if choice is None and mode == "mixed":
         return None
@@ -267,6 +267,8 @@ def resolve(pack, scene, mode, manual=None, automatic=None):
     p = unique(pack["poses"]).get(choice["pose"])
     require(
         p
+        and type(choice["revision"]) is int
+        and type(choice["version"]) is int
         and p["revision"] == choice["revision"]
         and choice["pack"] == pack["id"]
         and choice["version"] == pack["version"],
@@ -278,7 +280,11 @@ def resolve(pack, scene, mode, manual=None, automatic=None):
     require(size in v["formats"], v["excluded"].get(size, "Неизвестный формат"))
     require(choice["model"] == MODEL, "Для модели нет проверенного профиля")
     require(choice["method"] in METHODS, "Нужна карта RGB или Outline")
-    frame = framing(**choice.get("framing", {}))
+    values = choice.get("framing", {})
+    require(
+        isinstance(values, dict) and values.keys() <= framing().keys(), "framing fields"
+    )
+    frame = framing(**values)
     require(not frame["mirror"] or v["mirror"], "Зеркало запрещено для ракурса")
     for item in (p, v):
         require(
@@ -293,7 +299,20 @@ def resolve(pack, scene, mode, manual=None, automatic=None):
     require(PROFILES[size]["tested"], "Профиль пока только для CPU-проверки")
     return deepcopy(
         {
-            **choice,
+            **{
+                k: choice[k]
+                for k in (
+                    "scene",
+                    "pack",
+                    "version",
+                    "pose",
+                    "revision",
+                    "view",
+                    "profile",
+                    "model",
+                    "method",
+                )
+            },
             "framing": frame,
             "angles": v["angles"],
             "scale": v["scale"],
@@ -333,10 +352,19 @@ def snapshot(assignment, asset):
 
 
 def bind(plan, scene, assignment):
-    if assignment is None:
-        return deepcopy(plan)
-    require(assignment["scene"] == scene, "scene binding")
+    require(isinstance(scene, str) and scene, "scene")
     result = deepcopy(plan)
+    if assignment is None and scene not in result.get("poseStudio", {}):
+        return result
+    # Keep a scene-local epoch across Free -> reassignment of the same pose.
+    epochs = result.setdefault("poseEpochs", {})
+    epochs[scene] = epochs.get(scene, 0) + 1
+    if assignment is None:
+        del result["poseStudio"][scene]
+        if not result["poseStudio"]:
+            del result["poseStudio"]
+        return result
+    require(assignment["scene"] == scene, "scene binding")
     result.setdefault("poseStudio", {})[scene] = deepcopy(assignment)
     return result
 
@@ -349,26 +377,40 @@ def open_composition(draft, scene, caller):
     return dict(
         scene=scene,
         caller=caller,
-        base=fingerprint(original),
+        base=fingerprint(
+            [scene, caller, original, draft.get("poseEpochs", {}).get(scene, 0)]
+        ),
         assignment=deepcopy(original),
         viewportZoom=1,
         guides={},
     )
 
 
-def return_composition(draft, edit, apply=False):
+def return_composition(draft, edit, apply=False, *, pack=None):
     scene = edit["scene"]
     require(edit["caller"] in ("A", "B"), "return context")
     if not apply:
         return edit["caller"], deepcopy(draft)
     original = draft.get("poseStudio", {}).get(scene)
     require(
-        original and edit["base"] == fingerprint(original),
+        original
+        and edit["base"] == open_composition(draft, scene, edit["caller"])["base"],
         "scene changed while editing",
     )
-    updated = deepcopy(original)
-    updated["framing"] = framing(**edit["assignment"]["framing"])
-    require(edit["assignment"]["scene"] == scene, "scene changed")
+    change = edit["assignment"]
+    editable = {"view", "profile", "framing"}
+    require(
+        change.keys() == original.keys()
+        and all(change[k] == original[k] for k in original.keys() - editable),
+        "immutable assignment",
+    )
+    if "pose" in original:
+        require(pack is not None, "pack required")
+        updated = restore_assignment(pack, scene, change)
+    else:
+        # Legacy framing-only transaction, without a catalog binding.
+        require(set(original) == {"scene", "framing"}, "incomplete assignment")
+        updated = dict(scene=scene, framing=framing(**change["framing"]))
     return edit["caller"], bind(draft, scene, updated)
 
 
@@ -378,3 +420,21 @@ def confirm_series(draft, scene_ids):
     for scene, a in result.get("poseStudio", {}).items():
         require(scene in scene_ids and a["scene"] == scene, "lost scene")
     return result
+
+
+def restore_assignment(pack, scene, saved):
+    """Revalidate persisted selections, recomputing all derived camera data."""
+    mode = saved["reason"]
+    require(mode in ("manual", "auto"), "assignment reason")
+    return resolve(
+        pack, scene, mode, **{("manual" if mode == "manual" else "automatic"): saved}
+    )
+
+
+def auto_available(pack, scene, choice):
+    """Apply the exact same acceptance gates as a real Auto request."""
+    try:
+        resolve(pack, scene, "auto", automatic=choice)
+    except ValueError:
+        return False
+    return True
