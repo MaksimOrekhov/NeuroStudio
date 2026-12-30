@@ -90,6 +90,38 @@
   color: var(--text-2);
   gap: 1em;
 }
+.ps-page .ps-row > select {
+  width: auto;
+  flex-shrink: 0;
+}
+.ps-page .ps-row > .btn,
+.ps-page .ps-row > h1 {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.ps-panel > .ps-row > select {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 0.5em;
+}
+.ps-panel > .ps-row > .btn {
+  font-size: 0.92em;
+  flex: 1.5;
+}
+.ps-page .ps-row > small {
+  font-size: 0.77em;
+}
+.ps-large {
+  container-type: size;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse, #383941, #22232b);
+}
+.ps-large > .ps-print {
+  width: min(100cqw, 100cqh * var(--ratio));
+  height: auto;
+  aspect-ratio: var(--ratio);
+}
 .ps-gallery {
   grid-template-columns: 15.5% minmax(0, 1fr) 26%;
   grid-template-rows: auto minmax(0, 1fr);

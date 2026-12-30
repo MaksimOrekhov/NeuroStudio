@@ -6,7 +6,7 @@ const props = defineProps<{ view: View; kind: string; choice?: Choice; alt?: str
 const src = computed(() => url(props.view, props.kind));
 </script>
 <template>
-  <span class="ps-print" :class="{ mapped: choice }">
+  <span class="ps-print" :class="{ mapped: choice, technical: kind === 'rgb' || kind === 'outline' }">
     <img
       v-if="!broken.has(src)"
       :key="src"
@@ -20,3 +20,14 @@ const src = computed(() => url(props.view, props.kind));
     <span v-else role="status">Превью недоступно</span>
   </span>
 </template>
+<style scoped>
+.technical {
+  background: #000;
+}
+.mapped:not(.technical) img {
+  mask-image:
+    linear-gradient(to right, transparent, #000 3%, #000 97%, transparent),
+    linear-gradient(to bottom, transparent, #000 3%, #000 97%, transparent);
+  mask-composite: intersect;
+}
+</style>

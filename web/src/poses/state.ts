@@ -15,6 +15,7 @@ import {
   type Pose,
   type Profile,
   type View,
+  type Scene,
 } from "./core";
 
 const KEY = "neurostudio.pose.v1";
@@ -24,6 +25,7 @@ function read(): Saved {
     const data = JSON.parse(localStorage.getItem(KEY) || "null");
     if (
       data &&
+      typeof data.manual === "boolean" &&
       Array.isArray(data.stars) &&
       Array.isArray(data.draft.scenes) &&
       data.draft.scenes.length <= 16 &&
@@ -86,6 +88,7 @@ export const url = (v: View, kind: string) => "/poses/" + v.files[kind];
 watch(
   saved,
   () => {
+    if (studio.conflict) return;
     try {
       localStorage.setItem(KEY, JSON.stringify(saved));
     } catch {
@@ -126,11 +129,79 @@ export async function fetchPack() {
   } finally {
     loading.value = false;
   }
-  if (!studio.selection && pack.value.poses.length) {
+  if (pack.value.poses.length) restoreSession();
+  if (studio.gallery && !studio.selection && pack.value.poses.length) {
     const p =
       pack.value.poses.find((p) => p.id === saved.selection?.pose) ?? pack.value.poses[1] ?? pack.value.poses[0];
     studio.selection = resolve(pack.value, saved.selection) ? copy(saved.selection!) : choose(pack.value, p);
   }
+}
+// Keep unconfirmed work local to this tab across a reload. Never replay it
+// over a newer saved scene, even after clearing and reassigning the same pose.
+const sessionKey = KEY + ".editing";
+if (typeof window !== "undefined")
+  window.addEventListener("pagehide", () => {
+    try {
+      if (ui.view === "poses" && !studio.conflict)
+        sessionStorage.setItem(
+          sessionKey,
+          JSON.stringify({
+            generation: saved.draft.generation,
+            work: studio.work,
+            active: studio.active,
+            gallery: studio.gallery,
+            selection: studio.selection,
+            edit: studio.edit,
+            base: studio.base,
+            query: studio.query,
+            group: studio.group,
+            grid: document.querySelector(".ps-grid")?.scrollTop ?? studio.grid,
+          }),
+        );
+      else sessionStorage.removeItem(sessionKey);
+    } catch {}
+  });
+function restoreSession() {
+  try {
+    const raw = sessionStorage.getItem(sessionKey);
+    sessionStorage.removeItem(sessionKey);
+    if (!raw || studio.work) return;
+    const x = JSON.parse(raw);
+    if (
+      x.generation !== saved.draft.generation ||
+      (x.gallery && !resolve(pack.value, x.selection)) ||
+      typeof x.gallery !== "boolean" ||
+      (!x.gallery && !x.work)
+    )
+      return;
+    if (
+      x.work &&
+      (!Number.isInteger(x.work.count) ||
+        x.work.count < 1 ||
+        x.work.count > 16 ||
+        x.work.count > x.work.scenes.length ||
+        x.work.scenes.length > 16 ||
+        !x.work.scenes.every(
+          (row: Scene) => typeof row.id === "string" && (!row.choice || resolve(pack.value, row.choice)),
+        ) ||
+        new Set(x.work.scenes.map((row: Scene) => row.id)).size !== x.work.scenes.length)
+    )
+      return;
+    if (!(x.work ?? saved.draft).scenes.some((row: Scene) => row.id === x.active)) return;
+    Object.assign(studio, {
+      work: x.work,
+      active: x.active,
+      gallery: x.gallery,
+      selection: x.selection,
+      query: String(x.query || ""),
+      group: String(x.group || "all"),
+      grid: Number(x.grid) || 0,
+    });
+    if (resolve(pack.value, x.edit) && fingerprint() === x.base) {
+      studio.base = x.base;
+      studio.edit = x.edit;
+    }
+  } catch {}
 }
 export function favorite(id: string) {
   if (studio.conflict) return;
@@ -170,8 +241,8 @@ export function openGallery() {
   studio.gallery = true;
   const c = active.value.choice;
   if (c && resolve(pack.value, c)) studio.selection = copy(c);
-  else if (!studio.selection && pack.value.poses.length)
-    studio.selection = choose(pack.value, pack.value.poses[0]);
+  else if (pack.value.poses.length)
+    select(pack.value.poses.find((p) => p.views.some(compatible)) ?? pack.value.poses[0]);
 }
 export function select(p: Pose) {
   const v = p.views.find((v) => v.id === p.recommended)!;
@@ -228,11 +299,15 @@ watch(
   () => ui.view,
   (view, prev) => {
     if (view === "poses") {
+      try {
+        if (!localStorage.getItem(KEY)) localStorage.setItem(KEY, JSON.stringify(saved));
+      } catch {}
       if (!pack.value.id) void fetchPack();
       else if (pack.value.poses.length && !studio.work && !studio.selection)
-        studio.selection = saved.selection ?? choose(pack.value, pack.value.poses[0]);
+        studio.selection = saved.selection ? copy(saved.selection) : choose(pack.value, pack.value.poses[0]);
     }
     if (prev === "poses" && view !== "poses") {
+      studio.selection = undefined;
       studio.work = null;
       studio.edit = undefined;
       studio.gallery = true;

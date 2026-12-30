@@ -84,7 +84,11 @@ export function matches(p: Pose, query: string, group: string, stars: string[]) 
 }
 export function resize(d: Draft, n: number) {
   if (!Number.isInteger(n) || n < 1 || n > 16) throw Error("Размер серии");
-  while (d.scenes.length < n) d.scenes.push({ id: crypto.randomUUID(), locked: false });
+  while (d.scenes.length < n)
+    d.scenes.push({
+      id: Array.from(crypto.getRandomValues(new Uint32Array(4)), (x) => x.toString(16).padStart(8, "0")).join(""),
+      locked: false,
+    });
   d.count = n;
 }
 export function blank(n: number) {
@@ -162,7 +166,13 @@ export function validate(data: Catalog) {
     ids.add(p.id);
     for (const v of p.views) {
       if (
+        !Array.isArray(v.formats) ||
         !v.formats.includes(v.default) ||
+        !Array.isArray(v.projection.warnings) ||
+        !Number.isFinite(v.scale) ||
+        v.scale <= 0 ||
+        v.scale > 1 ||
+        !v.projection.margins.every(Number.isFinite) ||
         !Object.hasOwn(profiles, v.default) ||
         v.projection.margins.length !== 4 ||
         !v.projection.landmarks.head ||

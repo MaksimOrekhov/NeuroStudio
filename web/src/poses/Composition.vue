@@ -78,6 +78,7 @@ function move(e: PointerEvent) {
           :key="id"
           :aria-pressed="c.profile === id"
           :disabled="!view.formats.includes(id)"
+          :title="view.formats.includes(id) ? item.name : 'Не подходит для этого ракурса'"
           @click="change(id)"
         >
           {{ item.name }}
@@ -127,8 +128,7 @@ function move(e: PointerEvent) {
         </div>
       </div>
       <div class="ps-row">
-        <span>{{ profile.output.join(" × ") }}</span
-        ><span class="ps-flex" /><button
+        <span>{{ profile.output.join(" × ") }}</span><span class="ps-flex" /><button
           class="btn"
           aria-label="Уменьшить просмотр"
           @click="zoom = Math.max(50, zoom - 10)"

@@ -18,13 +18,33 @@ import {
   url,
   compatible,
 } from "./state";
-import { matches, title, category, profiles, type Pose } from "./core";
+import { resolve, matches, title, category, profiles, type Pose } from "./core";
 import Icon from "./Icon.vue";
 import Print from "./Print.vue";
 import Angles from "./Angles.vue";
 const technical = ref("full"),
   grid = ref<HTMLElement>(),
   panel = ref(false);
+function warning(value: string) {
+  const key = value.split(" ")[0];
+  if (value.includes("possibly hidden"))
+    return (
+      (key === "head"
+        ? "Голова"
+        : key.startsWith("foot")
+          ? "Стопа"
+          : key.startsWith("finger")
+            ? "Пальцы"
+            : "Кисть") +
+      " " +
+      (key.endsWith(".R") ? "справа" : "слева") +
+      " могут быть скрыты"
+    );
+  if (value.startsWith("balance")) return "Требуется опора";
+  if (value.startsWith("check palm")) return "Проверить контакт ладони";
+  if (value.startsWith("spine")) return "Сильный поворот корпуса";
+  return value;
+}
 const count = (group: string) => pack.value.poses.filter((p) => matches(p, "", group, saved.stars)).length;
 const order = [
   "standing-raised",
@@ -74,6 +94,8 @@ function pick(p: Pose) {
   );
   if (match && s.selection) {
     s.selection.view = match.id;
+    if (!s.work && s.profile && Object.hasOwn(profiles, s.profile))
+      s.selection.profile = s.profile as keyof typeof profiles;
     if (!match.formats.includes(s.selection.profile)) s.selection.profile = match.default;
   }
   technical.value = "full";
@@ -197,7 +219,15 @@ watch(
     </div>
     <aside v-if="selected && s.selection" class="card ps-panel" :class="{ revealed: panel }">
       <div class="ps-large">
-        <Print :view="selected.v" :kind="technical" :alt="title(selected.p)" />
+        <Print
+          :view="selected.v"
+          :kind="technical"
+          :choice="s.selection"
+          :style="{
+            '--ratio': profiles[s.selection.profile].control[0] / profiles[s.selection.profile].control[1],
+          }"
+          :alt="title(selected.p)"
+        />
         <button
           class="ps-ico ps-heart"
           :aria-pressed="saved.stars.includes(selected.p.id)"
@@ -219,7 +249,9 @@ watch(
           {{ selected.p.art === "accepted" && selected.v.art === "accepted" ? "Принято" : "На ревью" }} · Anima
           {{ selected.v.anima ? "есть опыт" : "без проверки" }} · Auto недоступен
         </p>
-        <p v-if="selected.v.projection.warnings.length">{{ selected.v.projection.warnings.join(" · ") }}</p>
+        <p v-if="selected.v.projection.warnings.length">
+          {{ selected.v.projection.warnings.map(warning).join(" · ") }}
+        </p>
         <select aria-label="Карта" v-model="technical">
           <option value="full">Манекен</option>
           <option value="rgb">RGB</option>
@@ -227,7 +259,17 @@ watch(
         </select>
       </details>
       <div class="ps-row">
-        <select v-if="!s.work" v-model="s.active" aria-label="Кадр черновика">
+        <select
+          v-if="!s.work"
+          v-model="s.active"
+          aria-label="Кадр черновика"
+          @change="
+            nextTick(() => {
+              const c = active.choice;
+              if (c && resolve(pack, c)) s.selection = { ...c };
+            })
+          "
+        >
           <option v-for="(scene, i) in scenes" :value="scene.id" :key="scene.id">
             Кадр {{ i + 1 }}{{ scene.choice ? " •" : "" }}
           </option>

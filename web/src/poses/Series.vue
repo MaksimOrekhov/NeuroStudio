@@ -18,6 +18,12 @@ import { resolve, assign, resize, title, choose, profiles, matches, type Scene, 
 import Print from "./Print.vue";
 import Icon from "./Icon.vue";
 const strip = ref<HTMLElement>();
+const modelNote = computed(() =>
+  scenes.value
+    .map((_, i) => (modelConflict(i) ? i + 1 : null))
+    .filter(Boolean)
+    .join(", "),
+);
 const options = computed(() =>
   pack.value.poses.filter(
     (p) => matches(p, "", s.quick, saved.stars) && p.views.some((v) => v.formats.includes(target.value)),
@@ -118,7 +124,7 @@ onBeforeUnmount(() => {
           <span v-else>{{ scene.choice ? "Ревизия недоступна" : "＋ Выбрать позу" }}</span>
         </button>
         <small v-if="scene.choice && scene.choice.profile !== target">Другой профиль · замените позу</small>
-        <small v-else-if="modelConflict(i)">Модель без поддержки 3D</small>
+
         <footer class="ps-row">
           <button class="ps-ico" :disabled="!i" title="Сдвинуть влево" @click="move(i, -1)">
             <Icon name="left" />
@@ -141,6 +147,9 @@ onBeforeUnmount(() => {
       </article>
     </div>
     <div class="ps-replacements card">
+      <small v-if="modelNote" class="ps-model"
+        >Только примерка · модель без поддержки 3D в кадрах {{ modelNote }}</small
+      >
       <div class="ps-row">
         <h3>Замена для кадра {{ scenes.indexOf(active) + 1 }}</h3>
         <button
@@ -182,6 +191,36 @@ onBeforeUnmount(() => {
   </section>
 </template>
 <style scoped>
+.ps-series .ps-heading select {
+  background: transparent;
+  border: none;
+  border-left: 1px solid var(--line-2);
+  border-radius: 0;
+}
+.ps-series .ps-heading option {
+  background: var(--panel);
+}
+.ps-series .ps-heading {
+  gap: 0.65em;
+}
+.ps-frame small {
+  position: absolute;
+  top: 3.3em;
+  background: #111426aa;
+  font-size: 0.7em;
+  border-radius: 20px;
+  align-self: flex-end;
+  margin-right: 8px;
+  pointer-events: none;
+}
+@media (max-width: 1250px) {
+  .ps-series .ps-heading small {
+    display: none;
+  }
+  .ps-series h1 {
+    font-size: 23px;
+  }
+}
 .ps-series {
   grid-template-rows: auto minmax(0, 1fr) 32%;
 }
@@ -246,10 +285,16 @@ onBeforeUnmount(() => {
   padding: 0.2em 1em;
   color: var(--accent-2);
 }
+.ps-model {
+  grid-row: 3;
+  grid-column: 1;
+  justify-self: end;
+  font-size: 0.73em;
+}
 .ps-replacements {
   padding: var(--pad);
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   gap: var(--gap);
 }
 .ps-replacements .btn {
@@ -266,8 +311,7 @@ onBeforeUnmount(() => {
 }
 .ps-strip .ps-tile {
   flex: none;
-  width: auto;
-  aspect-ratio: 0.78;
+  width: max(115px, calc((100% - 5.2em) / 9));
 }
 @media (max-width: 1300px) {
   .ps-series .ps-heading,
@@ -277,7 +321,7 @@ onBeforeUnmount(() => {
   .ps-series .btn {
     padding-inline: 9px;
   }
-  .ps-replacements small {
+  .ps-replacements .ps-row small {
     display: none;
   }
   .ps-frame footer {
