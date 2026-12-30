@@ -9,7 +9,7 @@ import { basename, join } from "node:path";
 import type { CodexSelection } from "../src/codexModels.ts";
 import { catalog, enabled, prepareMaps, restoreMap } from "../src/poseControl.ts";
 import { attach, dependencies, upload, verifyGraph, node, checkJob, poseBase } from "../src/poseWorkflow.ts";
-import { conflict, direction } from "../src/poseDirection.ts";
+import { conflict, direction, framing, stagedComposition } from "../src/poseDirection.ts";
 import { checkControl, atFrame, type Control } from "../web/src/poses/control.ts";
 import { MODELS, applyParams, graphImageSize, withResolution, type ComfyClient, type Graph } from "../src/comfy.ts";
 import { parseContentMode, type ContentMode } from "../src/contentMode.ts";
@@ -196,8 +196,9 @@ function prepareSettings(
       poseControl.rows.forEach((r,i)=>{
         const c=r.choice!;
         const p=catalog().poses.find(p=>p.id===c.pose)!;
-        conflict(p.category,theme??"",i,c.zoom>1.12,scenes.resolved[i]);
+        conflict(p.category,theme??"",i,framing(c)!=="full_body",scenes.resolved[i]);
       });
+      composition=stagedComposition(poseControl,composition,scenes.resolved);
     } catch(e) {throw new RunError("INVALID_GENERATION_SETTINGS",(e as Error).message,400);}
   }
   const settings: RunSettings = deepFreeze(
@@ -588,6 +589,7 @@ export class AutopilotRunner {
       skills: enhanced ? { ...skillVersion, requireReference, requested: true, available: false, suppliedTopics: [] as string[], deliveredTopics: [] as string[] } : null,
       personalization: { memoryEnabled: cfg.creativeMemory !== false, memoryApplied: false, tasteApplied: false },
       poseMode: poseSelection,
+      ...(cfg.poseControl?{poseControl:cfg.poseControl}:{}),
       collectionFormat,
       createdAt: this.state.startedAt!,
       finishedAt: undefined as string | undefined,
@@ -731,13 +733,14 @@ export class AutopilotRunner {
           throw new CodexError("Content mode mismatch","CODEX_INVALID_JSON");
         plan.resolutionProfile = cfg.resolutionProfile;
       }
+      if(control && r.plans.length!==count) atFrame(0,"Неверное число коллекций.");
       const prepared = maps && control && r.plans.map(plan=>{
-        if(plan.frames.length!==frames || r.plans.length!==count) atFrame(0,"Неверное число сцен или коллекций.");
+        if(plan.frames.length!==frames) atFrame(0,"Неверное число сцен или коллекций.");
         plan.frames.forEach((f,i)=>{
           const s=maps[i].snapshot;
           if(f.frame!==i+1 || f.sceneId!==s.scene.id || f.model!==imageModels.models[i])
             atFrame(i,"План изменил порядок сцен или модель.");
-          conflict(s.family,f.positive,i,s.scene.choice.zoom>1.12);
+          conflict(s.family,f.positive,i,framing(s.scene.choice)!=="full_body");
         });
         return buildJobs(plan,baseGraph,slugify(plan.concept.title),variations,undefined,undefined,this.deps.replaySeeds);
       });
@@ -749,7 +752,11 @@ export class AutopilotRunner {
             const s=item.snapshot;
             const name=uploaded.get(s.sha);
             if(name) s.image=name;
-            else { await upload(this.deps.client,item); uploaded.set(s.sha,s.image); }
+            else {
+              await upload(this.deps.client,item);
+              if([...uploaded.values()].includes(s.image)) throw Error("ComfyUI вернул одно имя для разных карт.");
+              uploaded.set(s.sha,s.image);
+            }
             const jobs=prepared.flat().filter(j=>j.frame===i+1);
             for(const job of jobs) {
               job.graph=attach(job.graph,s);
