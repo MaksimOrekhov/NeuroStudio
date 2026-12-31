@@ -90,6 +90,17 @@ export async function inspect(root:string,id:string,file:string,profile:Profile=
 }
 
 
+export async function selection(root:string,id:string,file:string){
+ const src=safeImagePath(root,id,file);
+ if(!src)throw Error("Недопустимый исходник");
+ const current=await readFile(src+".preferred.json","utf8").then(JSON.parse,e=>{if(e.code!=="ENOENT")throw e;});
+ if(!current){
+  const legacy=await readFile(src+".premium.json","utf8").then(JSON.parse,e=>{if(e.code!=="ENOENT")throw e;});
+  return legacy?.preferred==="premium"?"balanced":legacy?.preferred;
+ }
+ if(!["balanced","gentle","original","reset"].includes(current.choice))throw Error("Повреждён выбор версии");
+ return current.choice;
+}
 type Progress = (file:string,status:RecordV1["status"],completed:number)=>void;
 async function reconcile(client:Client,r:RecordV1){
  if(!client.queue||!client.recentHistory)throw Error("Для восстановления нужна связь с ComfyUI");
@@ -112,6 +123,9 @@ export async function prefer(root:string,id:string,file:string,value:unknown,pro
  if(!qualityEnabled()||!["original","premium","reset"].includes(String(value))||typeof value!=="string")throw Error("Недоступная версия");
  const {path,old}=await inspect(root,id,file,profile);
  if(old?.status!=="done")throw Error("Premium ещё не готов");
+ await writeAtomic(safeImagePath(root,id,file)!+".preferred.json",JSON.stringify({
+  choice:value==="premium"?profile:value,sha:old.sha,result:old.result
+ }));
  if(value==="reset")delete old.preferred;
  else old.preferred=value==="premium"?"premium":"original";
  await writeAtomic(path,JSON.stringify(old));

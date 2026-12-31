@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import {preferredUrl} from "../preferred";
 import { imageUrl, type Collection, type Frame } from "../api";
 import { titleOf } from "../lib";
 import { bestError, chooseBest, imageFbError, regen, repair, toggleVerdict } from "../store";
@@ -13,7 +14,7 @@ const images = computed(() => props.c.frames.filter(f => f.image).sort((a,b) => 
 const idx = computed(() => images.value.findIndex(f => f.frame === props.frame && f.variant === props.variant));
 const f = computed(() => images.value[idx.value]);
 const multiple = computed(() => props.c.frames.filter(x => x.frame === props.frame).length > 1);
-const url = computed(() => f.value?.image ? imageUrl(props.c.id, f.value.image) : "");
+const url = computed(() => f.value?.image ? preferredUrl(props.c.id,f.value.image)||imageUrl(props.c.id, f.value.image) : "");
 const neighbour = (d: number) => images.value[(idx.value + d + images.value.length) % images.value.length];
 function step(d: number) {
   const n = neighbour(d);
@@ -151,7 +152,7 @@ onBeforeUnmount(() => {
       <img v-if="url && !failed" :key="url" :src="url" :alt="'Кадр ' + frame + ', вариант ' + variant" draggable="false"
         :style="{ visibility: ready ? 'visible' : 'hidden', transform: 'translate(-50%, -50%) translate(' + zoom.x + 'px,' + zoom.y + 'px) scale(' + zoom.scale + ')' }"
         @load="loaded" @error="failed = true" />
-      <span v-if="failed">Оригинал недоступен</span>
+      <span v-if="failed">Выбранная версия недоступна</span>
       <span v-else-if="!ready" class="spinner" />
     </div>
 
@@ -170,6 +171,7 @@ onBeforeUnmount(() => {
         <button aria-label="Увеличить" @click="scaleTo(zoom.scale * 1.3)"><ReviewIcon name="plus" /></button>
         <button title="Сбросить масштаб" aria-label="Вписать" @click="reset"><ReviewIcon name="fit" /></button>
       </div>
+      <a v-if="f?.image&&preferredUrl(c.id,f.image)" :href="url" download>Premium ↓ · оценки у оригинала</a>
       <ImageActions v-if="f" :c="c" :f="f" :multiple="multiple" viewer @panel="(section, frame) => emit('panel', section, frame)" />
     </footer>
     <p v-if="imageFbError[c.id] || bestError[c.id]" role="alert" class="note bad">{{ imageFbError[c.id] || bestError[c.id] }}</p>

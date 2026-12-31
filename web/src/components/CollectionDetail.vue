@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {preferredUrl} from "../preferred";
 import { isLandscape } from "../../../src/resolution";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { imageUrl, type Collection, type Frame } from "../api";
@@ -121,7 +122,8 @@ onBeforeUnmount(() => {
         <section v-for="s in scenes" :key="s.frame" class="scene">
           <template v-for="f in [current(s)]" :key="f?.variant">
             <button v-if="f?.image" class="img" :aria-label="'Открыть кадр ' + s.frame + ', вариант ' + f.variant" @click="move(s.frame, f.variant)">
-              <Thumb :id="c.id" :file="f.image" :alt="'Кадр ' + s.frame" eager />
+              <img v-if="preferredUrl(c.id,f.image)" :src="preferredUrl(c.id,f.image)" style="width:100%;height:100%;object-fit:contain" alt="Выбранный Premium недоступен">
+              <Thumb v-else :id="c.id" :file="f.image" :alt="'Кадр ' + s.frame" eager />
             </button>
             <div v-else class="img ph">
               <span v-if="f && isRegenerating(run, c, f)" class="spinner" />
@@ -168,6 +170,10 @@ onBeforeUnmount(() => {
     </ReviewPanel>
     <ReviewPanel v-else-if="panel && item" :title="titles[panel] + ' · Кадр ' + item.frame + ' · Вариант ' + item.variant" @close="closePanel">
       <div v-if="panel === 'more'" class="menu">
+        <p v-if="item.image&&preferredUrl(c.id,item.image)" class="note">
+          <a :href="preferredUrl(c.id,item.image)" download>Скачать выбранный Premium</a>
+          · Для оценок, ремонта, публикации и выпусков требуется оригинал. Производная не имеет его статуса и SHA.
+        </p>
         <a v-if="item.image" :href="imageUrl(c.id, item.image, true)" download><ReviewIcon name="download" /> Скачать оригинал PNG</a>
         <button @click="panel = 'prompt'"><ReviewIcon name="text" /> Что применилось · промпты</button>
         <button @click="panel = 'info'"><ReviewIcon name="info" /> Параметры коллекции</button>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,watch} from "vue";
+import {preferred} from "../preferred";
 import {imageUrl} from "../api";
 import {running,run,cancelGeneration} from "../store";
 const props=defineProps<{id:string;files:string[]}>();
@@ -13,9 +14,15 @@ watch(profile,()=>{selected.value=[];compare.value="";info.value={}});
 watch(url,()=>{selected.value=[];compare.value="";info.value={};});
 async function refresh(){
  const token=++request;
- if(!open.value)return;
  const list=await (await fetch(url.value)).json();
  if(token!==request)return;
+ for(const file of props.files){
+  const key=props.id+"/"+file,choice=list.choices?.[file];
+  if(["balanced","gentle"].includes(choice))preferred.set(key,choice);
+  else preferred.delete(key);
+  if(choice==="invalid")message.value="Проверьте сохранённый выбор версии";
+ }
+ if(!open.value)return;
  interrupted.value=list.groups??[];
  if(list.errors?.length)message.value="Есть повреждённые планы Premium. Проверьте копии метаданных.";
  for(const f of props.files){
@@ -25,7 +32,7 @@ async function refresh(){
  }
  selected.value=selected.value.filter(f=>props.files.includes(f)&&info.value[f]?.status!=="done");
 }
-watch([url,profile,open,()=>props.files.join(),running],()=>refresh().catch(()=>message.value="Нет связи с Library"));
+watch([url,profile,open,()=>props.files.join(),running],()=>refresh().catch(()=>message.value="Нет связи с Library"),{immediate:true});
 async function choose(file:string,choice:string){
  busy.value=true;
  try{

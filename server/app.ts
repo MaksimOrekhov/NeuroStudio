@@ -21,7 +21,7 @@ import { loadPoseCatalog } from "../src/poses.ts";
 import {readFile as readPremium} from "node:fs/promises";
 import {features} from "../src/features.ts";
 import {pending,type Profile} from "./premiumGroups.ts";
-import {inspect,qualityEnabled,prefer} from "./premium.ts";
+import {inspect,qualityEnabled,prefer,selection} from "./premium.ts";
 import { enabled as poseEnabled } from "../src/poseControl.ts";
 import { planningHistory, type CollectionView, FeedbackError, ImageFeedbackError, ImageFeedbackFileError, SelectionError, setImageFeedback, listCollections, readCollection, safeImagePath, setFeedback, setSelection } from "./collections.ts";
 import { ExportError, planExport, zipStream } from "./export.ts";
@@ -101,7 +101,15 @@ export function buildApp(d: AppDeps) {
   publishing(app, d.publishingDir, undefined, undefined, d.desktopMain);
   app.get<{Params:{id:string}}>("/api/premium/:id",async(req,reply)=>{
     if(!qualityEnabled())return reply.code(404).send();
-    return reply.header("Cache-Control","no-store").send(await pending(d.collectionsDir,req.params.id));
+    const id=req.params.id;
+    const c=await readCollection(d.collectionsDir,id);
+    if(!c)return reply.code(404).send();
+    const choices:Record<string,string>={};
+    for(const f of c.frames)if(f.image){
+      const choice=await selection(d.collectionsDir,id,f.image).catch(()=>"invalid");
+      if(choice)choices[f.image]=choice;
+    }
+    return reply.header("Cache-Control","no-store").send({...await pending(d.collectionsDir,id),choices});
   });
   app.get<{Params:{id:string,file:string};Querystring:{image?:string;profile?:Profile}}>("/api/premium/:id/:file",async(req,reply)=>{
     if(!qualityEnabled())return reply.code(404).send();
@@ -111,7 +119,8 @@ export function buildApp(d: AppDeps) {
       reply.header("Cache-Control","no-store");
       if(req.query.image)return old?.status==="done"?reply.type("image/png").send(await readPremium(output)):reply.code(404).send();
       const check=await readPremium(join(d.collectionsDir,id,"premium-check.json")).then(b=>JSON.parse(b.toString()).rows.find((x:{file:string})=>x.file===file)).catch(()=>undefined);
-      return {check,status:old?.status??"available",w,h,seconds:old?.seconds,operation:old?.operation,preferred:old?.preferred};
+      const selected=await selection(d.collectionsDir,id,file);
+      return {selected,check,status:old?.status??"available",w,h,seconds:old?.seconds,operation:old?.operation,preferred:selected===(req.query.profile??"balanced")?"premium":selected==="original"?"original":undefined};
     }catch(e){return reply.code(400).send({error:(e as Error).message});}
   });
   app.post<{Params:{id:string};Body:{file:string;choice:string;profile?:Profile}}>("/api/premium/:id/preference",async(req,reply)=>{
