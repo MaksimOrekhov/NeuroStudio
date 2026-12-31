@@ -1,7 +1,10 @@
 import type {Choice} from "../web/src/poses/core.ts";
 
 // Only reviewed geometry. An extended leg in a recline does not imply a stride.
-const conflicts:Record<string,[string,string]>={
+export const conflicts:Record<string,[string,string]>={
+ "elegant-walk/2/main":["one leg forward","Шаг с выносом ноги"],
+ "seated-cross/3/main":["crossed legs","Правая нога поверх левой"],
+ "side-seat/3/main":["tilted head","Наклон головы при посадке"],
  "elegant-walk/1/main":["one leg forward","Шаг вперёд"],
  "seated-cross/2/main":["crossed legs","Колено поверх другого колена"],
  "side-seat/2/main":["tilted head","Наклон головы при посадке"],
