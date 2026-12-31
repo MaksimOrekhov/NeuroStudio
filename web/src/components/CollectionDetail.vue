@@ -172,7 +172,7 @@ onBeforeUnmount(() => {
       <div v-if="panel === 'more'" class="menu">
         <p v-if="item.image&&preferredUrl(c.id,item.image)" class="note">
           <a :href="preferredUrl(c.id,item.image)" download>Скачать выбранный Premium</a>
-          · Для оценок, ремонта, публикации и выпусков требуется оригинал. Производная не имеет его статуса и SHA.
+          · Выбранная версия используется в ZIP и мобильном выпуске. Для Desktop нужен нативный QHD. Оценки и ремонт относятся к оригиналу.
         </p>
         <a v-if="item.image" :href="imageUrl(c.id, item.image, true)" download><ReviewIcon name="download" /> Скачать оригинал PNG</a>
         <button @click="panel = 'prompt'"><ReviewIcon name="text" /> Что применилось · промпты</button>

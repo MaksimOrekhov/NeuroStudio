@@ -46,6 +46,7 @@ async function metadata(path:string){
 async function derivativeStats(path:string,file:string,log:Operations){
  const result=premiumCounters();
  let sha:string|undefined;
+ const legacy=new Set<string>();
  const choice=await metadata(path+".preferred.json").catch(()=>({choice:"invalid"}));
  if(choice?.choice==="original")result.preferredOriginal++;
  for(const profile of ["balanced","gentle"] as const){
@@ -65,16 +66,21 @@ async function derivativeStats(path:string,file:string,log:Operations){
    result.premium=1;
    result.premiumPasses++;
    result.premiumSeconds+=time;
-   const preferred=choice?choice.choice===profile&&choice.sha===sha&&choice.result===r.result:r.preferred==="premium"&&profile==="balanced";
+   if(!choice&&r.preferred)legacy.add(r.preferred==="premium"?profile:r.preferred);
+   const preferred=choice?.choice===profile&&choice.sha===sha&&choice.result===r.result;
    if(profile==="gentle"){
     result.premiumGentle++;result.gentleSeconds+=time;
     if(preferred)result.preferredGentle++;
    }else{
     result.premiumBalanced++;result.balancedSeconds+=time;
     if(preferred)result.preferredBalanced++;
-    if(!choice&&r.preferred==="original")result.preferredOriginal++;
    }
   }catch{result.premiumUnavailable++;}
+ }
+ if(legacy.size===1){
+  if(legacy.has("gentle"))result.preferredGentle++;
+  if(legacy.has("balanced"))result.preferredBalanced++;
+  if(legacy.has("original"))result.preferredOriginal++;
  }
  for(const profile of ["balanced","gentle"] as const){
   const ops=log.get(file+"/"+profile);

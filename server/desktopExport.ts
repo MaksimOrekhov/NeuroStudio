@@ -6,8 +6,9 @@ import { dirname, join, resolve } from "node:path";
 import sharp from "sharp";
 import { formats, type Format, type Prepared } from "../src/desktopExport.ts";
 import { writeAtomic } from "../src/persistence.ts";
-import { isLandscape } from "../src/resolution.ts";
+import { desktopSourceCandidate, isLandscape } from "../src/resolution.ts";
 import { readCollection, safeImagePath } from "./collections.ts";
+import { selectedProfile } from "./export.ts";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
 const weights = "f872d837d3c90ed2e05227bed711af5671a6fd1c9f7d7e91c911a61f155e99da";
@@ -16,6 +17,16 @@ const localPython = "E:/Comfy-Desktop/ComfyUI-Installs/ComfyUI/ComfyUI/.venv/Scr
 const localModel = "E:/A1111/webui/models/RealESRGAN/RealESRGAN_x4plus_anime_6B.pth";
 
 export class DesktopError extends Error {}
+
+export async function requireDesktopOriginal(dir: string, id: string, file: string, generation: Parameters<typeof isLandscape>[0]) {
+  const profile = await selectedProfile(dir, id, file).catch(e => { throw new DesktopError(e.message); });
+  if (profile) throw new DesktopError(
+    "Выбран Premium " + (profile === "gentle" ? "Gentle" : "Balanced") +
+    ". Desktop Edition v1 допускает только нативный QHD. Скачайте Premium локально или выберите нативный оригинал 2560 × 1440."
+  );
+  if (!desktopSourceCandidate(generation))
+    throw new DesktopError("Размер первого прохода не соответствует нативному QHD 2560 × 1440.");
+}
 const problems: Record<number, string> = {
   10: "Нет проверенных весов RealESRGAN_x4plus_anime_6B.",
   11: "GPU с CUDA недоступен.",
@@ -91,6 +102,7 @@ export class DesktopStore {
     const c = await readCollection(this.dir, id);
     if (!c || !isLandscape(c.generation) || !c.frames.some(f => f.image === file))
       throw new DesktopError("Выберите работу Desktop.");
+    await requireDesktopOriginal(this.dir, id, file, c.generation);
     const input = await readFile(path);
     const source = digest(input);
     if (expected !== undefined && expected !== source) throw new DesktopError("Оригинал изменился. Подготовьте файлы снова.");
@@ -135,6 +147,7 @@ export class DesktopStore {
         await this.check(data, kind);
         signal.throwIfAborted();
         if (digest(await readFile(path)) !== source) throw new DesktopError("Оригинал изменился во время обработки.");
+        await requireDesktopOriginal(this.dir, id, file, c.generation);
         await writeAtomic(entry, Buffer.concat([Buffer.from(key + digest(data)), data]));
       }
     }

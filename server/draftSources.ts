@@ -1,5 +1,7 @@
 import { privateSource as privateMarker } from "./history.ts";
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { selectedProfile, verifiedPremium, ExportError } from "./export.ts";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -57,22 +59,34 @@ function checkOrientation(bytes: Buffer) {
   if (isLandscape({width,height})) throw new DraftError(desktopPublishingNotice);
 }
 
-async function fingerprint(dir: string, id: string, option: Option, expected?: string) {
+async function selectedPremium(dir:string,id:string,option:Option) {
+  try {
+    const profile = await selectedProfile(dir,id,option.image);
+    if (profile !== option.profile) throw new DraftError("Выбор версии изменился. Откройте черновик заново.",409);
+    if (profile) return await verifiedPremium(dir,id,option.image,profile);
+  } catch (e) {
+    if (e instanceof ExportError) throw new DraftError(e.message,409);
+    throw e;
+  }
+}
+
+async function selectedSource(dir: string, id: string, option: Option, expected?: string) {
   const path = safeImagePath(dir,id,option.image);
   if (!path || !(await lstat(path).catch(() => null))?.isFile())
     throw new SourceError("Файл отсутствует или недоступен.","missing");
-  const bytes = await readFile(path).catch(() => { throw new SourceError("Не удалось прочитать файл.","unavailable"); });
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  const version = await selectedPremium(dir,id,option);
+  const bytes = version?.bytes ?? await readFile(path).catch(() => { throw new SourceError("Не удалось прочитать файл.","unavailable"); });
+  const sha256 = version?.sha256 ?? createHash("sha256").update(bytes).digest("hex");
   // Only previously decoded bytes can take the fast path.
   checkOrientation(bytes);
-  if (sha256 !== expected) {
+  if (!version && sha256 !== expected) {
     try {
       const png = sharp(bytes, { failOn:"warning" });
       if ((await png.metadata()).format !== "png") throw new Error();
       await png.resize(1,1).raw().toBuffer();
     } catch { throw new SourceError("Изображение повреждено.","damaged"); }
   }
-  return sha256;
+  return { bytes, pick: { frame:option.frame, variant:option.variant, sha256, ...(version && { premium:version.premium }) } };
 }
 
 export async function draftSources(dir: string, batches: string, id: string) {
@@ -95,14 +109,16 @@ export async function draftSources(dir: string, batches: string, id: string) {
     if (+scene !== f.frame || Number(variant ?? 1) !== f.variant) continue;
     const file = await lstat(path).catch(() => null);
     if (!file?.isFile()) continue;
-    options.push({ frame:f.frame, variant:f.variant, image:f.image, stamp:file.ctimeMs, best:c!.selections[f.frame] === f.variant });
+    const profile = await selectedProfile(dir,id,f.image).catch(() => "invalid" as const);
+    options.push({ frame:f.frame, variant:f.variant, image:f.image, stamp:file.ctimeMs, best:c!.selections[f.frame] === f.variant,
+      ...(profile && {profile}) });
   }
 
   async function pick(frame: number, variant: number, expected?: string): Promise<DraftPick> {
     const option = options.find(o => o.frame === frame && o.variant === variant);
     if (!option) throw new SourceError("Файл отсутствует или вариант недоступен в исходной коллекции.","missing");
     try {
-      return { frame, variant, sha256:await fingerprint(dir,id,option,expected) };
+      return (await selectedSource(dir,id,option,expected)).pick;
     } catch (e) {
       if (e instanceof SourceError) throw new SourceError("Сцена " + frame + ". " + e.message,e.reason);
       throw e;
@@ -140,7 +156,8 @@ export async function draftSources(dir: string, batches: string, id: string) {
     for (const p of picks) {
       try {
         const current = await pick(p.frame,p.variant,p.sha256);
-        if (p.sha256 !== current.sha256) problems[p.frame] = "Файл заменён. Нажмите на новый кадр, чтобы принять его.";
+        if (!isDeepStrictEqual(p.premium,current.premium)) problems[p.frame] = "Изменилась версия Premium. Выберите кадр заново.";
+        else if (p.sha256 !== current.sha256) problems[p.frame] = "Файл заменён. Нажмите на новый кадр, чтобы принять его.";
       } catch (e) {
         if (!(e instanceof DraftError)) throw e;
         problems[p.frame] = e.message;
@@ -151,13 +168,9 @@ export async function draftSources(dir: string, batches: string, id: string) {
 
   async function selectedBytes(p: DraftPick) {
     const option = options.find(o => o.frame === p.frame && o.variant === p.variant);
-    const path = option && safeImagePath(dir,id,option.image);
-    if (path && (await lstat(path).catch(() => null))?.isFile()) {
-      const bytes = await readFile(path);
-      if (createHash("sha256").update(bytes).digest("hex") === p.sha256) {
-        checkOrientation(bytes);
-        return bytes;
-      }
+    if (option) {
+      const {bytes,pick} = await selectedSource(dir,id,option,p.sha256);
+      if (pick.sha256 === p.sha256 && isDeepStrictEqual(pick.premium,p.premium)) return bytes;
     }
     throw new DraftError("Исходник изменился. Откройте черновик заново.",409);
   }

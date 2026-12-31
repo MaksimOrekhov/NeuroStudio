@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,watch} from "vue";
-import {preferred} from "../preferred";
+import {preferred,premiumImageUrl} from "../preferred";
 import {imageUrl} from "../api";
 import {running,run,cancelGeneration} from "../store";
 const props=defineProps<{id:string;files:string[]}>();
 const open=ref(false),selected=ref<string[]>([]),busy=ref(false),message=ref(""),compare=ref(""),full=ref(false);
-const info=ref<Record<string,{check?:{level:string;skip:boolean;flags:{message:string}[]};status:string;w:number;h:number;error?:string;operation?:string;preferred?:string;resume?:string[];seconds?:number}>>({});
+const info=ref<Record<string,{check?:{level:string;skip:boolean;flags:{message:string}[]};status:string;w:number;h:number;error?:string;operation?:string;preferred?:string;selected?:string;canRelease?:boolean;resume?:string[];seconds?:number}>>({});
 const url=computed(()=>"/api/premium/"+encodeURIComponent(props.id));
 const profile=ref("balanced");
 const interrupted=ref<{group:string;items:{file:string;status:string}[];settings:{profile:string}}[]>([]);
@@ -118,9 +118,11 @@ const labels:Record<string,string>={running:"Выполняется",recover:"П
      <small v-if="r.check?.flags.length">{{r.check.level}} · {{r.check.flags.map(f=>f.message).join(' · ')}} {{r.check.skip&&r.status!=='done'?'Первый проход сохранён. Можно улучшить вручную.':''}}</small>
      {{file}} · {{r.w}}×{{r.h}} → {{2*r.w}}×{{2*r.h}} {{labels[r.status]}}
 
-     <button v-if="r.status==='recover' && r.operation" :disabled="busy||running" @click="selected=[file];start(r.operation)">Я проверил историю · разрешить повтор при отсутствии</button>
+     <button v-if="r.canRelease && r.operation" :disabled="busy||running" @click="selected=[file];start(r.operation)">Я проверил историю · разрешить повтор при отсутствии</button>
      <template v-if="r.status==='done'">
-      <a :href="r.preferred==='premium'?url+'/'+file+'?image=1&profile='+profile:imageUrl(id,file)" download>{{r.preferred==='premium'?'Premium':r.preferred==='original'?'Оригинал':'Оригинал по умолчанию'}} ↓</a>
+      <a v-if="r.selected==='gentle'||r.selected==='balanced'" :href="premiumImageUrl(id,file,r.selected)" download>Premium {{r.selected}} ↓</a>
+      <span v-else-if="r.selected==='invalid'">Выберите версию заново</span>
+      <a v-else :href="imageUrl(id,file)" download>{{r.preferred==='original'?'Оригинал':'Оригинал по умолчанию'}} ↓</a>
      </template>
      <button v-if="r.status==='done'" @click="compare=file">Сравнить · {{r.seconds?.toFixed(1)}} с</button>
     </template>
@@ -138,7 +140,7 @@ const labels:Record<string,string>={running:"Выполняется",recover:"П
     <button @click="compare=''">Закрыть</button>
     <button @click="zoom()">{{full?'Вписать':'Premium 100%'}}</button>
     <button v-for="(label,key) in {original:'Использовать оригинал',premium:'Использовать Premium',reset:'Сбросить выбор'}" :key="key" :aria-pressed="(info[compare]?.preferred??'reset')===key" :disabled="running||busy" @click="choose(compare,key)">{{label}}</button>
-    <p>Одинаковый масштаб · двойной щелчок по детали. Выбор для локального скачивания. Оценки, X и выпуски остаются у исходника.</p>
+    <p>Двойной щелчок по детали меняет масштаб. Выбор действует для скачивания, ZIP и мобильного выпуска. Оценки и X относятся к исходнику. Для Desktop нужен нативный QHD.</p>
     </template>
     <section :class="{full,split}">
      <input v-if="split" v-model.number="divider" class="divider" type="range" min="0" max="100" aria-label="Граница сравнения">
