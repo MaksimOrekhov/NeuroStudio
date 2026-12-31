@@ -7,20 +7,21 @@ import { resolveNegative, executablePrompt, type NegativeState } from "./negativ
 import { randomInt, randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { resolutions, type ResolutionProfile } from "./resolution.ts";
+import { type ResolutionProfile } from "./resolution.ts";
 import { modelIndex, type ImageModelAssignment } from "./imageModels.ts";
 import type { Resolved } from "./composition.ts";
 import { pngSize } from "./depthLibrary.ts";
-import { checkDesktopGraph, ComfyUnavailableError, FIELDS, MODELS, applyDepth, applyParams, type ComfyClient, type DepthParams, type Graph, type ImageRef } from "./comfy.ts";
+import { desktopTarget, checkDesktopGraph, ComfyUnavailableError, FIELDS, MODELS, applyDepth, applyParams, type ComfyClient, type DepthParams, type Graph, type ImageRef } from "./comfy.ts";
 import type { Conditioning } from "./depth.ts";
 import { frameSnapshot, PlanError, type PromptPlan } from "./promptPlan.ts";
 import { writeAtomic } from "./persistence.ts";
 import { framePose, type FramePose } from "./poses.ts";
 
-export function checkDesktopPng(png: Buffer) {
+export function checkDesktopPng(png: Buffer, pose?: Parameters<typeof desktopTarget>[0]) {
+  const target = desktopTarget(pose);
   const [width,height] = pngSize(png) ?? [];
-  if (width !== resolutions.desktop.width || height !== resolutions.desktop.height)
-    throw new PlanError("Desktop: размер PNG не соответствует запрошенному QHD");
+  if (width !== target.width || height !== target.height)
+    throw new PlanError(`Desktop: размер PNG не соответствует ${target.width === 2560 ? "QHD" : "1280×720"}`);
 }
 
 export function checkArtwork(graph: Graph, rules?: Requirements | FrameRules, expected?: {positive:string; frame?:number}) {
@@ -209,7 +210,7 @@ export async function runCollection(opts: {
   if (opts.generation?.contentMode && opts.generation.contentMode !== (plan.contentMode ?? "character"))
     throw new PlanError("Content mode mismatch");
   const desktop = opts.generation?.resolutionProfile === "desktop" || plan.resolutionProfile === "desktop";
-  if (desktop) for (const job of jobs) checkDesktopGraph(job.graph);
+  if (desktop) for (const job of jobs) checkDesktopGraph(job.graph, job.poseControl);
   const log = opts.log ?? (() => {});
   const frameTimeoutMs = opts.frameTimeoutMs ?? 20 * 60_000;
   await mkdir(dir, { recursive: true });
@@ -291,7 +292,7 @@ export async function runCollection(opts: {
         throw e;
       }
       const png = await client.download(images[0]);
-      if (desktop) checkDesktopPng(png);
+      if (desktop) checkDesktopPng(png, job.poseControl);
       const seconds = (Date.now() - tj) / 1000;
       await writeAtomic(join(dir, `${name}.png`), png);
       await writeAtomic(

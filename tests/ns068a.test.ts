@@ -15,6 +15,28 @@ import { draftSources } from "../server/draftSources.ts";
 import { generationSettings, restoreGeneration } from "../web/src/settings.ts";
 import { buildStartRequest, defaultForm } from "../web/src/request.ts";
 
+test("Desktop Pose Studio validates each base independently of Premium output", async t => {
+  const {graph} = await reliabilityEnv(t);
+  const native = withResolution(graph, "desktop");
+  const base = structuredClone(native);
+  Object.assign(base["90:74"].inputs,{width:1280,height:720});
+  const pose = {profile:"desktop",size:[1280,720]} as const;
+  const full = {...pose,native:true,size:[2560,1440]};
+  checkDesktopGraph(base,pose);
+  checkDesktopGraph(native,full);
+  assert.throws(()=>checkDesktopGraph(base));
+  assert.throws(()=>checkDesktopGraph(native,pose));
+  assert.throws(()=>checkDesktopGraph(base,{...pose,native:true}));
+  assert.throws(()=>checkDesktopGraph(base,{...pose,profile:"mobile"}));
+  const small = await png(1280,720);
+  checkDesktopPng(small,pose);
+  assert.throws(()=>checkDesktopPng(small));
+  assert.throws(()=>checkDesktopPng(small,full));
+  const big = await png(2560,1440);
+  assert.throws(()=>checkDesktopPng(big,pose));
+  checkDesktopPng(big,full);
+});
+
 const profiles = ["desktop","wallpaper","standard"] as const;
 const png = (width:number,height:number) => sharp({create:{width,height,channels:3,background:"black"}}).png().toBuffer();
 
