@@ -203,6 +203,7 @@ export async function runCollection(opts: {
   log?: (s: string) => void;
   /** Cancellation boundary before changing a pending frame or submitting its graph. */
   beforeSubmit?: () => void;
+  onGenerated?: (file:string,graph:Graph,promptId:string,bytes:Buffer,negative?:string)=>void;
   /** Called after every manifest save (progress for UIs). */
   onProgress?: (m: Manifest) => void;
 }): Promise<Manifest> {
@@ -299,6 +300,7 @@ export async function runCollection(opts: {
         join(dir, `${name}.json`),
         JSON.stringify({ contentMode:plan.contentMode, artRequirements, negativeSource, ...(poseNegative?{poseNegative,negativeInput:negative}:{}), negativeOverride: job.negativeOverride, frame: job.frame, model: job.model, summary: job.summary, variant: job.variant, seed: job.seed, ...(job.poseControl ? {poseControl:job.poseControl} : {}), ...(job.pose ? { pose: job.pose } : {}), ...(job.conditioning ? { conditioning: job.conditioning } : {}), promptId: rec.promptId, seconds, image: images[0], graph: checkedPrompt.graph, negativePrompt: rec.negativePrompt, history }, null, 2),
       );
+      opts.onGenerated?.(name+'.png',checkedPrompt.graph,rec.promptId,png,negative);
       rec.png = `${name}.png`;
       rec.seconds = seconds;
       rec.status = "done";

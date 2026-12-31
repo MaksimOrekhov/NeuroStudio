@@ -158,7 +158,7 @@ export interface RunState {
 
 export interface ApiStatus {
   quality?:boolean;
-  features?:{refined?:boolean} & Record<"premium"|"catalog"|"wallpapers"|"checks"|"statistics"|"reuse"|"negative"|"research",boolean>;
+  features?:{refined?:boolean;recovery?:boolean;semantic?:boolean} & Record<"premium"|"catalog"|"wallpapers"|"checks"|"statistics"|"reuse"|"negative"|"research",boolean>;
   poseControl?:boolean;
   director?: "classic" | "freedom";
   comfy: { ok: boolean; version?: string; queueRunning?: number; queuePending?: number; error?: string };

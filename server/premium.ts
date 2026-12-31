@@ -160,13 +160,24 @@ export async function inspect(root:string,id:string,file:string,profile:Profile=
 export async function selection(root:string,id:string,file:string){
  const src=safeImagePath(root,id,file);
  if(!src)throw Error("Недопустимый исходник");
- const current=await readFile(src+".preferred.json","utf8").then(JSON.parse,e=>{if(e.code!=="ENOENT")throw e;});
- if(!current){
-  const legacy=await readFile(src+".premium.json","utf8").then(JSON.parse,e=>{if(e.code!=="ENOENT")throw e;});
-  return legacy?.preferred==="premium"?"balanced":legacy?.preferred;
+ const current=await optionalFile(src+".preferred.json");
+ if(current){
+  const choice=JSON.parse(current.toString())?.choice;
+  if(!["balanced","gentle","original","reset"].includes(choice))throw Error("Повреждён выбор версии");
+  return choice;
  }
- if(!["balanced","gentle","original","reset"].includes(current.choice))throw Error("Повреждён выбор версии");
- return current.choice;
+ // Legacy choices live on the derivative. Never guess which of two conflicting choices was last.
+ const choices=new Set<string>();
+ for(const profile of ["balanced","gentle"] as const){
+  const bytes=await optionalFile(src+(profile==="gentle"?".gentle":"")+".premium.json");
+  if(!bytes)continue;
+  const preferred=JSON.parse(bytes.toString())?.preferred;
+  if(preferred===undefined)continue;
+  if(preferred!=="premium"&&preferred!=="original")throw Error("Повреждён выбор версии");
+  choices.add(preferred==="premium"?profile:"original");
+ }
+ if(choices.size>1)throw Error("Неоднозначный выбор версии Premium. Выберите версию заново.");
+ return [...choices][0];
 }
 type Progress = (file:string,status:RecordV1["status"],completed:number)=>void;
 async function reconcile(client:Client,r:RecordV1){
@@ -357,6 +368,16 @@ export async function improve(client:Client,root:string,id:string,files:string[]
    // Write the verified digest first. A crash on either side can now be reconciled.
    await writeAtomic(path,JSON.stringify(r,null,2));
    await installResult(output,result);
+   if(process.env.NEUROSTUDIO_SEMANTIC_QC==="1"){
+    // A diagnostic outage must never lose a verified derivative.
+    try{
+     const {scan,assess}=await import("./localQuality.ts");
+     const [before,after]=await scan([{file,width:w,height:h},{file:profile,width:w*2,height:h*2}],async i=>i?result:png);
+     after.flags=after.flags.filter(f=>f.code!=="clone"&&f.code!=="similar");
+     const countChanged=!!before.faces&&!!after.faces&&before.faces.length!==after.faces.length;
+     await writeAtomic(output+".qc.json",JSON.stringify({sha:digest,before,after,countChanged,...assess(after.flags,"defer")}));
+    }catch{ /* Missing diagnostic is unknown. Never change selection here. */ }
+   }
    delete r.error;completed++;await save("done");
   }catch(e){
    r.error=String(e);

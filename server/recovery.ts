@@ -1,0 +1,70 @@
+import {randomUUID,createHash,randomInt} from "node:crypto";
+import {writeFile} from "node:fs/promises";
+import {join} from "node:path";
+import {isDeepStrictEqual} from "node:util";
+import type {Graph,ComfyClient} from "../src/comfy.ts";
+import {assess,scan} from "./localQuality.ts";
+import {writeAtomic} from "../src/persistence.ts";
+
+export type Recovery={mode:"review"|"failed"|"auto";attempts:number;budget:number};
+export function recoveryPlan(input:Recovery,enabled:boolean):Recovery {
+ if(!enabled||!input||!["review","failed","auto"].includes(input.mode)||
+  !Number.isSafeInteger(input.attempts)||input.attempts<1||input.attempts>2||
+  !Number.isSafeInteger(input.budget)||input.budget<1||input.budget>8)
+   throw Error("Проверьте доступность и лимиты восстановления.");
+ return {mode:input.mode,attempts:input.attempts,budget:input.budget};
+}
+type Check={file:string;width?:number;height?:number;flags:{code:string}[]};
+export function retryReason(row:Check,mode:Recovery["mode"]){
+ if(mode==="review")return;
+ const codes=new Set(row.flags.map(f=>f.code));
+ if(codes.has("dimensions")||codes.has("decode"))return "technical";
+ if(mode==="failed"||codes.has("unknown"))return;
+ // No single semantic hit is sufficient to trigger an automatic retry.
+ if(codes.has("panel")&&(codes.has("blank")||codes.has("edge")))return "panel";
+ if(codes.has("faces")&&codes.has("face-clock"))return "portrait";
+}
+export type Source={graph:Graph;promptId:string;negative?:string;sha:string};
+type Client=Pick<ComfyClient,"submit"|"waitForImages"|"download">;
+export async function recover(client:Client,dir:string,sources:Map<string,Source>,plan:Recovery,
+ budget:{remaining:number},rows:Check[],profile:string,check:()=>void){
+ for(const row of rows){
+  const source=sources.get(row.file);
+  if(!source||!/^scene-\d{2}(-v\d{2})?\.png$/.test(row.file))continue;
+  const seeds=new Set([source.graph["90:76"].inputs.seed]);
+  let current=row;
+  for(let n=1;n<=plan.attempts&&budget.remaining>0;n++){
+   const reason=retryReason(current,plan.mode);
+   if(!reason)break;
+   const graph=structuredClone(source.graph);
+   let seed=randomInt(2**46);
+   while(seeds.has(seed))seed=(seed+1)%2**46;
+   seeds.add(seed);
+   graph["90:76"].inputs.seed=seed;
+   graph["46"].inputs.filename_prefix+="-retry-"+n;
+   if(reason==="panel")graph["90:77"].inputs.text+=" Continuous surroundings with consistent perspective and light.";
+   const name=row.file+".retry-"+n;
+   const journal=join(dir,name+".json");
+   const meta={source:row.file,sourceSHA:source.sha,originalId:source.promptId,reason,n,seed,graph,started:Date.now()};
+   check();
+   await writeFile(journal,JSON.stringify({...meta,state:"sending"}),{flag:"wx"});
+   budget.remaining--;
+   const promptId=await client.submit(graph,randomUUID(),source.negative);
+   await writeAtomic(journal,JSON.stringify({...meta,promptId,state:"submitted"}));
+   const {images,history}=await client.waitForImages(promptId,600000);
+   const prompt=(history as {prompt?:unknown[]})?.prompt;
+   const executed=structuredClone(prompt?.[2]) as Graph;
+   for(const node of Object.values(executed??{}))Reflect.deleteProperty(node,"is_changed");
+   if(prompt?.[1]!==promptId||!isDeepStrictEqual(graph,executed)||images.length!==1)
+    throw Error("Не удалось подтвердить историю восстановления");
+   const bytes=await client.download(images[0]);
+   await writeFile(join(dir,name+".png"),bytes,{flag:"wx"});
+   const size=graph["90:74"].inputs;
+   [current]=await scan([{file:name,width:Number(size.width),height:Number(size.height),profile}],async()=>bytes);
+   current.flags=current.flags.filter(f=>f.code!=="format");
+   const result=createHash("sha256").update(bytes).digest("hex");
+   await writeAtomic(journal,JSON.stringify({...meta,state:"done",finished:Date.now(),promptId,result,history,report:current,...assess(current.flags,"defer")}));
+   check();
+  }
+ }
+}

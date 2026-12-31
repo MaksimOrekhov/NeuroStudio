@@ -160,6 +160,18 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
         </details>
         {{ poseProfiles[launch.control.profile][quality.premium || form.resolutionProfile!=="standard"?'output':'control'].join(' × ') }} · {{ quality.premium ? "производная для локального использования" : "оригинал · перед выпуском нужна проверка" }}
       </label>
+      <details v-if="launch.control && app.status?.features?.recovery && app.status.features.checks">
+        <summary>Проверка и восстановление</summary>
+        <select v-model="quality.recovery" aria-label="Восстановление">
+          <option value="off">Без повторов</option><option value="review">Только проверка</option>
+          <option value="failed">Повтор повреждённых PNG</option><option value="auto">Автоматическое восстановление</option>
+        </select>
+        <template v-if="['auto','failed'].includes(quality.recovery)">
+          <label>На кадр <select v-model.number="quality.attempts"><option>1</option><option>2</option></select></label>
+          <label>Лимит на запуск <input type="number" min="1" max="8" v-model.number="quality.budget"></label>
+          <small>До {{quality.budget}} дополнительных генераций. Повторы сохраняются отдельно для проверки. Premium применяется к первым кадрам согласно политике.</small>
+        </template>
+      </details>
       <GenerationSummary />
       <button class="create-button" type="submit" :disabled="!canStart || posePreview">
         <span v-if="app.starting || running" class="spinner" />

@@ -6,6 +6,7 @@ export function features() {
     return value === undefined ? fallback : value === "1";
   };
   return {
+    recovery: flag("RECOVERY",false), semantic: flag("SEMANTIC_QC",false),
     premium: flag("PREMIUM"), catalog: flag("POSE_CATALOG") || process.env.NEUROSTUDIO_POSE_CATALOG === "6",
     refined: process.env.NEUROSTUDIO_POSE_CATALOG === "6",
     wallpapers: flag("WALLPAPERS"), checks: flag("LOCAL_QUALITY"),

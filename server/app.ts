@@ -1,4 +1,6 @@
+import {retryReview} from "./recoveryReview.ts";
 import {statistics} from "./qualityStats.ts";
+import sharp from "sharp";
 import {reviewCollection} from "./localQuality.ts";
 import { variantDetails } from "./variantDetails.ts";
 import { negativeHistory } from "./variantPrompts.ts";
@@ -111,16 +113,23 @@ export function buildApp(d: AppDeps) {
     }
     return reply.header("Cache-Control","no-store").send({...await pending(d.collectionsDir,id),choices});
   });
-  app.get<{Params:{id:string,file:string};Querystring:{image?:string;profile?:Profile}}>("/api/premium/:id/:file",async(req,reply)=>{
+  app.get<{Params:{id:string,file:string};Querystring:{image?:string;profile?:Profile;thumbnail?:string;sha256?:string}}>("/api/premium/:id/:file",async(req,reply)=>{
     if(!qualityEnabled())return reply.code(404).send();
     try{
       const {id,file}=req.params;
-      const {old,output,w,h}=await inspect(d.collectionsDir,id,file,req.query.profile);
+      const {old,hasOutput,verifiedOutput,w,h}=await inspect(d.collectionsDir,id,file,req.query.profile);
       reply.header("Cache-Control","no-store");
-      if(req.query.image)return old?.status==="done"?reply.type("image/png").send(await readPremium(output)):reply.code(404).send();
+      if(req.query.image||req.query.thumbnail){
+        if(!verifiedOutput)return reply.code(404).send();
+        if(req.query.sha256!==undefined&&req.query.sha256!==old?.result)return reply.code(409).send({error:"Версия Premium изменилась."});
+        if(req.query.thumbnail)return reply.type("image/webp").send(await sharp(verifiedOutput).resize({width:320}).webp().toBuffer());
+        return reply.type("image/png").send(verifiedOutput);
+      }
       const check=await readPremium(join(d.collectionsDir,id,"premium-check.json")).then(b=>JSON.parse(b.toString()).rows.find((x:{file:string})=>x.file===file)).catch(()=>undefined);
-      const selected=await selection(d.collectionsDir,id,file);
-      return {selected,check,status:old?.status??"available",w,h,seconds:old?.seconds,operation:old?.operation,preferred:selected===(req.query.profile??"balanced")?"premium":selected==="original"?"original":undefined};
+      const selected=await selection(d.collectionsDir,id,file).catch(()=>"invalid");
+      return {selected,check,status:old?.status??"available",w,h,seconds:old?.seconds,operation:old?.operation,
+        canRelease:old?.status==="recover"&&!old.result&&!hasOutput,
+        preferred:selected===(req.query.profile??"balanced")?"premium":selected==="original"?"original":undefined};
     }catch(e){return reply.code(400).send({error:(e as Error).message});}
   });
   app.post<{Params:{id:string};Body:{file:string;choice:string;profile?:Profile}}>("/api/premium/:id/preference",async(req,reply)=>{
@@ -143,7 +152,25 @@ export function buildApp(d: AppDeps) {
     if(!features().checks||!/^\w[\w.-]*$/.test(req.params.id))return reply.code(404).send();
     const c=await readCollection(d.collectionsDir,req.params.id);
     if(!c)return reply.code(404).send();
-    return reply.header("Cache-Control","no-store").send(await reviewCollection(d.collectionsDir,c));
+    const rows=await reviewCollection(d.collectionsDir,c);
+    const result=await Promise.all(rows.map(async row=>{
+      const retries=[];
+      for(const n of [1,2]){
+        try{
+          const retry=await retryReview(d.collectionsDir,c.id,row.file,n);
+          if(retry)retries.push(retry.info);
+        }catch{retries.push({n,state:"unknown"})}
+      }
+      return retries.length?{...row,retries}:row;
+    }));
+    return reply.header("Cache-Control","no-store").send(result);
+  });
+  app.get<{Params:{id:string;file:string;n:string}}>("/api/quality/retry/:id/:file/:n",async(req,reply)=>{
+    if(!features().checks||!/^\w[\w.-]*$/.test(req.params.id))return reply.code(404).send();
+    const {id,file,n}=req.params;
+    const r=await retryReview(d.collectionsDir,id,file,Number(n),true).catch(()=>undefined);
+    if(!r?.bytes)return reply.code(404).send();
+    return reply.header("Cache-Control","no-store").type("image/png").send(r.bytes);
   });
   app.get<{Querystring:{pose:string;view:string;revision:string;pack:string}}>("/api/quality/examples",async(req,reply)=>{
     if(!features().reuse||!poseEnabled())return reply.code(404).send();
@@ -257,6 +284,11 @@ export function buildApp(d: AppDeps) {
         body.planningMode === "enhanced" && (contentMode === "scenery" || directorMode() === "freedom"), custom ? body.creativeMemory === true : body.creativeMemory as boolean | undefined, body.requireReference === true, body.artDirection, body.referenceLibrary !== false, order, contentMode];
       if (body.poseControl!==undefined || body.premium===true) args.push(body.poseControl as import("../web/src/poses/control.ts").Control,body.premium===true);
       if(body.premium===true&&body.enhancement)args.push(body.enhancement as {profile:Profile;policy:import("./localQuality.ts").Policy});
+      if(body.recovery!==undefined){
+        if(!body.poseControl)throw new RunError("INVALID_GENERATION_SETTINGS","Восстановление доступно для постановок",400);
+        if(!body.premium||!body.enhancement)args.push(undefined);
+        args.push(body.recovery as import("./recovery.ts").Recovery);
+      }
       if (preview) return reply.header("Cache-Control","no-store").send(await d.runner.preview(...args));
       return reply.code(202).send(await d.runner.start(...args));
     } catch (e) {

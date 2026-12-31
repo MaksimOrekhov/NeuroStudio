@@ -1,3 +1,5 @@
+import {createHash} from "node:crypto";
+import {recover,recoveryPlan,type Recovery,type Source} from "./recovery.ts";
 import {reconcileStaging} from "../src/stagedPrompt.ts";
 import {features} from "../src/features.ts";
 import {assess,reviewCollection,type Policy} from "./localQuality.ts";
@@ -132,6 +134,7 @@ const idle = (): RunState => ({ status: "idle", done: 0, total: MAX_FRAMES, coll
 
 /** Everything a run needs, validated once at start and frozen: later changes to the request or the UI form cannot affect it. */
 export interface RunSettings {
+  recovery?:Recovery;
   premium?:boolean;
   enhancement?:{profile:Profile;policy:Policy};
   poseControl?:Control;
@@ -192,6 +195,7 @@ function prepareSettings(
   poseControl?:Control,
   premium=false,
   enhancement?:{profile:Profile;policy:Policy},
+  recovery?:Recovery,
 ) {
   if (parseContentMode(contentMode) === "scenery") {
     if (order || composition || poseSelection !== "free" || depth !== "off" || promptEvolution)
@@ -222,8 +226,12 @@ function prepareSettings(
     profileSettings(enhancement.profile);
     if(!["always","skip","defer","warn"].includes(enhancement.policy))throw Error("Проверьте политику Premium");
   }
+  if(recovery!==undefined){
+    try{recovery=recoveryPlan(recovery,!!poseControl&&features().recovery&&features().checks)}
+    catch(e){throw new RunError("INVALID_GENERATION_SETTINGS",(e as Error).message,400)}
+  }
   const settings: RunSettings = deepFreeze(
-    structuredClone({ ...(premium?{premium,...(enhancement?{enhancement}:{})}:{}), ...(poseControl?{poseControl}:{}), contentMode, enhanced, requireReference, artDirection, referenceLibrary, creativeMemory: useMemory, collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
+    structuredClone({ ...(recovery?{recovery}:{}), ...(premium?{premium,...(enhancement?{enhancement}:{})}:{}), ...(poseControl?{poseControl}:{}), contentMode, enhanced, requireReference, artDirection, referenceLibrary, creativeMemory: useMemory, collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
   );
   return {settings,order,total:settings.frames * variations * count};
 }
@@ -329,7 +337,7 @@ export class AutopilotRunner {
     };
     void this.execute(settings, order)
       .catch((e) => {
-        this.state = { ...this.state, status: settings.premium && e instanceof RunCancelled?"cancelled":"failed", error: (e as Error).message, errorCode: runErrorCode(e), finishedAt: new Date().toISOString() };
+        this.state = { ...this.state, status: (settings.premium||settings.recovery) && e instanceof RunCancelled?"cancelled":"failed", error: (e as Error).message, errorCode: runErrorCode(e), finishedAt: new Date().toISOString() };
       })
       .finally(() => {
         this.busy = false;
@@ -606,6 +614,7 @@ export class AutopilotRunner {
   }
 
   private async execute(cfg: RunSettings, order?: { image?: Buffer }) {
+    const budget={remaining:cfg.recovery?.budget??0};
     const { collectionFormat, theme, collections: count, frames, variations, imageModels, codex: sel, promptEvolution, poseSelection, depth } = cfg;
     const { collectionsDir, batchesDir, log } = this.deps;
     const run = resolveRun(cfg,!!order,this.deps.baseGraph);
@@ -838,7 +847,9 @@ export class AutopilotRunner {
           (batch.depth as { collections: unknown[] }).collections.push({ collectionId: id, frames: [...frameDepth].map(([frame, d]) => ({ frame, ...d.conditioning })) });
           await saveBatch(); // the decisions are on disk before the first job of this collection is submitted
         }
+        const sources=new Map<string,Source>();
         await runCollection({
+          onGenerated:cfg.recovery?(file,graph,promptId,bytes,negative)=>sources.set(file,{graph,promptId,negative,sha:createHash("sha256").update(bytes).digest("hex")}):undefined,
           beforeSubmit: () => this.checkCancellation(),
           plan,
           jobs: prepared?.[i] ?? buildJobs(plan, baseGraph, slug, variations, poses?.catalogVersion, frameDepth, this.deps.replaySeeds),
@@ -853,18 +864,25 @@ export class AutopilotRunner {
             this.state = { ...this.state, manifestReady: true, done: standard+(cfg.premium?base:0), ...(cfg.premium?{passes:{stage:"Standard",standard,premium:base}}:{}), currentFrame: cur?.frame };
           },
         });
-        if(cfg.premium){
+        if(cfg.premium||cfg.recovery){
           const c=await readCollection(collectionsDir,id);
           if(!c||!c.frames.every(f=>f.image))throw Error("Не все исходники готовы");
-          this.state={...this.state,title:"Premium ×2"};
+          this.state={...this.state,title:"Проверка качества"};
           const {policy,profile}=cfg.enhancement??{policy:"warn",profile:"balanced"};
-          const rows=(await reviewCollection(collectionsDir,c,true)).map(row=>({...row,...assess(row.flags,policy)}));
+          const rows=(await reviewCollection(collectionsDir,c,!!cfg.premium)).map(row=>({...row,...assess(row.flags,policy)}));
           await saveQuality(qcPath(collectionsDir,id,"premium-check.json"),JSON.stringify({version:2,policy,profile,rows},null,2));
+          if(cfg.recovery){
+            if(cfg.recovery.mode!=="review")this.state={...this.state,title:"Восстановление"};
+            await recover(this.deps.client,join(collectionsDir,id),sources,cfg.recovery,budget,rows,cfg.resolutionProfile,()=>this.checkCancellation());
+          }
+          if(cfg.premium){
+          this.state={...this.state,title:"Premium ×2"};
           const ready=rows.filter(row=>!row.skip).map(row=>row.file);
           const skipped=rows.length-ready.length;
           const report=this.progress(base+frames*variations,base+skipped);
           if(skipped)report(rows.find(row=>row.skip)!.file,"skipped",0);
           if(ready.length)await improve(this.deps.client,collectionsDir,id,ready,()=>this.checkCancellation(),report,undefined,undefined,profile);
+          }
         }
         this.state = { ...this.state, finished: [...this.state.finished, id] };
       }
@@ -873,7 +891,7 @@ export class AutopilotRunner {
       await saveBatch();
       this.state = { ...this.state, status: "completed", currentFrame: undefined, done: this.state.total, finishedAt: batch.finishedAt };
     } catch (e) {
-      batch.status = cfg.premium && e instanceof RunCancelled?"cancelled":"failed";
+      batch.status = (cfg.premium||cfg.recovery) && e instanceof RunCancelled?"cancelled":"failed";
       batch.finishedAt = new Date().toISOString();
       batch.error = (e as Error).message;
       batch.errorCode = runErrorCode(e);

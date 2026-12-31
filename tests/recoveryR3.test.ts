@@ -1,0 +1,42 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {mkdtemp,readFile,rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import sharp from "sharp";
+import {recover,recoveryPlan,retryReason} from "../server/recovery.ts";
+
+const auto={mode:"auto",attempts:2,budget:1} as const;
+const row={file:"scene-01.png",flags:[{code:"panel"},{code:"edge"}]};
+test("recovery requires explicit permission, bounded budget and corroboration",()=>{
+ assert.throws(()=>recoveryPlan(auto,false));
+ for(const n of [0,3,-1,1.5,NaN])assert.throws(()=>recoveryPlan({...auto,attempts:n},true));
+ assert.throws(()=>recoveryPlan({...auto,budget:9},true));
+ assert.equal(retryReason(row,"review"),undefined);
+ assert.equal(retryReason(row,"failed"),undefined);
+ for(const code of ["faces","panel","unknown","clock","crop"])assert.equal(retryReason({...row,flags:[{code}]},"auto"),undefined);
+ assert.equal(retryReason(row,"auto"),"panel");
+});
+test("immutable retries, uncertain submit and shared budget",async t=>{
+ const dir=await mkdtemp(join(tmpdir(),"ns-recovery-"));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ const node=(inputs:Record<string,unknown>)=>({class_type:"test",inputs});
+ const graph={"90:76":node({seed:7}),"46":node({filename_prefix:"original"}),"90:77":node({text:"studio"}),"90:74":node({width:512,height:512})};
+ const sources=new Map([[row.file,{graph,sha:"a",promptId:"source"}]]);
+ let count=0,sent:unknown;
+ const client={submit:async(g:unknown)=>{count++;sent=g;return "new"},
+ waitForImages:async()=>({images:[{filename:"x",type:"output",subfolder:""}],history:{prompt:[0,"new",sent]}}),
+ download:async()=>sharp({create:{width:512,height:512,channels:3,background:"white"}}).png().toBuffer()};
+ const budget={remaining:1};
+ await recover(client,dir,sources,auto,budget,[row,row],"desktop",()=>{});
+ assert.equal(count,1);assert.equal(budget.remaining,0);
+ const op=JSON.parse(await readFile(join(dir,row.file+".retry-1.json"),"utf8"));
+ assert.equal(op.state,"done");assert.notEqual(op.seed,7);
+ assert.equal(graph["46"].inputs.filename_prefix,"original");
+ await assert.rejects(recover(client,dir,sources,auto,{remaining:1},[row],"desktop",()=>{}),/EEXIST/);
+ assert.equal(count,1);
+ const other={...row,file:"scene-02.png"};sources.set(other.file,sources.get(row.file)!);
+ client.submit=async()=>{throw Error("transport")};
+ await assert.rejects(recover(client,dir,sources,auto,{remaining:1},[other],"desktop",()=>{}),/transport/);
+ await assert.rejects(recover(client,dir,sources,auto,{remaining:1},[other],"desktop",()=>{}),/EEXIST/);
+});
