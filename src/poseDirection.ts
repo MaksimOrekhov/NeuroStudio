@@ -82,7 +82,7 @@ Respect compatible brief, gaze and expression. Avoid invented props, habitual fa
 Respect occupied hands, bench height, dress length, footwear and hair around the fingers. Keep simple backgrounds simple. Design believable contact, cloth tension, hair and shadow. Styling notes are possibilities, not wardrobe assignments.
 Vary silhouette within the pose, styling, palette, materials, expression and lighting around one concept.
 Free permits surprise. Same Heroine preserves identity, Thematic explores different looks, Transformation evolves progressively.
-${s.profile==="desktop" ? "Describe continuous scenery extending across the full width of the image. Keep the icon side visually quiet with the same lighting and perspective, avoiding terms like blank space or negative space." : s.profile==="mobile" ? "Let the background continue above the hair and keep the eyes and face below the clock area. No clock or UI in the artwork." : ""}
+${s.profile==="desktop" ? "Describe continuous scenery extending across the full width of the image. Keep the icon side visually quiet with the same lighting and perspective, avoiding terms like blank space or negative space." : s.profile==="mobile" ? "Let the background continue above the hair and keep the eyes and face below the clock area. Describe that area through the setting and lighting. Keep any eye detail together with the description of the face. No clock or UI in the artwork." : ""}
 ${lines.join("\n")}`
   };
 }
