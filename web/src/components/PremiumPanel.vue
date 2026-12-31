@@ -47,6 +47,23 @@ async function start(release?:string,key?:string){
  }catch{message.value="Связь прервана. Обновите статус перед повтором.";}
  finally{busy.value=false;}
 }
+const scale=ref(1),split=ref(false),divider=ref(50),hidden=ref(false);
+async function resizeView(value:number,event?:WheelEvent){
+ const el=panels.value[split.value?1:0];
+ if(!el)return;
+ const target=event?.currentTarget as HTMLElement|undefined;
+ const rect=target?.getBoundingClientRect();
+ const x=event&&rect?event.clientX-rect.left:el.clientWidth/2;
+ const y=event&&rect?event.clientY-rect.top:el.clientHeight/2;
+ const anchor=[(el.scrollLeft+x)/el.scrollWidth,(el.scrollTop+y)/el.scrollHeight];
+ scale.value=Math.min(3,Math.max(.5,value));
+ full.value=true;
+ await nextTick();
+ for(const panel of panels.value){
+  panel.scrollLeft=anchor[0]*panel.scrollWidth-x;
+  panel.scrollTop=anchor[1]*panel.scrollHeight-y;
+ }
+}
 const panels=ref<HTMLElement[]>([]);
 function align(event:Event){
  if(!full.value)return;
@@ -64,6 +81,7 @@ async function zoom(event?:MouseEvent){
   x+=(event.offsetX-img.clientWidth/2)/(scale*img.naturalWidth);
   y=.5+(event.offsetY-img.clientHeight/2)/(scale*img.naturalHeight);
  }
+ scale.value=1;
  full.value=!full.value;
  await nextTick();
  for(const el of panels.value){
@@ -71,7 +89,7 @@ async function zoom(event?:MouseEvent){
   el.scrollTop=y*el.scrollHeight-el.clientHeight/2;
  }
 }
-watch(compare,()=>{full.value=false;});
+watch(compare,()=>{full.value=false;hidden.value=false;split.value=false;divider.value=50;scale.value=1});
 const labels:Record<string,string>={running:"Выполняется",recover:"Проверить отправку",cancelled:"Отменено",sending:"Сверьте историю",submitted:"Восстановить по ID",done:"Готово",available:"Доступно",failed:"Повторить второй проход",queued:"В очереди"};
 </script>
 <template>
@@ -105,15 +123,21 @@ const labels:Record<string,string>={running:"Выполняется",recover:"П
   <button v-if="run?.runId && running && run.title==='Premium ×2'" @click="cancelGeneration()">Остановить после кадра</button>
   {{message}}
   <Teleport to="body">
-   <dialog v-if="compare" :ref="el=>(el as HTMLDialogElement)?.showModal()" @close="compare=''" class="pair">
+   <dialog v-if="compare" :ref="el=>(el as HTMLDialogElement)?.showModal()" @close="compare=''" class="pair" @keydown.h="hidden=!hidden" @keydown.b="split=!split">
+    <button @click="hidden=!hidden">{{hidden?'Показать':'Скрыть'}} · H</button>
+    <template v-if="!hidden">
+    <button :aria-pressed="split" @click="split=!split">{{split?'Рядом':'До / после'}} · B</button>
+    <button v-for="k in [1,1.5,2]" :key="k" :aria-pressed="full&&scale===k" @click="resizeView(k)">{{k*100}}%</button>
     <button @click="compare=''">Закрыть</button>
     <button @click="zoom()">{{full?'Вписать':'Premium 100%'}}</button>
     <button v-for="(label,key) in {original:'Использовать оригинал',premium:'Использовать Premium',reset:'Сбросить выбор'}" :key="key" :aria-pressed="(info[compare]?.preferred??'reset')===key" :disabled="running||busy" @click="choose(compare,key)">{{label}}</button>
     <p>Одинаковый масштаб · двойной щелчок по детали. Выбор для локального скачивания. Оценки, X и выпуски остаются у исходника.</p>
-    <section :class="{full}">
-     <article v-for="(src,i) in [imageUrl(id,compare),url+'/'+compare+'?image=1&profile='+profile]" :key="src">
+    </template>
+    <section :class="{full,split}">
+     <input v-if="split" v-model.number="divider" class="divider" type="range" min="0" max="100" aria-label="Граница сравнения">
+     <article v-for="(src,i) in [imageUrl(id,compare),url+'/'+compare+'?image=1&profile='+profile]" :key="src" :style="split&&i?{clipPath:'inset(0 0 0 '+divider+'%)'}:{}">
       <a :href="src" :download="(i?'premium-':'original-')+compare">{{i?'Premium ×2':'Оригинал'}} ↓</a>
-      <div ref="panels" tabindex="0" @scroll="align"><img :style="full?{width:info[compare].w*2+'px'}:{}" @dblclick="zoom($event)" :src="src" :alt="i?'Premium':'Оригинал'"></div>
+      <div ref="panels" tabindex="0" @scroll="align" @wheel.ctrl.prevent="resizeView((full?scale:1)-Math.sign($event.deltaY)*.25,$event)"><img :style="full?{width:info[compare].w*2*scale+'px'}:{}" @dblclick="zoom($event)" :src="src" :alt="i?'Premium':'Оригинал'"></div>
      </article>
     </section>
    </dialog>
@@ -126,7 +150,12 @@ const labels:Record<string,string>={running:"Выполняется",recover:"П
 summary,button{cursor:pointer}
 button,a{display:inline-block;padding:7px 12px;border-radius:9px;color:#d9c6ff;background:#393152;margin:4px}
 button[aria-pressed=true]{background:#7654b9}button:disabled{opacity:.5;cursor:default}
-.pair{margin:auto;width:94vw}
+.pair{margin:auto;width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;overflow:auto}
+.split{position:relative;grid-template-columns:1fr}
+.split article{grid-area:1/1}
+.divider{position:absolute;inset:auto 0 0;width:100%;z-index:2;accent-color:#c5a1ff;cursor:ew-resize}
+.split article:nth-of-type(2){background:#1a1924}
+.split article:nth-of-type(2) div{border-left:0}
 .pair::backdrop{background:#080712df}
 section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 article div{overflow:auto;height:70vh}
