@@ -1,3 +1,5 @@
+import {batch,persist,restore,settings,type Profile} from "./premiumGroups.ts";
+const locks=new Set<string>();
 import {isDeepStrictEqual} from "node:util";
 import {createHash,randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
@@ -10,7 +12,7 @@ import {features} from "../src/features.ts";
 export const qualityEnabled=()=>features().premium;
 const hash=(png:Buffer)=>createHash("sha256").update(png).digest("hex");
 const node=(class_type:string,inputs:Graph[string]["inputs"])=>({class_type,inputs});
-export function premiumGraph(g:Graph,w:number,h:number,image:string):Graph {
+export function premiumGraph(g:Graph,w:number,h:number,image:string,profile:Profile='balanced'):Graph {
  const sampler=g["90:76"]?.inputs;
  const size=graphImageSize(g);
  if(!["768x1152","1152x768","720x1280","1280x720"].includes(w+"x"+h)||
@@ -33,7 +35,7 @@ export function premiumGraph(g:Graph,w:number,h:number,image:string):Graph {
   double:node("ImageScale",{image:["source",0],upscale_method:"lanczos",crop:"disabled",width:w*2,height:h*2}),
   encode:node("VAEEncode",{pixels:["double",0],vae}),
   "90:76":node("KSampler",{model:["90:78",0],seed:sampler.seed,positive:["90:77",0],negative:["90:75",0],
-   latent_image:["encode",0],steps:18,cfg:4,sampler_name:"er_sde",scheduler:"simple",denoise:.22}),
+   latent_image:["encode",0],steps:18,cfg:4,sampler_name:"er_sde",scheduler:"simple",denoise:settings(profile).denoise}),
   "90:73":node("VAEDecode",{samples:["90:76",0],vae}),
   premium:node("SaveImage",{images:["90:73",0],filename_prefix:"NeuroStudio/Premium/"+randomUUID()})
  };
@@ -56,7 +58,7 @@ function verifyExecution(graph:Graph,id:string|undefined,history:unknown){
       !isDeepStrictEqual(graph[key].inputs,executed[key]?.inputs)))
    throw Error("История ComfyUI не совпадает с заданием");
 }
-export async function inspect(root:string,id:string,file:string){
+export async function inspect(root:string,id:string,file:string,profile:Profile='balanced'){
  const src=safeImagePath(root,id,file);
  if(!src||!/^\w[\w.-]*$/.test(id)||typeof file!=="string") throw Error("Нет исходника");
  const c=await readCollection(root,id);
@@ -69,8 +71,9 @@ export async function inspect(root:string,id:string,file:string){
    side.seed!==frame.seed||side.model!==frame.model||side.frame!==frame.frame||side.variant!==frame.variant) throw Error("Данные кадра расходятся");
  if(side.history?.prompt)verifyExecution(side.graph,frame.promptId??side.promptId,side.history);
  await sharp(png,{failOn:"warning"}).stats();
- const graph=premiumGraph(side.graph,w,h,sha+".png");
- const path=src+".premium.json",output=src+".premium.png";
+ const graph=premiumGraph(side.graph,w,h,sha+".png",profile);
+ const prefix=src+(profile==="gentle"?".gentle":"")+".premium";
+ const path=prefix+".json",output=prefix+".png";
  const old:RecordV1|undefined=await readFile(path,"utf8").then(JSON.parse,e=>{if(e.code!=="ENOENT")throw e;});
  if(old && (old.sha!==sha||old.source!==file)) throw Error("Источник изменился");
  if(old){
@@ -105,9 +108,9 @@ async function reconcile(client:Client,r:RecordV1){
  return [...matches][0];
 }
 
-export async function prefer(root:string,id:string,file:string,value:unknown){
+export async function prefer(root:string,id:string,file:string,value:unknown,profile:Profile="balanced"){
  if(!qualityEnabled()||!["original","premium","reset"].includes(String(value))||typeof value!=="string")throw Error("Недоступная версия");
- const {path,old}=await inspect(root,id,file);
+ const {path,old}=await inspect(root,id,file,profile);
  if(old?.status!=="done")throw Error("Premium ещё не готов");
  if(value==="reset")delete old.preferred;
  else old.preferred=value==="premium"?"premium":"original";
@@ -115,32 +118,53 @@ export async function prefer(root:string,id:string,file:string,value:unknown){
 }
 
 export async function improve(client:Client,root:string,id:string,files:string[],check:()=>void,
- progress:Progress=()=>{},release?:string){
+ progress:Progress=()=>{},release?:string,key?:string,profile:Profile="balanced"){
  if(!qualityEnabled()||!Array.isArray(files)||!files.length||files.length>64)throw Error("Проверьте выбор Premium");
+ const lock=root+"/"+id.toLowerCase();
+ if(locks.has(lock))throw Error("Группа уже выполняется");
+ locks.add(lock);
+ try{
  const selected=[...new Set(files)];
- const group=randomUUID();
- // Do not retain decoded images across the group. One atomic intent covers a crash
- // before individual records exist. No execution is implied by an intent.
+ const previous=key?await restore(root,id,key):undefined;
+ if(previous&&(previous.finished||previous.settings.profile!==profile||selected.some(f=>!previous.items.some(i=>i.file===f))))throw Error("Проверьте группу");
  const plan:Record<string,string>={};
  for(const file of selected){
   check();
-  const {record}=await inspect(root,id,file);
+  const {record}=await inspect(root,id,file,profile);
+  if(previous&&previous.items.find(i=>i.file===file)?.sha!==record.sha)throw Error("Источник изменился после проверки группы");
   plan[file]=record.sha;
  }
- const intent=safeImagePath(root,id,selected[0])!+".premium-group.json";
- await writeAtomic(intent,JSON.stringify({group,plan}));
+ const b=previous??batch(id,plan,profile);
+ b.started||=Date.now();
+ b.history.push({time:Date.now(),event:previous?"resume":"start"});
+ await persist(root,b);
  let completed=0;
- for(const file of selected){
+ let current="";
+ try{
+ for(const item of b.items){
+  const file=item.file;
+  if(!selected.includes(file))continue;
+  current=file;
   check();
-  const {path,output,png,w,h,record:r}=await inspect(root,id,file);
-  if(plan[file]!==r.sha)throw Error("Источник изменился после проверки группы");
+  const {path,output,png,w,h,record:r}=await inspect(root,id,file,profile);
+  if(item.sha!==r.sha)throw Error("Источник изменился после проверки группы");
+  if(["sending","running","submitted","recover","done"].includes(item.status)&&(!r.operation||item.operation!==r.operation)&&r.status!=="done")
+    throw Error("Нет подтверждения операции. Проверьте историю ComfyUI и восстановите метаданные.");
   const save=async(status:RecordV1["status"])=>{
    r.status=status;
-   await writeAtomic(path,JSON.stringify(r,null,2));
+   if(!item.skipped)await writeAtomic(path,JSON.stringify(r,null,2));
+   item.status=status;
+   item.operation=r.operation??item.operation;
+   item.promptId=r.promptId;
+   item.started??=r.started;
+   if(status==="done")item.finished=Date.now();
+   b.history.push({file,time:Date.now(),event:status,operation:item.operation,promptId:r.promptId});
+   await persist(root,b);
    progress(file,status,completed);
   };
-  if(r.status==="done"){progress(file,"done",++completed);continue;}
-  r.group=group;
+  item.skipped=r.status==="done";
+  if(item.skipped){completed++;await save("done");continue;}
+  r.group=b.group;
   if((!r.promptId && (r.status==="sending"||r.status==="recover")) || (r.promptId && client.promptHistory)){
    const found=await reconcile(client,r);
    if(found){r.promptId=found;await save("submitted");}
@@ -155,7 +179,7 @@ export async function improve(client:Client,root:string,id:string,files:string[]
    }
   }
   if(!r.promptId){
-   r.operation=randomUUID();
+   r.operation=r.operation?randomUUID():item.operation;
    r.graph.premium.inputs.filename_prefix="NeuroStudio/Premium/"+r.operation;
    await save("queued");
    try{
@@ -198,5 +222,10 @@ export async function improve(client:Client,root:string,id:string,files:string[]
    throw e;
   }
  }
- await writeAtomic(intent,JSON.stringify({group,plan,completed}));
+ if(b.items.every(i=>i.status==="done"))b.finished=Date.now();
+ }catch(e){
+  b.history.push({time:Date.now(),file:current,event:String(e)});
+  throw e;
+ }finally{await persist(root,b)}
+ }finally{locks.delete(lock)}
 }

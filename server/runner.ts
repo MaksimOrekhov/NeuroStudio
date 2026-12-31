@@ -267,13 +267,13 @@ export class AutopilotRunner {
     };
   }
 
-  async premium(id:string,files:string[],release?:string){
+  async premium(id:string,files:string[],release?:string,key?:string,profile?:import('./premiumGroups.ts').Profile){
     if(this.busy)throw Error("Очередь уже занята");
     this.busy=true;
     const total=new Set(files).size;
     this.state={...idle(),runId:"premium-"+Date.now(),startedAt:new Date().toISOString(),collectionId:id,collection:1,frames:total,status:"generating",title:"Premium ×2",total,passes:{standard:0,premium:0,stage:"Premium ×2"}};
     try {
-      await improve(this.deps.client,this.deps.collectionsDir,id,files,()=>this.checkCancellation(),this.progress(0,0),release);
+      await improve(this.deps.client,this.deps.collectionsDir,id,files,()=>this.checkCancellation(),this.progress(0,0),release,key,profile);
       this.state={...this.state,status:"completed",done:total,finishedAt:new Date().toISOString()};
     } catch(e){
       this.state={...this.state,status:e instanceof RunCancelled?"cancelled":"failed",errorCode:runErrorCode(e),finishedAt:new Date().toISOString(),error:(e as Error).message};

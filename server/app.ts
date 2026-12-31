@@ -20,6 +20,7 @@ import { DEPTH_DIR, adapterInstructions, depthEnvironment, loadDepthLibrary } fr
 import { loadPoseCatalog } from "../src/poses.ts";
 import {readFile as readPremium} from "node:fs/promises";
 import {features} from "../src/features.ts";
+import {pending,type Profile} from "./premiumGroups.ts";
 import {inspect,qualityEnabled,prefer} from "./premium.ts";
 import { enabled as poseEnabled } from "../src/poseControl.ts";
 import { planningHistory, type CollectionView, FeedbackError, ImageFeedbackError, ImageFeedbackFileError, SelectionError, setImageFeedback, listCollections, readCollection, safeImagePath, setFeedback, setSelection } from "./collections.ts";
@@ -98,28 +99,30 @@ export function buildApp(d: AppDeps) {
   const publisher=draftRoutes(app,d.collectionsDir,batchesDir,d.publishingDir,d.releaseVision,undefined,d.publicationRemote,bridge);
   desktopRoutes(app,bridge.store,()=>d.runner.active,{batches:batchesDir,main:d.desktopMain,bridge,publisher});
   publishing(app, d.publishingDir, undefined, undefined, d.desktopMain);
-  app.get<{Params:{id:string,file:string};Querystring:{image?:string}}>("/api/premium/:id/:file",async(req,reply)=>{
+  app.get<{Params:{id:string}}>("/api/premium/:id",async(req,reply)=>{
+    if(!qualityEnabled())return reply.code(404).send();
+    return reply.header("Cache-Control","no-store").send(await pending(d.collectionsDir,req.params.id));
+  });
+  app.get<{Params:{id:string,file:string};Querystring:{image?:string;profile?:Profile}}>("/api/premium/:id/:file",async(req,reply)=>{
     if(!qualityEnabled())return reply.code(404).send();
     try{
       const {id,file}=req.params;
-      const {old,output,w,h,path}=await inspect(d.collectionsDir,id,file);
+      const {old,output,w,h}=await inspect(d.collectionsDir,id,file,req.query.profile);
       reply.header("Cache-Control","no-store");
       if(req.query.image)return old?.status==="done"?reply.type("image/png").send(await readPremium(output)):reply.code(404).send();
-      const intent=await readPremium(path.replace(/\.premium\.json$/,".premium-group.json")).then(b=>JSON.parse(b.toString())).catch(()=>null);
-      return {status:old?.status??"available",w,h,seconds:old?.seconds,operation:old?.operation,preferred:old?.preferred,
-        resume:intent?.plan&&!intent.completed?Object.keys(intent.plan):undefined};
+      return {status:old?.status??"available",w,h,seconds:old?.seconds,operation:old?.operation,preferred:old?.preferred};
     }catch(e){return reply.code(400).send({error:(e as Error).message});}
   });
-  app.post<{Params:{id:string};Body:{file:string;choice:string}}>("/api/premium/:id/preference",async(req,reply)=>{
+  app.post<{Params:{id:string};Body:{file:string;choice:string;profile?:Profile}}>("/api/premium/:id/preference",async(req,reply)=>{
     if(!qualityEnabled())return reply.code(404).send();
     if(d.runner.active)return reply.code(409).send();
-    try{await prefer(d.collectionsDir,req.params.id,req.body.file,req.body.choice);return {done:true};}
+    try{await prefer(d.collectionsDir,req.params.id,req.body.file,req.body.choice,req.body.profile);return {done:true};}
     catch(e){return reply.code(409).send({error:(e as Error).message});}
   });
-  app.post<{Params:{id:string};Body:{files:string[];release?:string}}>("/api/premium/:id",async(req,reply)=>{
+  app.post<{Params:{id:string};Body:{files:string[];release?:string;key?:string;profile?:Profile}}>("/api/premium/:id",async(req,reply)=>{
     if(!qualityEnabled())return reply.code(404).send();
     if(!Array.isArray(req.body?.files))return reply.code(400).send();
-    try{await d.runner.premium(req.params.id,req.body.files,req.body.release);return {done:true};}
+    try{await d.runner.premium(req.params.id,req.body.files,req.body.release,req.body.key,req.body.profile);return {done:true};}
     catch(e){return reply.code(409).send({error:(e as Error).message});}
   });
   app.get("/api/quality/stats",async(_,reply)=>{

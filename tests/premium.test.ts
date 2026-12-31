@@ -17,6 +17,7 @@ test("Premium preserves explicit blank, drops adapters and rejects wrong size or
  const g=premiumGraph({...source,apply:node("AnimaLLLiteApply",{}) as Graph[string]},768,1152,"a.png");
  assert.equal(g["90:75"].inputs.text,"");
  assert.equal(g["90:76"].inputs.denoise,.22);
+ assert.equal(premiumGraph(source,768,1152,"a.png","gentle")["90:76"].inputs.denoise,.14);
  assert.ok(!g.apply);
  assert.throws(()=>premiumGraph(source,1152,768,"a.png"));
  assert.throws(()=>premiumGraph({...source,"90:78":source["90:71"]},768,1152,"a.png"));
@@ -158,6 +159,22 @@ test("no partial group on invalid final slot at sizes 1/4/16/64",async()=>{
   await assert.rejects(series(4,1),/stop/);
   assert.equal(calls,1);
   cancelled=false;
+  const {pending,restore}=await import("../server/premiumGroups.ts");
+  const groups=()=>pending(dirname(dir),basename(dir));
+  const first=(await groups()).groups[0];
+  assert.equal(first.items[0].status,"done");
+  assert.equal(first.items[1].status,"queued");
+  const key="11111111-2222-3333-4444-555555555555";
+  const path=join(dir,frames[0].png+".premium-group.json");
+  await writeFile(path,JSON.stringify({group:key,plan:{[frames[0].png]:first.items[0].sha}}));
+  await rm(join(dir,frames[0].png));
+  assert.equal((await groups()).groups.length,2);
+  assert.equal((await groups()).groups.length,2);
+  await writeFile(join(dir,frames[0].png),png);
+  assert.equal((await restore(dirname(dir),basename(dir),key)).history[0].event,"R1");
+  await writeFile(join(dir,"premium-"+key+".json"),"{");
+  assert.deepEqual((await groups()).errors,[key]);
+  assert.deepEqual((await groups()).groups.map(b=>b.group),[first.group]);
   for(const n of [1,4,16,64]){
    await series(n);assert.equal(calls,n);
   }
