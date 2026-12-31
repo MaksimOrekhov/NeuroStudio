@@ -164,6 +164,12 @@ test("no partial group on invalid final slot at sizes 1/4/16/64",async()=>{
   const first=(await groups()).groups[0];
   assert.equal(first.items[0].status,"done");
   assert.equal(first.items[1].status,"queued");
+  const metadata=join(dir,frames[0].png+".premium.json");
+  const original=await readFile(metadata);
+  await rm(metadata);
+  await assert.rejects(series(1),/Нет записи операции/);
+  assert.equal(calls,1);
+  await writeFile(metadata,original);
   const key="11111111-2222-3333-4444-555555555555";
   const path=join(dir,frames[0].png+".premium-group.json");
   await writeFile(path,JSON.stringify({group:key,plan:{[frames[0].png]:first.items[0].sha}}));

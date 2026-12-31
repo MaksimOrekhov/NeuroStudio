@@ -1,4 +1,4 @@
-import {batch,persist,restore,settings,type Profile} from "./premiumGroups.ts";
+import {batch,pending,persist,restore,settings,type Profile} from "./premiumGroups.ts";
 const locks=new Set<string>();
 import {isDeepStrictEqual} from "node:util";
 import {createHash,randomUUID} from "node:crypto";
@@ -141,10 +141,13 @@ export async function improve(client:Client,root:string,id:string,files:string[]
  const selected=[...new Set(files)];
  const previous=key?await restore(root,id,key):undefined;
  if(previous&&(previous.finished||previous.settings.profile!==profile||selected.some(f=>!previous.items.some(i=>i.file===f))))throw Error("Проверьте группу");
+ const incomplete=(await pending(root,id)).groups.filter(g=>g.settings.profile===profile);
  const plan:Record<string,string>={};
  for(const file of selected){
   check();
-  const {record}=await inspect(root,id,file,profile);
+  const {record,old}=await inspect(root,id,file,profile);
+  if(!old&&incomplete.some(g=>g.items.some(i=>i.file===file&&["sending","running","submitted","recover","done"].includes(i.status))))
+    throw Error("Нет записи операции Premium. Сверьте историю и восстановите метаданные перед повтором.");
   if(previous&&previous.items.find(i=>i.file===file)?.sha!==record.sha)throw Error("Источник изменился после проверки группы");
   plan[file]=record.sha;
  }
