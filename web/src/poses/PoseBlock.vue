@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { studio, saved, manualCount, clearSeries, openSeries, setFree, target } from "./state";
-import { form } from "../store";
+import { form,app,quality } from "../store";
 import { activeMode, enabled, available, fill, launch, mismatch, usePrefix, notice } from "./state";
 import { profiles } from "./core";
 const total = computed(() => saved.draft.scenes.filter(s => s.choice).length);
@@ -29,7 +29,7 @@ const mode = computed(() =>
       <label><input type="checkbox" v-model="saved.repeats"> Разрешить повторы</label>
       <button v-if="total" type="button" class="btn" @click="clearSeries">Очистить серию</button>
     </details>
-    <small role="status">{{notice || launch.error || launch.warning || (launch.control ? profiles[target].control.join(" × ")+" · "+launch.control.mode : "Free · черновик сохранится")}}</small>
+    <small role="status">{{notice || launch.error || launch.warning || (launch.control ? profiles[target][app.status?.quality && !quality.premium && form.resolutionProfile!=="standard"?"output":"control"].join(" × ")+" · "+launch.control.mode : "Free · черновик сохранится")}}</small>
     <button v-if="mismatch && form.frames<saved.draft.count" class="btn" type="button" @click="usePrefix">Взять первые {{form.frames}} · остальные сохранить</button>
     <button v-if="mismatch && saved.draft.count<=4" class="btn" type="button" @click="form.frames=saved.draft.count">Установить число кадров серии · {{saved.draft.count}}</button>
   </div>

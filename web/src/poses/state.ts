@@ -138,19 +138,32 @@ if (typeof window !== "undefined")
 export async function fetchPack() {
   if (loading.value) return;
   loading.value = true;
+  // Resolve the feature flag before migrating a saved v5 draft or consuming sessionStorage.
+  if (!app.status && app.connection !== "lost") {
+    await new Promise<void>(done => {
+      const stop = watch(() => app.status || app.connection === "lost", ready => {
+        if (ready) { stop(); done(); }
+      });
+    });
+  }
   failure.value = "";
   try {
-    const res = await fetch("/poses/catalog.json", { cache: "no-cache" });
+    const res = await fetch(app.status?.quality?"/poses/candidates.json":"/poses/catalog.json", { cache: "no-cache" });
     if (!res.ok) throw Error();
     pack.value = validate(await res.json());
     broken.clear();
     if (!studio.conflict) {
       let changed = upgrade(pack.value, saved.selection);
+      upgrade(pack.value, studio.selection);
+      upgrade(pack.value, studio.edit);
+      for(const liked of Object.values(saved.views??{}))upgrade(pack.value,liked);
       for (const scene of saved.draft.scenes) if (upgrade(pack.value, scene.choice)) changed = true;
       if (changed) {
         saved.draft.generation++;
-        // On direct entry from Create, work is a pristine copy while loading.
-        if (studio.work) studio.work = copy(saved.draft);
+        if (studio.work) {
+          for (const scene of studio.work.scenes) upgrade(pack.value, scene.choice);
+          studio.work.generation++;
+        }
       }
     }
   } catch {
@@ -231,6 +244,8 @@ function restoreSession() {
 }
 export function favorite(id: string) {
   if (studio.conflict) return;
+  if(saved.stars.includes(id) && saved.views)delete saved.views[id];
+  else if(studio.selection?.pose===id)saved.views={...saved.views,[id]:copy(studio.selection)};
   saved.stars = saved.stars.includes(id) ? saved.stars.filter((x) => x !== id) : [...saved.stars, id];
 }
 export function setFree() {
@@ -306,6 +321,12 @@ export function replace(c: Choice) {
 }
 export const notice=ref("");
 const history=ref<RecentPose[]>([]);
+watch(()=>app.status?.quality,async on=>{
+  if(on && pack.value.version!==5){
+    if(loading.value)await new Promise<void>(done=>{const off=watch(loading,v=>{if(!v){off();done();}});});
+    if(pack.value.id && pack.value.version!==5)await fetchPack();
+  }
+});
 watch([enabled,()=>app.status?.run.status],async ([on])=>{
   if(!on) return;
   if(app.status?.run.status==="planning" || app.status?.run.status==="generating") return;

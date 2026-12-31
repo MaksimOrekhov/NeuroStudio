@@ -53,6 +53,34 @@ export type Scene = { id: string; locked: boolean; origin?: "manual" | "auto"; s
 export type Draft = { seed?:number; scenes: Scene[]; count: number; generation: number };
 export const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 export const names: Record<string, string> = {
+  "curtain-call": "Поклон",
+  "morning-stretch": "Утренняя растяжка",
+  "quiet-resolve": "Решимость",
+  "last-light": "Последний луч",
+  "first-snow": "Первый снег",
+  "afterglow": "Послесвечение",
+  "into-the-wind": "Навстречу ветру",
+  "sprinter": "Спринт",
+  "balcony": "На балконе",
+  "invitation": "Приглашение",
+  "windblown": "Жест приветствия",
+  "side-saddle": "Боковая посадка",
+  "rest-stop": "Передышка",
+  "sand-dune": "На склоне дюны",
+  "water-music": "Музыка воды",
+  "watchtower": "На страже",
+  "held-breath": "Затаив дыхание",
+  "reaching-out": "На одном колене",
+  "siesta": "Сиеста",
+  "cloud-study": "Облака",
+  "poolside": "У бассейна",
+  "doorway": "У порога",
+  "rain-check": "Под дождём",
+  "street-light": "Уличный свет",
+  "slow-farewell": "Прощание",
+  "scent-of-spring": "Аромат весны",
+  "silent-wish": "Загадай желание",
+  "under-the-moon": "Под луной",
   "standing-raised": "Рука за головой",
   "seated-cross": "Скрещённые ноги",
   "kneeling-turn": "На коленях с поворотом",
@@ -181,9 +209,9 @@ export function choose(pack: Catalog, p: Pose, profile?: Profile, view?: View, p
   };
   return c;
 }
-// v4 preserves all v3 cameras for unchanged revisions. Other upgrades require review.
+// v5 appends candidates without modifying v4. Never substitute a different revision.
 export function upgrade(pack: Catalog, c?: Choice) {
-  if (!c || pack.version !== 4 || c.version !== 3 || pack.id !== "studio-pilot") return false;
+  if (!c || !((pack.version===4 && [3,5].includes(c.version)) || (pack.version===5 && [3,4].includes(c.version))) || pack.id !== "studio-pilot") return false;
   if (!resolve(pack, { ...c, version: pack.version })) return false;
   c.version = pack.version;
   return true;
