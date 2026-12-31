@@ -38,7 +38,7 @@ def publish(pack, prints, out):
             png = prints / (name + ".png")
             mask = prints / (name + "-mask.png")
             source = load(prints / (png.name + ".json"))
-            if catalog["version"] == 4:
+            if catalog["version"] >= 4:
                 require(source.get("binding") == fingerprint(
                     [p["skeleton"], v["angles"], v["scale"]]), "stale geometry")
             for path in (png, mask):
