@@ -47,19 +47,21 @@ test("restart queries the submitted ID, cancelled batch and completed derivative
   await writeFile(join(dir,file),png);
   await writeFile(join(dir,"scene-01.json"),JSON.stringify({...frame,graph:source}));
   await writeFile(join(dir,"collection.json"),JSON.stringify({frames:[frame],status:"done",concept:{title:"test"}}));
-  let count=0,waiting=true;
+  let count=0,waiting=true,wrong=true;
+  let submitted:unknown;
   const start=(check=()=>{})=>improve({
    async systemStats(){return {system:{comfyui_version:"test"},devices:[{vram_free:2**33}]}},
    async uploadImage(){return {name:"a.png",subfolder:"",type:"input"}},
-   async submit(){count++;return "one"},
+   async submit(g){submitted=g;count++;return "one"},
    async checkDependencies(){return []},
-   async waitForImages(id){assert.equal(id,"one");if(waiting)throw Error("offline");return {images:[{filename:"a",subfolder:"",type:"output"}],history:{}}},
+   async waitForImages(id){assert.equal(id,"one");if(waiting)throw Error("offline");return {images:[{filename:"a",subfolder:"",type:"output"}],history:{prompt:[0,wrong?"other":"one",submitted]}}},
    async download(){return sharp(png).resize(1536,2304).png().toBuffer()}
   },dirname(dir),basename(dir),[file,file],check);
   await assert.rejects(start(()=>{throw Error("stop")}),/stop/);
   assert.equal(count,0);
   await assert.rejects(start(),/offline/);
-  waiting=false;await start();await start();
+  waiting=false;await assert.rejects(start(),/История ComfyUI/);
+  wrong=false;await start();await start();
   assert.equal(count,1);
   assert.equal((await inspect(dirname(dir),basename(dir),file)).old?.status,"done");
   assert.deepEqual(await readFile(join(dir,file)),png);

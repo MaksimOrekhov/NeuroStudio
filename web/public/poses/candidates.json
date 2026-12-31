@@ -6859,7 +6859,7 @@
           },
           "iou": 0.9709711730876706,
           "art": "experimental",
-          "anima": false
+          "anima": true
         },
         {
           "id": "alt-b",
@@ -7642,7 +7642,7 @@
           },
           "iou": 0.9678598473816042,
           "art": "experimental",
-          "anima": false
+          "anima": true
         },
         {
           "id": "alt-b",
@@ -10039,7 +10039,7 @@
           },
           "iou": 0.9691420939795452,
           "art": "experimental",
-          "anima": false
+          "anima": true
         }
       ],
       "source": "NS-094 / MakeHuman",

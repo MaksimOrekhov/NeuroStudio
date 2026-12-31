@@ -82,7 +82,11 @@ export async function reviewCollection(root:string,c:CollectionView){
     item.head=point(a,b);
     item.crown=corners[0][1];
     item.lateral=x.profile==="desktop" && Math.abs(x.x)>.15;
-    item.clipped=corners.flat().some(v=>v<0||v>1);
+    // A portrait is expected to omit the lower body. Warn only about
+    // unexpected truncation or a missing head in that composition.
+    const planned = s.framing && s.framing !== "full_body";
+    item.clipped=planned ? corners[0][1]<0 || item.head[0]<0 || item.head[0]>1
+      : corners.flat().some(v=>v<0||v>1);
    }
   }
   items.push(item);

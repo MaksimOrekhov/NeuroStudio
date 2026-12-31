@@ -47,6 +47,14 @@ export function memoryCheck(device:any){
 type Client=Pick<ComfyClient,"systemStats"|"submit"|"download"|"waitForImages"|"checkDependencies"> & Partial<Pick<ComfyClient,"uploadImage">>;
 type RecordV1={source:string;sha:string;status:"queued"|"sending"|"submitted"|"done"|"failed";promptId?:string;
  graph:Graph;memory?:ReturnType<typeof memoryCheck>;started?:number;seconds?:number;result?:string;error?:string};
+function verifyExecution(graph:Graph,id:string|undefined,history:unknown){
+ const prompt=(history as {prompt?:unknown[]})?.prompt;
+ const executed=prompt?.[2] as Graph|undefined;
+ if(!id || prompt?.[1]!==id || !executed ||
+    Object.keys(graph).some(key=>graph[key].class_type!==executed[key]?.class_type ||
+      !isDeepStrictEqual(graph[key].inputs,executed[key]?.inputs)))
+   throw Error("История ComfyUI не совпадает с заданием");
+}
 export async function inspect(root:string,id:string,file:string){
  const src=safeImagePath(root,id,file);
  if(!src||!/^\w[\w.-]*$/.test(id)||typeof file!=="string") throw Error("Нет исходника");
@@ -57,7 +65,8 @@ export async function inspect(root:string,id:string,file:string){
  const png=await readFile(src), sha=hash(png);
  const {width:w,height:h,format}=await sharp(png).metadata();
  if(format!=="png"||side.model!=="crimson-oath-v03"||side.seed!==side.graph?.["90:76"]?.inputs.seed||
-   side.frame!==frame.frame||side.variant!==frame.variant) throw Error("Данные кадра расходятся");
+   side.seed!==frame.seed||side.model!==frame.model||side.frame!==frame.frame||side.variant!==frame.variant) throw Error("Данные кадра расходятся");
+ if(side.history?.prompt)verifyExecution(side.graph,frame.promptId??side.promptId,side.history);
  const graph=premiumGraph(side.graph,w,h,sha+".png");
  const path=src+".premium.json",output=src+".premium.png";
  const old:RecordV1|undefined=await readFile(path,"utf8").then(JSON.parse,e=>{if(e.code!=="ENOENT")throw e;});
@@ -97,7 +106,8 @@ export async function improve(client:Client,root:string,id:string,files:string[]
    r.status="submitted";await save();
   }
   try{
-   const {images}=await client.waitForImages(r.promptId);
+   const {images,history}=await client.waitForImages(r.promptId);
+   verifyExecution(r.graph,r.promptId,history);
    if(images.length!==1)throw Error("Ожидался один результат");
    const result=await client.download(images[0]);
    const meta=await sharp(result).metadata();
