@@ -1,20 +1,28 @@
 <script setup lang="ts">
-import {nextTick,ref,watch} from "vue";
+import {computed,nextTick,ref,watch} from "vue";
 import {imageUrl} from "../api";
 import {running,run,cancelGeneration} from "../store";
 const props=defineProps<{id:string;files:string[]}>();
 const open=ref(false),selected=ref<string[]>([]),busy=ref(false),message=ref(""),compare=ref(""),full=ref(false);
 const info=ref<Record<string,{status:string;w:number;h:number;error?:string;operation?:string;preferred?:string;resume?:string[];seconds?:number}>>({});
-const url="/api/premium/"+encodeURIComponent(props.id);
+const url=computed(()=>"/api/premium/"+encodeURIComponent(props.id));
+let request=0;
+watch(url,()=>{selected.value=[];compare.value="";info.value={};});
 async function refresh(){
+ const token=++request;
  if(!open.value)return;
- for(const f of props.files) info.value[f]=await (await fetch(url+"/"+f)).json();
+ for(const f of props.files){
+  const row=await (await fetch(url.value+"/"+encodeURIComponent(f))).json();
+  if(token!==request)return;
+  info.value[f]=row;
+ }
+ selected.value=selected.value.filter(f=>props.files.includes(f)&&info.value[f]?.status!=="done");
 }
-watch([open,()=>props.files.join(),running],()=>refresh().catch(()=>message.value="Нет связи с Library"));
+watch([url,open,()=>props.files.join(),running],()=>refresh().catch(()=>message.value="Нет связи с Library"));
 async function choose(file:string,choice:string){
  busy.value=true;
  try{
-  const result=await fetch(url+"/preference",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({file,choice})});
+  const result=await fetch(url.value+"/preference",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({file,choice})});
   if(!result.ok)throw Error();
   await refresh();
  }catch{message.value="Не удалось сохранить выбор";}
@@ -25,7 +33,7 @@ async function start(release?:string){
  busy.value=true;
  message.value="";
  try{
-  const res=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({files:selected.value,release})});
+  const res=await fetch(url.value,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({files:selected.value,release})});
   if(!res.ok)message.value=(await res.json()).error;
   else selected.value=[];
   await refresh();
@@ -33,6 +41,14 @@ async function start(release?:string){
  finally{busy.value=false;}
 }
 const panels=ref<HTMLElement[]>([]);
+function align(event:Event){
+ if(!full.value)return;
+ const active=event.currentTarget as HTMLElement;
+ for(const el of panels.value)if(el!==active){
+  if(el.scrollLeft!==active.scrollLeft)el.scrollLeft=active.scrollLeft;
+  if(el.scrollTop!==active.scrollTop)el.scrollTop=active.scrollTop;
+ }
+}
 async function zoom(event?:MouseEvent){
  let x=.5,y=.22;
  if(event){
@@ -49,7 +65,7 @@ async function zoom(event?:MouseEvent){
  }
 }
 watch(compare,()=>{full.value=false;});
-const labels:Record<string,string>={running:"Выполняется",recover:"Проверить отправку",cancelled:"Отменено",sending:"Сверьте историю",submitted:"Восстановить по ID",failed:"Повторить второй проход",queued:"В очереди"};
+const labels:Record<string,string>={running:"Выполняется",recover:"Проверить отправку",cancelled:"Отменено",sending:"Сверьте историю",submitted:"Восстановить по ID",done:"Готово",available:"Доступно",failed:"Повторить второй проход",queued:"В очереди"};
 </script>
 <template>
  <details class="premium" @toggle="open=($event.target as HTMLDetailsElement).open">
@@ -76,13 +92,13 @@ const labels:Record<string,string>={running:"Выполняется",recover:"П
   <Teleport to="body">
    <dialog v-if="compare" :ref="el=>(el as HTMLDialogElement)?.showModal()" @close="compare=''" class="pair">
     <button @click="compare=''">Закрыть</button>
-    <button @click="zoom()">{{full?'Вписать':'1:1'}}</button>
+    <button @click="zoom()">{{full?'Вписать':'Premium 100%'}}</button>
     <button v-for="(label,key) in {original:'Использовать оригинал',premium:'Использовать Premium',reset:'Сбросить выбор'}" :key="key" :aria-pressed="(info[compare]?.preferred??'reset')===key" :disabled="running||busy" @click="choose(compare,key)">{{label}}</button>
-    <p>Выбор для локального скачивания. Оценки, X и выпуски остаются у исходника.</p>
+    <p>Одинаковый масштаб · двойной щелчок по детали. Выбор для локального скачивания. Оценки, X и выпуски остаются у исходника.</p>
     <section :class="{full}">
      <article v-for="(src,i) in [imageUrl(id,compare),url+'/'+compare+'?image=1']" :key="src">
       <a :href="src" :download="(i?'premium-':'original-')+compare">{{i?'Premium ×2':'Оригинал'}} ↓</a>
-      <div ref="panels"><img @dblclick="zoom($event)" :src="src" :alt="i?'Premium':'Оригинал'"></div>
+      <div ref="panels" tabindex="0" @scroll="align"><img :style="full?{width:info[compare].w*2+'px'}:{}" @dblclick="zoom($event)" :src="src" :alt="i?'Premium':'Оригинал'"></div>
      </article>
     </section>
    </dialog>

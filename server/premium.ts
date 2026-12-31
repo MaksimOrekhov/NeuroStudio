@@ -46,7 +46,7 @@ export function memoryCheck(device:any){
 }
 
 type Client=Pick<ComfyClient,"systemStats"|"submit"|"download"|"waitForImages"|"checkDependencies"> & Partial<Pick<ComfyClient,"uploadImage"|"queue"|"recentHistory"|"promptHistory">>;
-type RecordV1={source:string;sha:string;operation?:string;group?:string;preferred?:"original"|"premium";status:"running"|"cancelled"|"recover"|"queued"|"sending"|"submitted"|"done"|"failed";promptId?:string;
+type RecordV1={source:string;sha:string;operation?:string;uploaded?:string;group?:string;preferred?:"original"|"premium";status:"running"|"cancelled"|"recover"|"queued"|"sending"|"submitted"|"done"|"failed";promptId?:string;
  graph:Graph;memory?:ReturnType<typeof memoryCheck>;started?:number;seconds?:number;result?:string;error?:string};
 function verifyExecution(graph:Graph,id:string|undefined,history:unknown){
  const prompt=(history as {prompt?:unknown[]})?.prompt;
@@ -74,6 +74,8 @@ export async function inspect(root:string,id:string,file:string){
  const old:RecordV1|undefined=await readFile(path,"utf8").then(JSON.parse,e=>{if(e.code!=="ENOENT")throw e;});
  if(old && (old.sha!==sha||old.source!==file)) throw Error("Источник изменился");
  if(old){
+  if(old.uploaded && old.uploaded!==old.graph.source.inputs.image)
+   throw Error("Ссылка на исходное изображение Premium изменилась");
   if(old.operation && old.graph.premium.inputs.filename_prefix!=="NeuroStudio/Premium/"+old.operation)
    throw Error("Идентификатор операции изменился");
   graph.source= node("LoadImage",{image:old.graph.source.inputs.image});
@@ -159,13 +161,16 @@ export async function improve(client:Client,root:string,id:string,files:string[]
    try{
     r.memory=memoryCheck((await client.systemStats()).devices[0]);
     const uploaded=await client.uploadImage!(png,r.sha+".png","premium");
-    r.graph.source.inputs.image=[uploaded.subfolder,uploaded.name].filter(Boolean).join("/");
+    if(uploaded.type!=="input")throw Error("Ожидался файл ComfyUI input");
+    r.uploaded=[uploaded.subfolder,uploaded.name].filter(Boolean).join("/");
+    r.graph.source.inputs.image=r.uploaded;
     const {source,...deps}=r.graph;
     const errors=await client.checkDependencies(deps);
     if(errors.length)throw Error(errors.join(", "));
    }catch(e){r.error=String(e);await save("failed");throw e;}
    try{check();}catch(e){await save("cancelled");throw e;}
    r.started=Date.now();delete r.error;await save("sending");
+   try{check();}catch(e){await save("cancelled");throw e;}
    try{r.promptId=await client.submit(r.graph,r.operation,String(r.graph["90:75"].inputs.text));}
    catch(e){r.error=String(e);await save("recover");throw e;}
    await save("submitted");
@@ -181,7 +186,7 @@ export async function improve(client:Client,root:string,id:string,files:string[]
    const result=await client.download(images[0]);
    const meta=await sharp(result).metadata();
    if(meta.width!==2*w||meta.height!==2*h||meta.format!=="png")throw Error("Размер результата Premium расходится");
-   await sharp(result).stats();
+   await sharp(result,{failOn:"warning"}).stats();
    if(hash(await readFile(safeImagePath(root,id,file)!))!==r.sha)throw Error("Источник изменился при выполнении");
    await writeAtomic(output,result);
    r.result=hash(result);r.seconds=(Date.now()-r.started!)/1000;

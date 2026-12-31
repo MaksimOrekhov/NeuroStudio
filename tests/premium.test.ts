@@ -103,6 +103,13 @@ test("lost submit, recovery after restart and retrying download keep a single op
    await prefer(root,id,file,choice);
    assert.equal((await inspect(root,id,file)).old?.preferred,choice==="reset"?undefined:choice);
   }
+  const record=join(folder,file+".premium.json");
+  const original=await readFile(record);
+  const tampered=JSON.parse(original.toString());
+  tampered.graph.source.inputs.image="other.png";
+  await writeFile(record,JSON.stringify(tampered));
+  await assert.rejects(again(),/исходное изображение/);
+  await writeFile(record,original);
   await writeFile(join(folder,file+".premium.png"),png);
   await assert.rejects(again(),/целостность/);
  }finally{

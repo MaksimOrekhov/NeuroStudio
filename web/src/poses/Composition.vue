@@ -130,7 +130,7 @@ function move(e: PointerEvent) {
         </div>
       </div>
       <div class="ps-row">
-        <span>{{ (enabled && (c.profile==="portrait" || c.profile==="landscape") ? profile.control : profile.output).join(" × ") }}</span><span class="ps-flex" /><button
+        <span>{{ (enabled && !quality.premium && (c.profile==="portrait" || c.profile==="landscape") ? profile.control : profile.output).join(" × ") }}</span><span class="ps-flex" /><button
           class="btn"
           aria-label="Уменьшить просмотр"
           @click="zoom = Math.max(50, zoom - 10)"
@@ -178,7 +178,7 @@ function move(e: PointerEvent) {
           <div class="segments" aria-label="Расположение на рабочем столе">
             <button v-for="(x,i) in [-.20,0,.20]" :key="i" :aria-pressed="Math.sign(c.x)===Math.sign(x)" @click="desktopPosition(view,c,x)">{{['Слева','Центр','Справа'][i]}}</button>
           </div>
-          <small v-if="Math.abs(c.x)>.15">Для боковой композиции лучше проверить Premium. При нативном QHD возможны лишние конечности.</small>
+          <small v-if="Math.abs(c.x)>.15">Проверьте свободную сторону и нижний край. При боковой композиции в нативном QHD возможны лишние конечности.</small>
         </template>
         <template v-if="mobile">
           <div class="segments" v-if="app.status?.features?.wallpapers">
@@ -231,7 +231,6 @@ function move(e: PointerEvent) {
         <small
           >Первый проход {{ (app.status?.features?.wallpapers && !(app.status.features.premium && quality.premium) && (mobile || c.profile==="desktop")?profile.output:profile.control).join(" × ") }} · карта {{ profiles[view.default].control.join(" × ") }} <template v-if="!enabled || (!app.status?.features?.wallpapers && (mobile || c.profile==='mobile' || c.profile==='desktop'))">· целевой размер {{ profile.output.join(" × ") }} · только примерка</template></small
         >
-        <small v-if="app.status?.features?.wallpapers && c.profile==='desktop' && Math.abs(c.x)>.15">При смещении в QHD проверьте свободную сторону на повторы фигуры и оставьте место для панели задач.</small>
         <p role="status" v-if="notice || alert || mismatch">
           {{ notice || alert }} {{ mismatch ? "Для серии верните " + profiles[target].name : "" }}
         </p>
@@ -303,11 +302,14 @@ h3 {
 .ps-mini {
   overflow: auto;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  grid-auto-rows: max-content;
   gap: 0.6em;
   align-content: start;
 }
 .ps-mini button {
+  width: 100%;
+  min-height: 84px;
   aspect-ratio: 0.86;
 }
 .ps-viewport {
