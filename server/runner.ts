@@ -205,7 +205,7 @@ function prepareSettings(
       const expected=wall?(poseControl.profile==="mobile"?"wallpaper":"desktop"):"standard";
       if(order || contentMode!=="character" || resolutionProfile!==expected || poseSelection!=="free" || depth!=="off")
         atFrame(0,"Уточните профиль коллекции и отключите текстовый каталог и Depth.");
-      checkControl(catalog(),poseControl,imageModels.models,features().wallpapers);
+      checkControl(catalog(),poseControl,imageModels.models,features().wallpapers,features().research&&features().refined);
       if(wall)poseControl={...poseControl,native:!premium};
       const scenes=compileScenes(theme??"",{count:imageModels.models.length,composition,collectionFormat});
       poseControl.rows.forEach((r,i)=>{

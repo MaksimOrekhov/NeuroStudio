@@ -1,11 +1,13 @@
 import type { ResolvedSettings } from "../../../src/composition";
 import { choose, layout, resolve, supports, type Catalog, type Choice, type Scene, type View } from "./core";
 
+import {trialMethod} from "./research";
 export const algorithm = "studio-1";
 export const model = "crimson-oath-v03";
 export type Control = {
   profile: import("./core").Profile;
   native?: boolean;
+  trial?:boolean;
   mode: "manual" | "auto" | "mixed";
   method: "recommended" | "rgb" | "outline";
   seed?: number;
@@ -22,6 +24,8 @@ export function eligible(v: View, s: Control) {
 }
 export function candidates(pack: Catalog, s: Control) {
   if (s.profile !== "portrait" && s.profile !== "landscape") return [];
+  if(s.trial&&pack.version===6)return pack.poses.map(p=>({...p,views:p.views.filter(v=>
+    supports(v,s.profile)&&!!trialMethod(p.id,p.revision,v,s.profile))})).filter(p=>p.views.length);
   return pack.poses.filter(p => p.art === "accepted" && p.views.some(v => eligible(v, s)));
 }
 // A lock protects the choice. It does not change the provenance of that choice.
@@ -45,7 +49,8 @@ export function migrateOrigins(rows: Scene[], seed?: number) {
     }
   }
 }
-export function checkControl(pack: Catalog, s: Control, models: readonly string[], wallpapers=false) {
+export function checkControl(pack: Catalog, s: Control, models: readonly string[], wallpapers=false, research=false) {
+  if(s?.trial!==undefined&&(!research||s.trial!==true||pack.version!==6||s.method!=='recommended'))atFrame(0,'Для исследовательского Auto нужны каталог v6 и рекомендованный адаптер.');
   if (!s || !(wallpapers?["portrait","landscape","mobile","desktop"]:["portrait","landscape"]).includes(s.profile) ||
     (s.native!==undefined && (typeof s.native!=="boolean" || !["mobile","desktop"].includes(s.profile))) || !["manual", "auto", "mixed"].includes(s.mode) ||
     !["recommended", "rgb", "outline"].includes(s.method) || !Array.isArray(s.rows) ||
@@ -84,7 +89,7 @@ export function checkControl(pack: Catalog, s: Control, models: readonly string[
         !Number.isSafeInteger(row.selectionSeed) || row.selectionSeed! < 0))
       atFrame(i, "Подберите позы заново для текущей версии алгоритма.");
     if (automatic) {
-      if (s.profile==="mobile" || s.profile==="desktop" || p.art !== "accepted" || !eligible(v, s) || layout(v, c).corners.some(pair => pair.some(x => x < 0 || x > 1)) || c.zoom !== 1 || c.x || c.y || c.mirror)
+      if (s.profile==="mobile" || s.profile==="desktop" || (s.trial?!trialMethod(p.id,p.revision,v,s.profile):p.art !== "accepted" || !eligible(v, s)) || layout(v, c).corners.some(pair => pair.some(x => x < 0 || x > 1)) || c.zoom !== 1 || c.x || c.y || c.mirror)
         atFrame(i, "Нет допуска Auto для этой позы, композиции или ракурса.");
       if (!row.locked && used.has(p.id) && !s.repeats) atFrame(i, "Разрешите повторы или выберите другую позу.");
       used.add(p.id);
@@ -126,8 +131,8 @@ export function relatedPose(a: string, b?: string) {
   return !!b && (a===b || clusters.some(group=>group.includes(a) && group.includes(b)));
 }
 export function selectSeries(pack: Catalog, s: Control, models: readonly string[], theme = "", history: RecentPose[] = [], requirements: ResolvedSettings[] = []) {
-  const rows = allocate(pack,s,models,theme,history,requirements,candidates(pack,s),v=>eligible(v,s));
-  checkControl(pack, { ...s, mode: seriesMode(rows), rows }, models);
+  const rows = allocate(pack,s,models,theme,history,requirements,candidates(pack,s),v=>!!s.trial||eligible(v,s));
+  checkControl(pack, { ...s, mode: seriesMode(rows), rows }, models,false,!!s.trial);
   return rows;
 }
 

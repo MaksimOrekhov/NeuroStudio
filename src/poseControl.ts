@@ -27,6 +27,7 @@ export function framing(c: Choice) {
   return fraction < .4 ? "chest_up" : fraction < .53 ? "waist_up" : fraction < .67 ? "head_to_mid_thigh" : fraction < .82 ? "knee_up" : undefined;
 }
 export const digest = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+import {trialMethod} from "../web/src/poses/research.ts";
 export const adapters = { rgb: "anima_3dpose_6200.safetensors", outline: "anima_3dpose_outline_7000.safetensors" };
 export type Snapshot = Omit<Control, "rows" | "method"> & {
   scene: Scene & { choice: Choice }; family: string; method: keyof typeof adapters; adapter: string;
@@ -79,7 +80,9 @@ export async function prepareMaps(s: Control, check = () => { }, read = (name: s
     check();
     try {
       const c = row.choice!, { v, p } = resolve(catalog(), c)!;
-      const method = methodOf(s), file = v.files[method], sourceSha = file.slice(0, 64);
+      const method = s.trial&&row.origin==="auto"?trialMethod(p.id,p.revision,v,s.profile):methodOf(s);
+      if(!method)throw Error("Ракурс не допущен к исследованию");
+      const file = v.files[method], sourceSha = file.slice(0, 64);
       const source = profiles[v.default].control, size = profiles[s.profile][s.native?"output":"control"];
       const key = JSON.stringify([sourceSha, c]);
       let png = cache.get(key);

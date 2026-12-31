@@ -341,10 +341,11 @@ const stamp=computed(()=>saved.draft.generation+"-"+form.frames);
 watch(()=>form.frames,()=>{confirmed.value="";notice.value="";});
 export function usePrefix(){ confirmed.value=stamp.value; notice.value=""; }
 export const mismatch=computed(()=>(saved.manual || !!notice.value) && saved.draft.count!==form.frames && confirmed.value!==stamp.value);
+export const trial=ref(false);
 function request(d:Draft,n:number):Control {
   const rows=d.scenes.slice(0,Math.min(n,d.count));
   const automatic=rows.some(r=>r.origin==="auto");
-  return {mode:seriesMode(rows),
+  return {mode:seriesMode(rows),...(trial.value?{trial:true as const}:{}),
     method:saved.method??"recommended",profile:target.value as Control["profile"],
     ...(automatic?{seed:d.seed,algorithm,repeats:!!saved.repeats}:{}),rows};
 }
@@ -383,7 +384,7 @@ export const launch=computed<{error?:string;control?:Control;warning?:string}>((
   if(failure.value || !pack.value.id) return {error:failure.value || "Проверка каталога…"};
   const control=request(saved.draft,form.frames);
   try {
-    checkControl(pack.value,control,assigned.value,app.status?.features?.wallpapers);
+    checkControl(pack.value,control,assigned.value,app.status?.features?.wallpapers,app.status?.features?.research);
     const review=control.rows.flatMap((r,i)=>{
       const {p,v}=resolve(pack.value,r.choice)!;
       return p.art!=="accepted"||v.art!=="accepted"||v.geometry!=="Ready"?[i+1]:[];
