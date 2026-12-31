@@ -10,6 +10,21 @@ interface Sample {
 }
 type Confidence="высокая"|"средняя"|"низкая";
 type Flag={code:string; confidence:Confidence; message:string};
+// A large white strip ending abruptly can be an intentional composition.
+// Report the visible boundary for review without suppressing any image.
+function whitePanel(pixels: Buffer, right: boolean) {
+ const darkFraction = (column:number,cutoff:number)=>{
+   const x=right?255-column:column;
+   let count=0;
+   for(let y=0;y<256;y++)if(pixels[256*y+x]<cutoff)count++;
+   return count/256;
+ };
+ for(let x=0;x<192;x++){
+   if(darkFraction(x,244)>.02)return x>=32 && darkFraction(x+4,226)>.30;
+ }
+ return false;
+}
+
 export async function scan(items:Sample[],load:(i:number)=>Promise<Buffer>){
  const prior:{pixels:Buffer;item:Sample}[]=[];
  const reports=[];
@@ -35,7 +50,11 @@ export async function scan(items:Sample[],load:(i:number)=>Promise<Buffer>){
    if(item.profile==="wallpaper" && (width!==1440||height!==2560))
     flag("format","высокая","Для Mobile нужен финальный размер 1440×2560");
    if(item.profile==="desktop" && (width!==2560||height!==1440))
-    flag("format","высокая","Для Desktop нужен нативный QHD");
+    flag("format","высокая","Этот исходник не подходит для выпуска Native QHD");
+   if(item.profile==="desktop" && width>height){
+    for(const right of [false,true])if(whitePanel(pixels,right))
+      flag("panel","средняя","Проверьте резкую границу белого поля "+(right?"справа":"слева"));
+   }
    if(light/pixels.length>.25)flag("high","средняя","Более четверти кадра почти белые");
    if(dark/pixels.length>.25)flag("low","средняя","Более четверти кадра почти чёрные");
    if(edges/(2*pixels.length)<1.9)flag("blur","низкая","Мало резких границ. Проверьте фокус и фон");

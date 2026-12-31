@@ -26,4 +26,10 @@ export function isLandscape(meta?: { resolutionProfile?: ResolutionProfile; widt
     (!!meta?.width && !!meta.height && meta.width > meta.height);
 }
 
+// Pre-profile collections can lack dimensions. The server still validates their actual PNG.
+export function desktopSourceCandidate(meta?: Parameters<typeof isLandscape>[0]) {
+  return isLandscape(meta) && (!meta?.width || meta.width === resolutions.desktop.width)
+    && (!meta?.height || meta.height === resolutions.desktop.height);
+}
+
 export const desktopPublishingNotice = "Горизонтальные работы пока нельзя добавить в мобильный выпуск. Оригиналы можно скачать.";

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import DesktopEdition from "./DesktopEdition.vue";
-import { isLandscape } from "../../../src/resolution";
+import { isLandscape, desktopSourceCandidate } from "../../../src/resolution";
 import { computed } from "vue";
 import { exportUrl, type Collection } from "../api";
 import { exportInfo, selectableSingles } from "../lib";
@@ -17,8 +17,9 @@ const count = computed(() => pending.value ?? info.value.resolved);
 
 <template>
   <div class="exports">
-    <DesktopExport v-if="isLandscape(c.generation) && c.frames.some(f=>f.image)" :key="c.id" :c="c" :pending="pending != null" />
-    <DesktopEdition v-if="isLandscape(c.generation) && c.status==='done' && !c.privateSource" :key="'edition-'+c.id" :collection-id="c.id" :pending="pending != null" />
+    <DesktopExport v-if="desktopSourceCandidate(c.generation) && c.frames.some(f=>f.image)" :key="c.id" :c="c" :pending="pending != null" />
+    <DesktopEdition v-if="desktopSourceCandidate(c.generation) && c.status==='done' && !c.privateSource" :key="'edition-'+c.id" :collection-id="c.id" :pending="pending != null" />
+    <span v-else-if="isLandscape(c.generation) && !desktopSourceCandidate(c.generation)" class="small muted">Для выпуска Desktop нужен нативный оригинал 2560 × 1440.</span>
     <span v-else-if="isLandscape(c.generation)" class="small muted">Выпуск доступен для завершённых публичных коллекций.</span>
     <span v-else-if="c.generation?.contentMode==='scenery'" class="small muted">Публикация локаций пока не поддерживается. Оригиналы можно скачать.</span>
     <ReleaseDrafts v-else-if="c.status === 'done'" :collection-id="c.id" />
