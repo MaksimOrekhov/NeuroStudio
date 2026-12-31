@@ -1,3 +1,5 @@
+import { improve,qualityEnabled } from "./premium.ts";
+import {readCollection} from "./collections.ts";
 import type { GenerationPreview } from "../src/generationPreview.ts";
 import { describeScene } from "./scenePreview.ts";
 import { resolveNegative } from "../src/negativePrompt.ts";
@@ -123,6 +125,7 @@ const idle = (): RunState => ({ status: "idle", done: 0, total: MAX_FRAMES, coll
 
 /** Everything a run needs, validated once at start and frozen: later changes to the request or the UI form cannot affect it. */
 export interface RunSettings {
+  premium?:boolean;
   poseControl?:Control;
   contentMode?: ContentMode;
   enhanced?: boolean;
@@ -179,6 +182,7 @@ function prepareSettings(
   order?: { image?: Buffer },
   contentMode: ContentMode = "character",
   poseControl?:Control,
+  premium=false,
 ) {
   if (parseContentMode(contentMode) === "scenery") {
     if (order || composition || poseSelection !== "free" || depth !== "off" || promptEvolution)
@@ -201,8 +205,9 @@ function prepareSettings(
       composition=stagedComposition(poseControl,composition,scenes.resolved);
     } catch(e) {throw new RunError("INVALID_GENERATION_SETTINGS",(e as Error).message,400);}
   }
+  if(premium && (!qualityEnabled()||!poseControl))throw new RunError("INVALID_GENERATION_SETTINGS","Premium требует совместимого первого прохода Pose Studio.",400);
   const settings: RunSettings = deepFreeze(
-    structuredClone({ ...(poseControl?{poseControl}:{}), contentMode, enhanced, requireReference, artDirection, referenceLibrary, creativeMemory: useMemory, collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
+    structuredClone({ ...(premium?{premium}:{}), ...(poseControl?{poseControl}:{}), contentMode, enhanced, requireReference, artDirection, referenceLibrary, creativeMemory: useMemory, collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
   );
   return {settings,order,total:settings.frames * variations * count};
 }
@@ -248,6 +253,19 @@ export class AutopilotRunner {
 
   private checkCancellation() {
     if (this.state.cancelRequested) throw new RunCancelled("Batch cancelled by user");
+  }
+
+  async premium(id:string,files:string[]){
+    if(this.busy)throw Error("Очередь уже занята");
+    this.busy=true;
+    this.state={...idle(),runId:"premium-"+Date.now(),collectionId:id,status:"generating",title:"Premium ×2",total:files.length};
+    try {
+      await improve(this.deps.client,this.deps.collectionsDir,id,files,()=>this.checkCancellation());
+      this.state={...this.state,status:"completed",done:files.length};
+    } catch(e){
+      this.state={...this.state,status:"failed",error:(e as Error).message};
+      throw e;
+    } finally { this.busy=false; }
   }
 
   /** `images` defaults to 4 frames, assigned by the shared Auto Mix catalog. */
@@ -801,6 +819,12 @@ export class AutopilotRunner {
             this.state = { ...this.state, manifestReady: true, done: base + m.frames.filter((f) => f.status === "done").length, currentFrame: cur?.frame };
           },
         });
+        if(cfg.premium){
+          const c=await readCollection(collectionsDir,id);
+          if(!c||!c.frames.every(f=>f.image))throw Error("Не все исходники готовы");
+          this.state={...this.state,title:"Premium ×2"};
+          await improve(this.deps.client,collectionsDir,id,c.frames.map(f=>f.image!),()=>this.checkCancellation());
+        }
         this.state = { ...this.state, finished: [...this.state.finished, id] };
       }
       batch.status = "done";

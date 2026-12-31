@@ -4,7 +4,7 @@ import { computed, ref } from "vue";
 import { CUSTOM_FRAMES, REFERENCE_BYTES } from "../../../src/custom";
 import { AUTO_MIX_MODELS } from "../../../src/imageModels";
 import { modelName } from "../models";
-import { order } from "../store";
+import { order, quality } from "../store";
 import { describeRunError } from "../errors";
 import { formats } from "../formats";
 import GenerationSummary from "./GenerationSummary.vue";
@@ -151,6 +151,10 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
       </div>
       <small>{{ order.active ? "Кадры и модель относятся к черновику заказа. Размер и варианты сохраняются и для Autopilot." : "Размер, кадры и варианты сохраняются. Тема, формат и число коллекций — до перезагрузки." }}</small>
       <PoseBlock v-if="!order.active && !scenery" />
+      <label v-if="app.status?.quality && launch.control && !order.active && !scenery">
+        <select v-model="quality.premium"><option :value="false">Standard</option><option :value="true">Premium ×2 · Lanczos + Anima</option></select>
+        {{ poseProfiles[launch.control.profile][quality.premium?'output':'control'].join(' × ') }} · локально, без автоматического допуска на сайт
+      </label>
       <GenerationSummary />
       <button class="create-button" type="submit" :disabled="!canStart || posePreview">
         <span v-if="app.starting || running" class="spinner" />

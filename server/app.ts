@@ -16,6 +16,8 @@ import { ComfyClient, depthOf } from "../src/comfy.ts";
 import { parseDepthMode, type DepthMode } from "../src/depth.ts";
 import { DEPTH_DIR, adapterInstructions, depthEnvironment, loadDepthLibrary } from "../src/depthLibrary.ts";
 import { loadPoseCatalog } from "../src/poses.ts";
+import {readFile as readPremium} from "node:fs/promises";
+import {inspect,qualityEnabled} from "./premium.ts";
 import { enabled as poseEnabled } from "../src/poseControl.ts";
 import { planningHistory, type CollectionView, FeedbackError, ImageFeedbackError, ImageFeedbackFileError, SelectionError, setImageFeedback, listCollections, readCollection, safeImagePath, setFeedback, setSelection } from "./collections.ts";
 import { ExportError, planExport, zipStream } from "./export.ts";
@@ -93,7 +95,23 @@ export function buildApp(d: AppDeps) {
   const publisher=draftRoutes(app,d.collectionsDir,batchesDir,d.publishingDir,d.releaseVision,undefined,d.publicationRemote,bridge);
   desktopRoutes(app,bridge.store,()=>d.runner.active,{batches:batchesDir,main:d.desktopMain,bridge,publisher});
   publishing(app, d.publishingDir, undefined, undefined, d.desktopMain);
-  app.get("/api/poses/history",async (_,reply)=>{
+  app.get<{Params:{id:string,file:string};Querystring:{image?:string}}>("/api/premium/:id/:file",async(req,reply)=>{
+    if(!qualityEnabled())return reply.code(404).send();
+    try{
+      const {id,file}=req.params;
+      const {old,output,w,h}=await inspect(d.collectionsDir,id,file);
+      reply.header("Cache-Control","no-store");
+      if(req.query.image)return old?.status==="done"?reply.type("image/png").send(await readPremium(output)):reply.code(404).send();
+      return {status:old?.status??"available",w,h,seconds:old?.seconds};
+    }catch(e){return reply.code(400).send({error:(e as Error).message});}
+  });
+  app.post<{Params:{id:string};Body:{files:string[]}}>("/api/premium/:id",async(req,reply)=>{
+    if(!qualityEnabled())return reply.code(404).send();
+    if(!Array.isArray(req.body?.files))return reply.code(400).send();
+    try{await d.runner.premium(req.params.id,req.body.files);return {done:true};}
+    catch(e){return reply.code(409).send({error:(e as Error).message});}
+  });
+  app.get("/api/poses/history" ,async (_,reply)=>{
     if (!poseEnabled()) return reply.code(404).send();
     const {collections}=await planningHistory(d.collectionsDir,Infinity,batchesDir);
     return reply.header("Cache-Control","no-store").send(collections.flatMap(c=>c.frames.slice().reverse()
@@ -109,7 +127,7 @@ export function buildApp(d: AppDeps) {
     } catch (e) {
       comfy = { ok: false, error: (e as Error).message };
     }
-    return { ...(poseEnabled()?{poseControl:true}:{}), comfy, run: d.runner.state, director: directorMode() };
+    return { ...(qualityEnabled()?{quality:true}:{}), ...(poseEnabled()?{poseControl:true}:{}), comfy, run: d.runner.state, director: directorMode() };
   });
 
   /** Error body: `error` = technical message (unchanged), `code` = stable machine code (src/errors.ts). */
@@ -188,7 +206,7 @@ export function buildApp(d: AppDeps) {
     try {
       const args: Parameters<AutopilotRunner["start"]> = [theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth, collectionFormat, resolutionProfile,
         body.planningMode === "enhanced" && (contentMode === "scenery" || directorMode() === "freedom"), custom ? body.creativeMemory === true : body.creativeMemory as boolean | undefined, body.requireReference === true, body.artDirection, body.referenceLibrary !== false, order, contentMode];
-      if (body.poseControl!==undefined) args.push(body.poseControl as import("../web/src/poses/control.ts").Control);
+      if (body.poseControl!==undefined || body.premium===true) args.push(body.poseControl as import("../web/src/poses/control.ts").Control,body.premium===true);
       if (preview) return reply.header("Cache-Control","no-store").send(await d.runner.preview(...args));
       return reply.code(202).send(await d.runner.start(...args));
     } catch (e) {

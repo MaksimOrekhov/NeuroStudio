@@ -154,6 +154,7 @@ export interface RunState {
 }
 
 export interface ApiStatus {
+  quality?:boolean;
   poseControl?:boolean;
   director?: "classic" | "freedom";
   comfy: { ok: boolean; version?: string; queueRunning?: number; queuePending?: number; error?: string };
