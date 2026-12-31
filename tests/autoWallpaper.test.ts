@@ -58,6 +58,7 @@ for(const profile of ["desktop","mobile"] as const) {
       assert.ok(box.top > (profile==="desktop"?.05:.24));
       if(profile==="desktop" && c.pose!=="side-recline") {
         assert.equal(c.zoom,.94);
+        if(c.pose==="doorway")assert.equal(c.x,0);
         assert.match(rows.find(r=>r.choice?.pose===c.pose)!.reason!,/панели задач/);
       }
     }

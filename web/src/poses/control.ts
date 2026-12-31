@@ -147,9 +147,9 @@ function automaticChoice(pack: Catalog, p: Pose, v: View, profile: Control["prof
   }
   if (profile!=="desktop") return c;
   if (p.category==="lying") return fitWallpaper(v,c,{placement:"center"});
-  // Steeper reductions left feet at the edge and duplicated the doorway
-  // figure in a paired trial. Keep the larger map and flag it for review.
-  c.x=p.id==="doorway" ? -.17 : p.id==="wall-rest" ? .15 : 0;
+  // At x=-.17 two independent doorway scenes doubled the subject.
+  // Both same-seed controls at x=0 retained one figure. Feet still need review.
+  c.x=p.id==="wall-rest" ? .15 : 0;
   c.zoom=.94;
   return fitWallpaper(v,c,{pinned:{x:true,zoom:true}});
 }
