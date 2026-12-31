@@ -2,6 +2,7 @@ import { sceneryErrors } from "./scenery.ts";
 import type { FrameRules } from "./sceneRules.ts";
 import { readPositive, type Requirements } from "./sceneLanguage.ts";
 import { checkFrame, diagnostic } from "./sceneValidation.ts";
+import {adaptNegative} from "./poseNegative.ts";
 import { resolveNegative, executablePrompt, type NegativeState } from "./negativePrompt.ts";
 import { randomInt, randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
@@ -261,7 +262,10 @@ export async function runCollection(opts: {
       const name = job.file;
       const tj = Date.now();
       log(`[${i + 1}/${jobs.length}] ${name} ${job.model}: submitting`);
-      const { text: negative, source: negativeSource } = resolveNegative(plan.artRequirements?.negativePolicy, job.negativeOverride,plan.contentMode);
+      const { text: originalNegative, source: negativeSource } = resolveNegative(plan.artRequirements?.negativePolicy, job.negativeOverride,plan.contentMode);
+      const poseNegative = job.poseControl && process.env.NEUROSTUDIO_POSE_NEGATIVE==="1"
+        ? adaptNegative(job.poseControl.scene.choice,originalNegative,negativeSource!=="standard") : undefined;
+      const negative = poseNegative?.applied ?? originalNegative;
       const checkedPrompt = executablePrompt(job.graph, negative);
       if (negative && (!checkedPrompt.state.encoders || checkedPrompt.graph[FIELDS.negative.node]?.inputs.text !== negative))
         throw new PlanError("Negative Prompt mismatch before submission");
@@ -292,7 +296,7 @@ export async function runCollection(opts: {
       await writeAtomic(join(dir, `${name}.png`), png);
       await writeAtomic(
         join(dir, `${name}.json`),
-        JSON.stringify({ contentMode:plan.contentMode, artRequirements, negativeSource, negativeOverride: job.negativeOverride, frame: job.frame, model: job.model, summary: job.summary, variant: job.variant, seed: job.seed, ...(job.poseControl ? {poseControl:job.poseControl} : {}), ...(job.pose ? { pose: job.pose } : {}), ...(job.conditioning ? { conditioning: job.conditioning } : {}), promptId: rec.promptId, seconds, image: images[0], graph: checkedPrompt.graph, negativePrompt: rec.negativePrompt, history }, null, 2),
+        JSON.stringify({ contentMode:plan.contentMode, artRequirements, negativeSource, ...(poseNegative?{poseNegative,negativeInput:negative}:{}), negativeOverride: job.negativeOverride, frame: job.frame, model: job.model, summary: job.summary, variant: job.variant, seed: job.seed, ...(job.poseControl ? {poseControl:job.poseControl} : {}), ...(job.pose ? { pose: job.pose } : {}), ...(job.conditioning ? { conditioning: job.conditioning } : {}), promptId: rec.promptId, seconds, image: images[0], graph: checkedPrompt.graph, negativePrompt: rec.negativePrompt, history }, null, 2),
       );
       rec.png = `${name}.png`;
       rec.seconds = seconds;
