@@ -193,9 +193,12 @@ function prepareSettings(
   if(poseControl!==undefined) {
     try {
       if(!enabled()) atFrame(0,"Pose Control выключен.");
-      if(order || contentMode!=="character" || resolutionProfile!=="standard" || poseSelection!=="free" || depth!=="off")
-        atFrame(0,"Нужна обычная коллекция X без текстового каталога и Depth.");
-      checkControl(catalog(),poseControl,imageModels.models);
+      const wall=poseControl.profile==="mobile" || poseControl.profile==="desktop";
+      const expected=wall?(poseControl.profile==="mobile"?"wallpaper":"desktop"):"standard";
+      if(order || contentMode!=="character" || resolutionProfile!==expected || poseSelection!=="free" || depth!=="off")
+        atFrame(0,"Уточните профиль коллекции и отключите текстовый каталог и Depth.");
+      checkControl(catalog(),poseControl,imageModels.models,qualityEnabled());
+      if(wall)poseControl={...poseControl,native:!premium};
       const scenes=compileScenes(theme??"",{count:imageModels.models.length,composition,collectionFormat});
       poseControl.rows.forEach((r,i)=>{
         const c=r.choice!;
@@ -223,7 +226,7 @@ function resolveRun(cfg: RunSettings, order: boolean, graph: Graph) {
   const requireReference = enhanced && cfg.requireReference === true;
   const scenes = cfg.contentMode === "scenery" ? undefined : compileScenes(theme ?? "", { count:frames, composition:cfg.composition, collectionFormat:order ? "same-heroine" : collectionFormat });
   const resolved = scenes && (cfg.composition || scenes.resolved.some(s => Object.keys(s).length)) ? scenes.resolved : null;
-  const baseGraph = cfg.poseControl ? poseBase(graph,cfg.poseControl.profile) : withResolution(graph, cfg.resolutionProfile);
+  const baseGraph = cfg.poseControl ? poseBase(graph,cfg.poseControl.profile,cfg.poseControl.native) : withResolution(graph, cfg.resolutionProfile);
   const [width, height] = graphImageSize(baseGraph) ?? [];
   const resolution = { ...(cfg.contentMode === "scenery" ? { contentMode:cfg.contentMode } : {}), resolutionProfile: cfg.resolutionProfile, width, height };
   const libraryEnabled = enhanced && (cfg.referenceLibrary !== false || (!scenes && requireReference));

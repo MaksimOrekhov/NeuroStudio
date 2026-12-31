@@ -5,15 +5,15 @@ import { profiles } from "../web/src/poses/core.ts";
 import { model, type Control } from "../web/src/poses/control.ts";
 
 export const node = "AnimaLLLiteApply_sdscripts";
-export function poseBase(graph: Graph, profile: Control["profile"]) {
+export function poseBase(graph: Graph, profile: Control["profile"],native=false) {
   const g = structuredClone(graph);
-  const [width, height] = profiles[profile].control;
+  const [width, height] = profiles[profile][native?"output":"control"];
   delete g["91"];
   g["90:74"].inputs = { width, height, batch_size: 1 };
   return g;
 }
 export function attach(graph: Graph, s: Snapshot) {
-  const g = poseBase(graph, s.profile);
+  const g = poseBase(graph, s.profile,s.native);
   if (g.apply || g.map || !isDeepStrictEqual(g["90:76"].inputs.model, ["90:84", 0]))
     throw Error("Несовместимый вход модели NS-033");
   g.map = { class_type: "LoadImage", inputs: { image: s.image } };
@@ -30,8 +30,8 @@ export function attach(graph: Graph, s: Snapshot) {
 export function verifyGraph(g: Graph, s: Snapshot) {
   const eq = isDeepStrictEqual;
   const k = g["90:76"].inputs;
-  const size = profiles[s.profile].control;
-  if (!eq(s.size, size) || !["portrait", "landscape"].includes(s.profile) ||
+  const size = profiles[s.profile][s.native?"output":"control"];
+  if (!eq(s.size, size) || !["portrait", "landscape","desktop","mobile"].includes(s.profile) || (s.native && !["mobile","desktop"].includes(s.profile)) ||
     !eq(g["90:74"].inputs, { width: size[0], height: size[1], batch_size: 1 }) ||
     !eq(k.latent_image, ["90:74", 0]) || !eq(k.model, ["apply", 0]) ||
     !eq(g.map, { class_type: "LoadImage", inputs: { image: s.image } }) ||

@@ -153,7 +153,7 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
       <PoseBlock v-if="!order.active && !scenery" />
       <label v-if="app.status?.quality && launch.control && !order.active && !scenery">
         <select v-model="quality.premium"><option :value="false">Standard</option><option :value="true">Premium ×2 · Lanczos + Anima</option></select>
-        {{ poseProfiles[launch.control.profile][quality.premium?'output':'control'].join(' × ') }} · локально, без автоматического допуска на сайт
+        {{ poseProfiles[launch.control.profile][quality.premium || form.resolutionProfile!=="standard"?'output':'control'].join(' × ') }} · {{ quality.premium ? "производная для локального использования" : "оригинал · перед выпуском нужна проверка" }}
       </label>
       <GenerationSummary />
       <button class="create-button" type="submit" :disabled="!canStart || posePreview">

@@ -26,7 +26,7 @@ import {
 } from "./core";
 
 const KEY = "neurostudio.pose.v1";
-type Saved = { profile?:Control["profile"]; method?:Control["method"]; repeats?:boolean; draft: Draft; stars: string[]; manual: boolean; selection?: Choice };
+type Saved = { views?:Record<string,Choice>; profile?:Control["profile"]; method?:Control["method"]; repeats?:boolean; draft: Draft; stars: string[]; manual: boolean; selection?: Choice };
 let snapshot: string | null = null;
 let damaged = false;
 function read(): Saved {
@@ -286,6 +286,10 @@ export function openGallery() {
     select(pack.value.poses.find((p) => p.views.some(compatible)) ?? pack.value.poses[0]);
 }
 export function select(p: Pose) {
+  const liked=saved.views?.[p.id];
+  if(liked && resolve(pack.value,liked) && (!studio.work||liked.profile===target.value)){
+    studio.selection=copy(liked);return;
+  }
   studio.selection = choose(pack.value, p, studio.work && preferred(p, target.value) ? target.value : undefined);
 }
 export function replace(c: Choice) {
@@ -354,16 +358,19 @@ export const launch=computed<{error?:string;control?:Control;warning?:string}>((
   if(studio.conflict) return {error:"Обновите страницу для сверки черновика."};
   if(mismatch.value) return {error:"В серии "+saved.draft.count+", для запуска "+form.frames+". Согласуйте число кадров."};
   if(form.poseMode==="auto") return {error:"Отключите текстовый каталог поз и Depth в настройках."};
-  if(form.resolutionProfile!=="standard") return {error:"Mobile и Desktop доступны только для примерки. Выберите X."};
+  if(form.resolutionProfile!=="standard" && !app.status?.quality) return {error:"Mobile и Desktop доступны только для примерки. Выберите X."};
   if(failure.value || !pack.value.id) return {error:failure.value || "Проверка каталога…"};
   const control=request(saved.draft,form.frames);
   try {
-    checkControl(pack.value,control,assigned.value);
+    checkControl(pack.value,control,assigned.value,app.status?.quality);
     const review=control.rows.flatMap((r,i)=>{
       const {p,v}=resolve(pack.value,r.choice)!;
       return p.art!=="accepted"||v.art!=="accepted"||v.geometry!=="Ready"?[i+1]:[];
     });
-    return {control,warning:review.length?"Экспериментальные кадры · "+review.join(", "):undefined};
+    const warnings=review.length?["Экспериментальные кадры · "+review.join(", ")]:[];
+    if(control.profile==="desktop" && control.rows.some(r=>Math.abs(r.choice!.x)>.15))
+      warnings.push("При смещении возможен повтор фигуры на свободной стороне.");
+    return {control,warning:warnings.join(" ")||undefined};
   } catch(e){ return {error:(e as Error).message}; }
 });
 const fingerprint = () =>

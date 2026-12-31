@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {app,quality} from "../store";
 import { computed, ref } from "vue";
 import { enabled, studio as s, editing, apply, back, target, pack, broken, url } from "./state";
 import { profiles, matches, preferred, setView, crop, choose, title, warnings, type Profile, type Pose } from "./core";
@@ -9,6 +10,7 @@ const c = computed(() => s.edit!);
 const view = computed(() => editing.value!.v);
 const query = ref(""),
   zoom = ref(100),
+  home = ref(false),
   clock = ref(true),
   narrow = ref(false),
   guides = ref(true),
@@ -121,6 +123,7 @@ function move(e: PointerEvent) {
           <Print :view="view" :choice="c" :kind="kind" />
           <div v-if="mobile && guides" class="safe" :class="{ narrow }"></div>
           <div v-if="mobile && narrow && !guides" class="safe narrow"></div>
+          <div v-if="mobile && home" class="home-preview"><i v-for="i in 8" :key="i"></i></div>
           <div v-if="mobile && clock" class="clock">09:41</div>
           <div v-if="mobile && guides" class="guide" :style="{ top: c.top * 100 + '%' }"></div>
           <div v-if="c.profile === 'desktop' && guides" class="icons" :class="{ right: c.x < 0 }">Значки</div>
@@ -172,8 +175,11 @@ function move(e: PointerEvent) {
           <button v-if="mobile" title="Рекомендуемая композиция Mobile" @click="c.top = .25; crop(view, c, 1.52)">Mobile · 25%</button>
         </div>
         <template v-if="mobile">
+          <div class="segments" v-if="app.status?.quality">
+            <button v-for="preset in ['Clean','Lock','Home']" :key="preset" :aria-pressed="preset===(home?'Home':clock?'Lock':'Clean')" @click="home=preset==='Home';clock=preset==='Lock';guides=false">{{preset}}</button>
+          </div>
           <label class="ps-row"
-            >Зона часов<span class="ps-flex" /><input type="checkbox" class="switch" v-model="clock"
+            >Зона часов<span class="ps-flex" /><input type="checkbox" class="switch" v-model="clock" @change="home=false"
           /></label>
           <div class="segments">
             <button :aria-pressed="!narrow" @click="narrow = false">9:16</button
@@ -217,8 +223,9 @@ function move(e: PointerEvent) {
           </select>
         </details>
         <small
-          >Первый проход {{ profile.control.join(" × ") }} · карта {{ profiles[view.default].control.join(" × ") }} <template v-if="!enabled || c.profile==='mobile' || c.profile==='desktop'">· целевой размер {{ profile.output.join(" × ") }} · только примерка</template></small
+          >Первый проход {{ (app.status?.quality && !quality.premium && (mobile || c.profile==="desktop")?profile.output:profile.control).join(" × ") }} · карта {{ profiles[view.default].control.join(" × ") }} <template v-if="!enabled || (!app.status?.quality && (mobile || c.profile==='mobile' || c.profile==='desktop'))">· целевой размер {{ profile.output.join(" × ") }} · только примерка</template></small
         >
+        <small v-if="app.status?.quality && c.profile==='desktop' && Math.abs(c.x)>.15">При смещении в QHD проверьте свободную сторону на повторы фигуры и оставьте место для панели задач.</small>
         <p role="status" v-if="notice || alert || mismatch">
           {{ notice || alert }} {{ mismatch ? "Для серии верните " + profiles[target].name : "" }}
         </p>
@@ -429,4 +436,6 @@ h3 {
     padding: 10px;
   }
 }
+.home-preview{position:absolute;inset:auto 10% 6%;display:grid;grid-template-columns:repeat(4,1fr);gap:10%;pointer-events:none}
+.home-preview i{aspect-ratio:1;border-radius:26%;background:#c9d6ec99;border:1px solid #fff9}
 </style>

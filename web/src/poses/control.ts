@@ -4,7 +4,8 @@ import { choose, layout, resolve, supports, type Catalog, type Choice, type Scen
 export const algorithm = "studio-1";
 export const model = "crimson-oath-v03";
 export type Control = {
-  profile: "portrait" | "landscape";
+  profile: import("./core").Profile;
+  native?: boolean;
   mode: "manual" | "auto" | "mixed";
   method: "recommended" | "rgb" | "outline";
   seed?: number;
@@ -44,12 +45,13 @@ export function migrateOrigins(rows: Scene[], seed?: number) {
     }
   }
 }
-export function checkControl(pack: Catalog, s: Control, models: readonly string[]) {
-  if (!s || !["portrait", "landscape"].includes(s.profile) || !["manual", "auto", "mixed"].includes(s.mode) ||
+export function checkControl(pack: Catalog, s: Control, models: readonly string[], wallpapers=false) {
+  if (!s || !(wallpapers?["portrait","landscape","mobile","desktop"]:["portrait","landscape"]).includes(s.profile) ||
+    (s.native!==undefined && (typeof s.native!=="boolean" || !["mobile","desktop"].includes(s.profile))) || !["manual", "auto", "mixed"].includes(s.mode) ||
     !["recommended", "rgb", "outline"].includes(s.method) || !Array.isArray(s.rows) ||
     s.rows.length !== models.length || models.length < 1 || models.length > 4 ||
     (s.repeats !== undefined && typeof s.repeats !== "boolean"))
-    atFrame(0, "Проверьте режим, формат X и число активных сцен (1–4).");
+    atFrame(0, "Проверьте режим, формат и число активных сцен (1–4).");
   if (s.mode === "mixed" && !s.rows.some(r => r?.locked)) atFrame(0,"Закрепите ручной кадр или заполните свободные кадры заново.");
   const ids = new Set<string>();
   const used = new Set(s.rows.filter(r => r?.locked).map(r => r.choice?.pose));
@@ -66,10 +68,10 @@ export function checkControl(pack: Catalog, s: Control, models: readonly string[
       return atFrame(i, "Не найдена ревизия позы или версия каталога.");
     const view = pose.views.find(v=>v.id===c.view);
     if (!view) return atFrame(i, "Не найден выбранный ракурс.");
-    if (!view.formats.includes(s.profile)) return atFrame(i, "Ракурс не поддерживает выбранную ориентацию X.");
+    if (!view.formats.includes(s.profile)) return atFrame(i, "Ракурс не поддерживает выбранный формат.");
     if (c.mirror && !view.mirror) return atFrame(i, "Ракурс нельзя отражать.");
     const item = resolve(pack, c);
-    if (!item || typeof c.profile !== "string" || c.top !== 0 || !/^[a-f0-9]{64}\.png$/.test(item.v.files[methodOf(s)]))
+    if (!item || typeof c.profile !== "string" || (c.profile!=="mobile" && c.top !== 0) || !/^[a-f0-9]{64}\.png$/.test(item.v.files[methodOf(s)]))
       return atFrame(i, "Проверьте ревизию, ракурс, карту, формат, зеркало и кадрирование.");
     const { p, v } = item;
     // The pre-R1 Manual contract did not have an origin. Never infer Auto from display text.
@@ -82,7 +84,7 @@ export function checkControl(pack: Catalog, s: Control, models: readonly string[
         !Number.isSafeInteger(row.selectionSeed) || row.selectionSeed! < 0))
       atFrame(i, "Подберите позы заново для текущей версии алгоритма.");
     if (automatic) {
-      if (p.art !== "accepted" || !eligible(v, s) || layout(v, c).corners.some(pair => pair.some(x => x < 0 || x > 1)) || c.zoom !== 1 || c.x || c.y || c.mirror)
+      if (s.profile==="mobile" || s.profile==="desktop" || p.art !== "accepted" || !eligible(v, s) || layout(v, c).corners.some(pair => pair.some(x => x < 0 || x > 1)) || c.zoom !== 1 || c.x || c.y || c.mirror)
         atFrame(i, "Нет допуска Auto для этой позы, композиции или ракурса.");
       if (!row.locked && used.has(p.id) && !s.repeats) atFrame(i, "Разрешите повторы или выберите другую позу.");
       used.add(p.id);

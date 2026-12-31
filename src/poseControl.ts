@@ -36,7 +36,7 @@ export const mapFile = (sha: string) => {
 };
 async function decode(data: Buffer, sha: string, size: readonly number[]) {
   if (digest(data) !== sha) throw Error("Контрольная сумма SHA-256 карты не совпадает.");
-  const img = sharp(data, { limitInputPixels: 1152 * 768 });
+  const img = sharp(data, { limitInputPixels: 2560 * 1440 });
   const m = await img.metadata();
   if (m.format !== "png" || m.channels !== 3 || size[0] !== m.width || size[1] !== m.height)
     throw Error("Ожидалась трёхканальная PNG-карта " + size.join("×"));
@@ -44,8 +44,8 @@ async function decode(data: Buffer, sha: string, size: readonly number[]) {
 }
 // Sample pixel centres with the inverse of Composition's affine transform.
 // Keep untouched pixels black, without compositing preview layers.
-export async function transform(raw: Buffer, v: View, c: Choice, channels: 3 | 4 = 3) {
-  const [width, height] = profiles[c.profile].control;
+export async function transform(raw: Buffer, v: View, c: Choice, channels: 3 | 4 = 3,native=false) {
+  const [width, height] = profiles[c.profile][native?"output":"control"];
   const [sw, sh] = profiles[v.default].control;
   const { point } = layout(v, c);
   const [x, y] = point(0, 0), [r, b] = point(1, 1);
@@ -74,17 +74,17 @@ export async function prepareMaps(s: Control, check = () => { }, read = (name: s
     try {
       const c = row.choice!, { v, p } = resolve(catalog(), c)!;
       const method = methodOf(s), file = v.files[method], sourceSha = file.slice(0, 64);
-      const source = profiles[v.default].control, size = profiles[s.profile].control;
+      const source = profiles[v.default].control, size = profiles[s.profile][s.native?"output":"control"];
       const key = JSON.stringify([sourceSha, c]);
       let png = cache.get(key);
       if (!png) {
-        png = await transform(await decode(await read(file), sourceSha, source), v, c);
+        png = await transform(await decode(await read(file), sourceSha, source), v, c,3,s.native);
         cache.set(key, png);
       }
       const sha = digest(png);
       const snapshot: Snapshot = {
         scene: { id: row.id, choice: structuredClone(c), locked: row.locked, origin: row.origin ?? "manual", ...(row.origin==="auto"?{selectionSeed:row.selectionSeed}:{}) }, family: p.category, framing: framing(c) ?? "partial",
-        mode: s.mode, profile: s.profile, method, adapter: adapters[method], strength: 1, start: 0, end: 1, source, size, sourceSha, sha, image: mapFile(sha),
+        ...(s.native?{native:true}:{}), mode: s.mode, profile: s.profile, method, adapter: adapters[method], strength: 1, start: 0, end: 1, source, size, sourceSha, sha, image: mapFile(sha),
         ...(s.mode !== "manual" || row.origin==="auto" ? { algorithm: s.algorithm, seed: s.seed, repeats: s.repeats } : {})
       };
       result.push({ snapshot, png });
