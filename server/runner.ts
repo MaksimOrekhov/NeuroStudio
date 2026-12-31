@@ -1,5 +1,6 @@
 import {createHash} from "node:crypto";
 import {recover,recoveryPlan,type Recovery,type Source} from "./recovery.ts";
+import {identityAudit} from "../src/identityAudit.ts";
 import {reconcileStaging} from "../src/stagedPrompt.ts";
 import {features} from "../src/features.ts";
 import {assess,reviewCollection,type Policy} from "./localQuality.ts";
@@ -809,6 +810,10 @@ export class AutopilotRunner {
         });
         return buildJobs(plan,baseGraph,slugify(plan.concept.title),variations,undefined,undefined,this.deps.replaySeeds);
       });
+      if(features().checks && collectionFormat==="same-heroine" && cfg.contentMode!=="scenery"){
+        const audits=r.plans.map(plan=>({title:plan.concept.title,...identityAudit(plan.frames)}));
+        await writeAtomic(join(batchDir,"identity-audit.json"),JSON.stringify(audits,null,2));
+      }
       if(stagingAudit.length)await writeAtomic(join(batchDir,"staging-audit.json"),JSON.stringify(stagingAudit,null,2));
       if(maps && prepared) {
         const uploaded=new Map<string,string>();
