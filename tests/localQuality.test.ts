@@ -32,4 +32,7 @@ test("Desktop warns on abrupt white side panels, not continuous sky or a full wh
  assert.match(panels[0]!,/слева/);
  assert.match(panels[1]!,/справа/);
  assert.deepEqual(panels.slice(2),[undefined,undefined]);
+ const phone=await sharp(images[0]).resize(256,512,{fit:"fill"}).png().toBuffer();
+ const [item]=await scan([{file:"phone",profile:"wallpaper"}],async()=>phone);
+ assert.match(item.flags.find(f=>f.code==="panel")!.message,/слева/);
 });

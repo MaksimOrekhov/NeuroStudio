@@ -51,7 +51,7 @@ export async function scan(items:Sample[],load:(i:number)=>Promise<Buffer>){
     flag("format","высокая","Для Mobile нужен финальный размер 1440×2560");
    if(item.profile==="desktop" && (width!==2560||height!==1440))
     flag("format","высокая","Этот исходник не подходит для выпуска Native QHD");
-   if(item.profile==="desktop" && width>height){
+   if((item.profile==="desktop" && width>height) || (item.profile==="wallpaper" && height>width)){
     for(const right of [false,true])if(whitePanel(pixels,right))
       flag("panel","средняя","Проверьте резкую границу белого поля "+(right?"справа":"слева"));
    }
