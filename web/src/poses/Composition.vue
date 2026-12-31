@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {app,quality} from "../store";
+import {app,quality,form} from "../store";
 import { computed, ref } from "vue";
 import { enabled, studio as s, editing, apply, back, target, pack, broken, url } from "./state";
 import { desktopPosition, profiles, matches, preferred, setView, crop, choose, title, warnings, type Profile, type Pose } from "./core";
@@ -24,6 +24,14 @@ const poses = computed(() =>
   ),
 );
 const mobile = computed(() => c.value.profile === "mobile");
+const iconsSide=ref<"left"|"right"|"auto">("auto");
+const topHint=computed(()=>{
+ const marks=view.value.projection.landmarks;
+ const head=marks.head[1];
+ const raised=Object.entries(marks).some(([key,p])=>key.startsWith("wrist")&&p[1]<=head);
+ const highHair=/корон|шляп|высок\w* прич|головной убор|crown|hat\b/i.test(form.theme);
+ return c.value.zoom>=2||highHair?.35:c.value.zoom>1.2||raised?.30:.25;
+});
 const alert = computed(() => warnings(view.value, c.value, mobile.value && screenRatio.value, clock.value));
 const mismatch = computed(() => !!s.work && c.value.profile !== target.value);
 function change(id: Profile) {
@@ -126,7 +134,8 @@ function move(e: PointerEvent) {
           <div v-if="mobile && home" class="home-preview"><i v-for="i in 8" :key="i"></i></div>
           <div v-if="mobile && clock" class="clock">09:41</div>
           <div v-if="mobile && guides" class="guide" :style="{ top: c.top * 100 + '%' }"></div>
-          <div v-if="c.profile === 'desktop' && guides" class="icons" :class="{ right: c.x < 0 }">Значки</div>
+          <div v-if="c.profile === 'desktop' && guides" class="icons" :class="{ right: iconsSide==='right'||(iconsSide==='auto'&&c.x<0) }">Значки</div>
+          <div v-if="c.profile==='desktop'&&guides" class="taskbar">Панель задач</div>
         </div>
       </div>
       <div class="ps-row">
@@ -178,6 +187,7 @@ function move(e: PointerEvent) {
           <div class="segments" aria-label="Расположение на рабочем столе">
             <button v-for="(x,i) in [-.20,0,.20]" :key="i" :aria-pressed="Math.sign(c.x)===Math.sign(x)" @click="desktopPosition(view,c,x)">{{['Слева','Центр','Справа'][i]}}</button>
           </div>
+          <label v-if="guides">Значки <select v-model="iconsSide"><option value="auto">Авто</option><option value="left">Слева</option><option value="right">Справа</option></select></label>
           <small v-if="Math.abs(c.x)>.15">Проверьте свободную сторону и нижний край. При боковой композиции в нативном QHD возможны лишние конечности.</small>
         </template>
         <template v-if="mobile">
@@ -196,6 +206,8 @@ function move(e: PointerEvent) {
               :key="label" :title="label" :aria-pressed="c.top === (20 + 5 * i) / 100"
               @click="c.top = (20 + 5 * i) / 100">{{ 20 + i * 5 }}%</button>
           </div>
+          <button v-if="app.status?.features?.wallpapers" @click="c.top=topHint">Авто по карте · {{Math.round(topHint*100)}}%</button>
+          <small v-if="clock">Сверьте волосы и глаза с часами на готовом кадре. Модель может изменить отступ.</small>
           <label class="ps-row"
             >Верх<input
               type="range"
@@ -379,6 +391,7 @@ h3 {
   padding: 1em;
   font-size: 2cqw;
 }
+.taskbar{position:absolute;inset:auto 0 0;height:6%;border-top:1px dashed var(--accent-2);background:#201c38ad;text-align:center;font-size:1.55cqw}
 .icons.right {
   inset: 0 0 0 auto;
   border-left: 1px dashed var(--accent-2);
