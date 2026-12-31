@@ -69,7 +69,7 @@ export async function scan(items:Sample[],load:(i:number)=>Promise<Buffer>){
       if(Math.abs(at(i+4,j)-v)>28)jump++;
      }
      if(flat<245)break;
-     if(i>=12&&jump>=65){
+     if(i>=20&&jump>=65){
       flag("edge","средняя","Резкий переход от "+(black?"чёрного":"белого")+" поля "+(axis?(flip?"снизу":"сверху"):(flip?"справа":"слева")));
       break;
      }
