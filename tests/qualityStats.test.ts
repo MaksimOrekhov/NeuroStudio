@@ -11,3 +11,51 @@ test("no rating is unknown, premium, initial seeds, repair and retries are disti
  assert.equal(a.median,10); assert.equal(a.average,12.5);
  assert.equal(summarize([],new Map()).all.average,null);
 });
+
+import {mkdir,mkdtemp,rm,writeFile} from "node:fs/promises";
+import {createHash,randomUUID} from "node:crypto";
+import {join} from "node:path";
+import {tmpdir} from "node:os";
+import {statistics} from "../server/qualityStats.ts";
+import {batch,persist} from "../server/premiumGroups.ts";
+
+test("Gentle and Balanced count once per original, preserve per-profile time and deduplicate recovery",async t=>{
+ const root=await mkdtemp(join(tmpdir(),"ns-quality-stats-")),id="sample",file="scene-01.png";
+ t.after(()=>rm(root,{recursive:true}));
+ const folder=join(root,id),path=join(folder,file);
+ const stats=async()=>(await statistics(root,join(root,"batches"))).all;
+ const hash=(s:string)=>createHash("sha256").update(s).digest("hex");
+ await mkdir(folder);
+ await writeFile(join(folder,"collection.json"),JSON.stringify({
+  status:"done",createdAt:"2026-01-02",frames:[{frame:1,variant:1,model:"test",status:"done",png:file}]
+ }));
+ await writeFile(path,"original");
+ const sha=hash("original"),operation=randomUUID();
+ const gentle={source:file,sha,operation,status:"done",result:hash("gentle"),seconds:13};
+ const balanced={...gentle,operation:randomUUID(),result:hash("balanced"),seconds:17,preferred:"premium"};
+ await writeFile(path+".gentle.premium.json",JSON.stringify(gentle));
+ await writeFile(path+".gentle.premium.png","gentle");
+ const one=await stats();
+ assert.deepEqual([one.premium,one.premiumPasses,one.gentleSeconds,one.balancedSeconds],[1,1,13,0]);
+ await writeFile(path+".premium.json",JSON.stringify(balanced));
+ await writeFile(path+".premium.png","balanced");
+ await writeFile(path+".preferred.json",JSON.stringify({choice:"gentle",sha,result:gentle.result}));
+ const earlier=randomUUID();
+ for(let i=0;i<2;i++){
+  const plan=batch(id,{[file]:sha},"gentle");
+  for(const [op,event] of [[earlier,"failed"],[operation,"recover"],[operation,"submitted"],[operation,"done"]])
+   plan.history.push({time:Date.now(),operation:op,event,file});
+  await persist(root,plan);
+ }
+ const two=await stats();
+ assert.deepEqual([two.premium,two.premiumPasses,two.premiumGentle,two.premiumBalanced],[1,2,1,1]);
+ assert.deepEqual([two.premiumSeconds,two.gentleSeconds,two.balancedSeconds],[30,13,17]);
+ assert.deepEqual([two.preferredGentle,two.preferredBalanced,two.preferredOriginal],[1,0,0]);
+ assert.deepEqual([two.premiumRepeats,two.premiumFailed,two.premiumInterrupted,two.premiumPending],[1,1,1,0]);
+ await writeFile(path+".gentle.premium.png","tampered");
+ const changed=await stats();
+ assert.deepEqual([changed.premium,changed.premiumPasses,changed.premiumSeconds,changed.preferredGentle,changed.premiumUnavailable],[1,1,17,0,1]);
+ await rm(path+".premium.json");
+ const damaged=await stats();
+ assert.deepEqual([damaged.premium,damaged.premiumUnavailable],[0,2]);
+});

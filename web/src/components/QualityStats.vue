@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,ref} from "vue";
 import type {Choice} from "../poses/core";
-type Row={label:string;total:number;originals:number;first:number;firstRated:number;accepted:number;repeats:number;repeatSeconds:number;repairs:number;repairAccepted:number;premium:number;premiumSeconds:number;best:number;x:number;defects:number;rated:number;start:string;last:string;average:number|null;median:number|null;timed:number};
+type Row={label:string;total:number;originals:number;first:number;firstRated:number;accepted:number;repeats:number;repeatSeconds:number;repairs:number;repairAccepted:number;premium:number;premiumPasses?:number;premiumGentle?:number;premiumBalanced?:number;premiumSeconds:number;best:number;x:number;defects:number;rated:number;start:string;last:string;average:number|null;median:number|null;timed:number};
 const props=defineProps<{choice?:Choice}>();
 const report=ref<{all:Row;groups:Record<string,Row[]>}>(),group=ref("Модель"),error=ref(false);
 const view=computed(()=>props.choice?.pose+" r"+props.choice?.revision+"/"+props.choice?.view);
@@ -38,7 +38,7 @@ async function refresh(e:Event){
      <td>{{ratio(r.accepted,r.firstRated)}}<small>Оценено {{r.firstRated}} из {{r.first}}</small></td>
      <td>{{ratio(r.rated,r.total)}}</td><td>{{r.best}}</td><td>{{r.x}}</td><td>{{r.defects}}</td>
      <td>{{r.average?.toFixed(1)??'—'}} / {{r.median?.toFixed(1)??'—'}}<small>n={{r.timed}}</small></td>
-     <td>{{r.premium}} · {{Math.round(r.premiumSeconds)}}</td><td>{{r.repairs}} · {{r.repairAccepted}}</td>
+     <td>{{r.premium}} · {{Math.round(r.premiumSeconds)}}<small v-if="r.premiumPasses"> · Gentle {{r.premiumGentle}} / Balanced {{r.premiumBalanced}}</small></td><td>{{r.repairs}} · {{r.repairAccepted}}</td>
     </tr></tbody>
    </table></div>
    <p>Принято — отмечено «Нравится» или X. Первый вариант считается один раз на сцену. Без оценки — неизвестно. Дефекты учитываются по тегам. Малые выборки не дают надёжного сравнения.</p>

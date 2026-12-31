@@ -189,3 +189,133 @@ test("no partial group on invalid final slot at sizes 1/4/16/64",async()=>{
   await rm(dir,{recursive:true});
  }
 });
+
+import {mkdir} from "node:fs/promises";
+import type {TestContext} from "node:test";
+import {selection} from "../server/premium.ts";
+import {pending} from "../server/premiumGroups.ts";
+
+async function premiumFixture(t:TestContext){
+ const root=await mkdtemp(join(tmpdir(),"ns-premium-"));
+ const id="collection",file="scene-01.png",folder=join(root,id),src=join(folder,file);
+ const old=process.env.NEUROSTUDIO_PREMIUM;
+ process.env.NEUROSTUDIO_PREMIUM="1";
+ t.after(async()=>{
+  if(old===undefined)delete process.env.NEUROSTUDIO_PREMIUM;else process.env.NEUROSTUDIO_PREMIUM=old;
+  await rm(root,{recursive:true});
+ });
+ await mkdir(folder);
+ const image=(color:string,k:number)=>sharp({create:{width:768*k,height:1152*k,channels:3,background:color}}).png().toBuffer();
+ const original=await image("gold",1),first=await image("red",2),second=await image("blue",2);
+ const frame={frame:1,variant:1,seed:1,model:"crimson-oath-v03",png:file,status:"done"};
+ await writeFile(src,original);
+ await writeFile(join(folder,"scene-01.json"),JSON.stringify({...frame,graph:source}));
+ await writeFile(join(folder,"collection.json"),JSON.stringify({frames:[frame],status:"done",concept:{title:"test"}}));
+ const state={
+  submits:0,downloads:0,history:{} as Record<string,{prompt:unknown[]}>,
+  download:async(id:string)=>id==="1"?first:second
+ };
+ const invoke=(profile:"balanced"|"gentle"="balanced",release?:string)=>improve({
+  async systemStats(){return {system:{comfyui_version:"test"},devices:[{vram_free:2**33}]};},
+  async uploadImage(){return {name:"test.png",subfolder:"",type:"input"};},
+  async checkDependencies(){return [];},
+  async submit(graph){
+   const key=String(++state.submits);
+   state.history[key]={prompt:[1,key,graph]};
+   return key;
+  },
+  async queue(){return {queue_running:[],queue_pending:[]};},
+  async recentHistory(){return state.history;},
+  async promptHistory(key){return state.history[key]?{[key]:state.history[key]}:{};},
+  async waitForImages(key){return {images:[{filename:key,subfolder:"",type:"output"}],history:state.history[key]};},
+  async download(image){state.downloads++;return state.download(image.filename);}
+ },root,id,[file],()=>{},undefined,release,undefined,profile);
+ return {root,id,folder,file,src,original,first,second,invoke,state,json:src+".premium.json",png:src+".premium.png"};
+}
+
+test("completed group, preferred PNG and a lost, malformed or inconsistent sidecar never trigger replacement",async t=>{
+ const f=await premiumFixture(t);
+ await f.invoke();
+ assert.equal((await pending(f.root,f.id)).groups.length,0);
+ await prefer(f.root,f.id,f.file,"premium");
+ const pref=await readFile(f.src+".preferred.json");
+ const record=JSON.parse(await readFile(f.json,"utf8"));
+ await rm(f.json);
+ await assert.rejects(f.invoke(),/Нет записи операции/);
+ for(const malformed of ["{","null",JSON.stringify({...record,operation:undefined}),JSON.stringify({...record,status:"typo"}),JSON.stringify({...record,result:"a".repeat(64)}),
+      JSON.stringify({...record,status:"submitted",promptId:undefined})]){
+  await writeFile(f.json,malformed);
+  await assert.rejects(f.invoke());
+  assert.equal(await readFile(f.json,"utf8"),malformed);
+ }
+ assert.equal(f.state.submits,1);
+ assert.deepEqual(await readFile(f.png),f.first);
+ assert.deepEqual(await readFile(f.src+".preferred.json"),pref);
+ await writeFile(f.json,JSON.stringify(record));
+ await f.invoke("gentle");
+ assert.equal(await selection(f.root,f.id,f.file),"balanced");
+ await prefer(f.root,f.id,f.file,"premium","gentle");
+ await writeFile(f.png,Buffer.from("broken"));
+ await assert.rejects(f.invoke(),/целостность/);
+ assert.equal(await readFile(f.png,"utf8"),"broken");
+ await f.invoke("gentle");
+ assert.equal(await selection(f.root,f.id,f.file),"gentle");
+ assert.deepEqual(await readFile(f.src+".gentle.premium.png"),f.second);
+ assert.deepEqual(await readFile(f.src),f.original);
+ assert.equal(f.state.submits,2);
+});
+
+test("loss of both derivative files does not forget a completed operation",async t=>{
+ const f=await premiumFixture(t);
+ await f.invoke();
+ await rm(f.png);await rm(f.json);
+ await assert.rejects(f.invoke(),/Нет записи операции/);
+ assert.equal(f.state.submits,1);
+ assert.equal(existsSync(f.json),false);
+});
+
+test("missing output can only be downloaded from verified history with the saved checksum",async t=>{
+ const f=await premiumFixture(t);
+ await f.invoke();
+ await prefer(f.root,f.id,f.file,"premium");
+ const record=JSON.parse(await readFile(f.json,"utf8"));
+ await rm(f.png);
+ const history=f.state.history;
+ f.state.history={};
+ await assert.rejects(f.invoke("balanced",record.operation),/Нет подтверждения/);
+ assert.equal(existsSync(f.png),false);
+ f.state.history=history;
+ f.state.download=async()=>f.second;
+ await assert.rejects(f.invoke(),/целостность/);
+ assert.equal(existsSync(f.png),false);
+ f.state.download=async()=>f.first;
+ await f.invoke();
+ assert.deepEqual(await readFile(f.png),f.first);
+ assert.equal(await selection(f.root,f.id,f.file),"balanced");
+ assert.equal(f.state.submits,1);
+});
+
+test("crash after PNG publication closes with the prepared digest, without a second download",async t=>{
+ const f=await premiumFixture(t);
+ await f.invoke();
+ const record=JSON.parse(await readFile(f.json,"utf8"));
+ await writeFile(f.json,JSON.stringify({...record,status:"submitted"}));
+ f.state.history={};
+ await f.invoke();
+ assert.equal(JSON.parse(await readFile(f.json,"utf8")).status,"done");
+ assert.equal(f.state.downloads,1);
+ assert.equal(f.state.submits,1);
+});
+
+test("parallel submission and a foreign PNG appearing while the graph runs cannot replace a result",async t=>{
+ const f=await premiumFixture(t);
+ f.state.download=async()=>{
+  await assert.rejects(f.invoke(),/Группа уже выполняется/);
+  await writeFile(f.png,f.second);
+  return f.first;
+ };
+ await assert.rejects(f.invoke(),/целостность/);
+ assert.deepEqual(await readFile(f.png),f.second);
+ await assert.rejects(f.invoke(),/целостность/);
+ assert.equal(f.state.submits,1);
+});

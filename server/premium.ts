@@ -1,8 +1,8 @@
-import {batch,pending,persist,restore,settings,type Profile} from "./premiumGroups.ts";
-const locks=new Set<string>();
+import {batch,persist,restore,settings,type Profile} from "./premiumGroups.ts";
 import {isDeepStrictEqual} from "node:util";
 import {createHash,randomUUID} from "node:crypto";
-import {readFile} from "node:fs/promises";
+import {link,lstat,readFile,readdir,unlink,writeFile} from "node:fs/promises";
+import {dirname,join} from "node:path";
 import sharp from "sharp";
 import {MODELS,graphImageSize,type Graph,type ComfyClient} from "../src/comfy.ts";
 import {writeAtomic} from "../src/persistence.ts";
@@ -58,6 +58,56 @@ function verifyExecution(graph:Graph,id:string|undefined,history:unknown){
       !isDeepStrictEqual(graph[key].inputs,executed[key]?.inputs)))
    throw Error("История ComfyUI не совпадает с заданием");
 }
+
+const missingOperation="Нет записи операции Premium. Сохранены имеющиеся файлы. Сверьте историю и восстановите метаданные перед повтором.";
+const invalidOperation="Повреждена запись операции Premium. Восстановите метаданные из копии.";
+const invalidResult="Нарушена целостность Premium. Существующий файл сохранён.";
+
+async function optionalFile(path:string){
+ const info=await lstat(path).catch(e=>{if(e.code!=="ENOENT")throw e;});
+ if(!info)return;
+ if(!info.isFile())throw Error("Ожидался обычный файл Premium");
+ return readFile(path);
+}
+
+// Prefer atomic publication. A normal rename can replace another result.
+async function installResult(path:string,result:Buffer){
+ const tmp=path+"."+randomUUID()+".tmp";
+ try{
+  await writeFile(tmp,result,{flag:"wx"});
+  try{await link(tmp,path);}
+  catch(e){
+   if(!["EPERM","ENOTSUP","ENOSYS"].includes((e as NodeJS.ErrnoException).code??""))throw e;
+   // Restricted Windows profiles can deny hard links. An interrupted write fails the SHA check.
+   await writeFile(path,result,{flag:"wx",flush:true});
+  }
+ }catch(e){
+  if((e as NodeJS.ErrnoException).code!=="EEXIST")throw e;
+  if(!(await optionalFile(path))?.equals(result))throw Error(invalidResult);
+ }finally{await unlink(tmp).catch(e=>{if(e.code!=="ENOENT")throw e;});}
+}
+
+async function verifyResult(data:Buffer,w:number,h:number){
+ const meta=await sharp(data).metadata();
+ if(meta.width!==2*w||meta.height!==2*h||meta.format!=="png")throw Error("Размер результата Premium расходится");
+ await sharp(data,{failOn:"warning"}).stats();
+}
+
+async function readOperation(path:string):Promise<RecordV1|undefined>{
+ const data=await optionalFile(path);
+ if(!data)return;
+ let r:RecordV1;
+ try{r=JSON.parse(data.toString());}catch{throw Error(invalidOperation);}
+ if(!r||!["running","cancelled","recover","queued","sending","submitted","done","failed"].includes(r.status)||
+    (r.group&&!r.operation)||(r.operation!==undefined&&typeof r.operation!=="string")||
+    typeof r.graph?.source?.inputs?.image!=="string"||typeof r.graph?.premium?.inputs?.filename_prefix!=="string"||
+    (r.promptId!==undefined&&(typeof r.promptId!=="string"||!r.promptId))||
+    (["running","submitted"].includes(r.status)&&!r.promptId)||
+    (r.status==="done"&&!r.result)||(r.result!==undefined&&!/^[a-f0-9]{64}$/.test(r.result))||
+    (r.result&&r.status!=="done"&&!r.promptId))throw Error(invalidOperation);
+ return r;
+}
+
 export async function inspect(root:string,id:string,file:string,profile:Profile='balanced'){
  const src=safeImagePath(root,id,file);
  if(!src||!/^\w[\w.-]*$/.test(id)||typeof file!=="string") throw Error("Нет исходника");
@@ -74,7 +124,9 @@ export async function inspect(root:string,id:string,file:string,profile:Profile=
  const graph=premiumGraph(side.graph,w,h,sha+".png",profile);
  const prefix=src+(profile==="gentle"?".gentle":"")+".premium";
  const path=prefix+".json",output=prefix+".png";
- const old:RecordV1|undefined=await readFile(path,"utf8").then(JSON.parse,e=>{if(e.code!=="ENOENT")throw e;});
+ const old=await readOperation(path);
+ const bytes=await optionalFile(output);
+ if(bytes&&!old)throw Error(missingOperation);
  if(old && (old.sha!==sha||old.source!==file)) throw Error("Источник изменился");
  if(old){
   if(old.uploaded && old.uploaded!==old.graph.source.inputs.image)
@@ -85,8 +137,23 @@ export async function inspect(root:string,id:string,file:string,profile:Profile=
   graph.premium.inputs.filename_prefix=old.graph.premium.inputs.filename_prefix;
   if(!isDeepStrictEqual(old.graph,graph))throw Error("Граф Premium изменился");
  }
- if(old?.status==="done"&&hash(await readFile(output))!==old.result) throw Error("Нарушена целостность Premium");
- return {path,output,png,w,h,record:old??{source:file,sha,graph,status:"queued"} as RecordV1,old};
+ if(bytes){
+  if(old?.result&&hash(bytes)!==old.result)throw Error(invalidResult);
+  if(!old?.result&&!old?.promptId)throw Error(missingOperation);
+  await verifyResult(bytes,w,h);
+ }else if(old?.status==="done"){
+  // The only safe repair for a lost PNG is a download of the same ID with identical SHA.
+  if(!old.promptId)throw Error("Нет файла Premium и ID для восстановления. Проверьте копию.");
+  old.status="recover";
+ }
+ const choice=await optionalFile(src+".preferred.json");
+ if(choice){
+  const saved=JSON.parse(choice.toString());
+  if(saved?.choice===profile&&(!old?.result||saved.sha!==sha||saved.result!==old.result))
+    throw Error("Нельзя подтвердить выбранную версию Premium. Проверьте метаданные и контрольные суммы.");
+ }
+ return {path,output,png,w,h,hasOutput:!!bytes,verifiedOutput:old?.status==="done"?bytes:undefined,
+  record:old??{source:file,sha,graph,status:"queued"} as RecordV1,old};
 }
 
 
@@ -119,38 +186,88 @@ async function reconcile(client:Client,r:RecordV1){
  return [...matches][0];
 }
 
+// An OS-backed lock excludes concurrent backends and is released on process death.
+async function acquire(root:string,id:string,file:string){
+ const src=safeImagePath(root,id,file);
+ if(!src||!/^\w[\w.-]*$/.test(id))throw Error("Нет исходника");
+ const {DatabaseSync}=await import("node:sqlite");
+ const lock=new DatabaseSync(join(dirname(src),".premium-lock.sqlite"));
+ try{lock.exec("BEGIN IMMEDIATE");return lock;}
+ catch(e){
+  lock.close();
+  if((e as {errcode?:number}).errcode===5)throw Error("Группа уже выполняется");
+  throw e;
+ }
+}
+
 export async function prefer(root:string,id:string,file:string,value:unknown,profile:Profile="balanced"){
  if(!qualityEnabled()||!["original","premium","reset"].includes(String(value))||typeof value!=="string")throw Error("Недоступная версия");
- const {path,old}=await inspect(root,id,file,profile);
- if(old?.status!=="done")throw Error("Premium ещё не готов");
- await writeAtomic(safeImagePath(root,id,file)!+".preferred.json",JSON.stringify({
-  choice:value==="premium"?profile:value,sha:old.sha,result:old.result
- }));
- if(value==="reset")delete old.preferred;
- else old.preferred=value==="premium"?"premium":"original";
- await writeAtomic(path,JSON.stringify(old));
+ const lock=await acquire(root,id,file);
+ try{
+  const {path,old}=await inspect(root,id,file,profile);
+  if(old?.status!=="done")throw Error("Premium ещё не готов");
+  await writeAtomic(safeImagePath(root,id,file)!+".preferred.json",JSON.stringify({
+   choice:value==="premium"?profile:value,sha:old.sha,result:old.result
+  }));
+  if(value==="reset")delete old.preferred;
+  else old.preferred=value==="premium"?"premium":"original";
+  await writeAtomic(path,JSON.stringify(old));
+ }finally{lock.close()}
+}
+
+// Read completed plans too. Losing both files must not turn a finished frame into a new submission.
+async function guardMissing(root:string,id:string,profile:Profile,missing:Set<string>){
+ if(!missing.size)return;
+ const folder=join(root,id);
+ const names=await readdir(folder);
+ const migrated=new Set<string>();
+ if(profile==="balanced"){
+  for(const name of names.filter(n=>n.endsWith(".png.premium-group.json"))){
+   const {plan,group,completed}=JSON.parse(await readFile(join(folder,name),"utf8"));
+   const relevant=Object.keys(plan).some(f=>missing.has(f));
+   if(relevant&&completed)throw Error(missingOperation);
+   if(!relevant)migrated.add(group);
+  }
+ }
+ for(const name of names.filter(n=>/^premium-[a-f0-9-]+\.json$/.test(n))){
+  const key=name.slice(8,-5);
+  const group=await restore(root,id,key).catch(()=>{
+   if(!migrated.has(key))throw Error("Повреждён план Premium. Проверьте копию перед повтором.");
+  });
+  if(!group||group.settings.profile!==profile)continue;
+  for(const i of group.items){
+   if(!missing.has(i.file))continue;
+   if(group.finished||!["queued","cancelled","failed"].includes(i.status)||
+      group.history.some(h=>h.file===i.file&&["sending","running","submitted","recover","done"].includes(h.event)))
+    throw Error(missingOperation);
+  }
+ }
 }
 
 export async function improve(client:Client,root:string,id:string,files:string[],check:()=>void,
  progress:Progress=()=>{},release?:string,key?:string,profile:Profile="balanced"){
  if(!qualityEnabled()||!Array.isArray(files)||!files.length||files.length>64)throw Error("Проверьте выбор Premium");
- const lock=root+"/"+id.toLowerCase();
- if(locks.has(lock))throw Error("Группа уже выполняется");
- locks.add(lock);
+ const lock=await acquire(root,id,files[0]);
  try{
  const selected=[...new Set(files)];
  const previous=key?await restore(root,id,key):undefined;
  if(previous&&(previous.finished||previous.settings.profile!==profile||selected.some(f=>!previous.items.some(i=>i.file===f))))throw Error("Проверьте группу");
- const incomplete=(await pending(root,id)).groups.filter(g=>g.settings.profile===profile);
+ const missing=new Set<string>();
+ let allDone=true;
  const plan:Record<string,string>={};
  for(const file of selected){
   check();
   const {record,old}=await inspect(root,id,file,profile);
-  if(!old&&incomplete.some(g=>g.items.some(i=>i.file===file&&["sending","running","submitted","recover","done"].includes(i.status))))
-    throw Error("Нет записи операции Premium. Сверьте историю и восстановите метаданные перед повтором.");
+  if(record.status!=="done")allDone=false;
+  if(!old)missing.add(file);
   if(previous&&previous.items.find(i=>i.file===file)?.sha!==record.sha)throw Error("Источник изменился после проверки группы");
   plan[file]=record.sha;
  }
+ if(allDone&&!previous){
+  selected.forEach((file,n)=>progress(file,"done",n+1));
+  return;
+ }
+ await guardMissing(root,id,profile,missing);
  const b=previous??batch(id,plan,profile);
  b.started||=Date.now();
  b.history.push({time:Date.now(),event:previous?"resume":"start"});
@@ -163,7 +280,8 @@ export async function improve(client:Client,root:string,id:string,files:string[]
   if(!selected.includes(file))continue;
   current=file;
   check();
-  const {path,output,png,w,h,record:r}=await inspect(root,id,file,profile);
+  const {path,output,png,w,h,hasOutput,record:r,old}=await inspect(root,id,file,profile);
+  if(!old&&!missing.has(file))throw Error(missingOperation);
   if(item.sha!==r.sha)throw Error("Источник изменился после проверки группы");
   if(["sending","running","submitted","recover","done"].includes(item.status)&&(!r.operation||item.operation!==r.operation)&&r.status!=="done")
     throw Error("Нет подтверждения операции. Проверьте историю ComfyUI и восстановите метаданные.");
@@ -181,12 +299,17 @@ export async function improve(client:Client,root:string,id:string,files:string[]
   };
   item.skipped=r.status==="done";
   if(item.skipped){completed++;await save("done");continue;}
+  if(hasOutput&&r.result){
+   // Crash after the no-replace link, before done. inspect verified the prepared SHA.
+   delete r.error;completed++;await save("done");continue;
+  }
   r.group=b.group;
   if((!r.promptId && (r.status==="sending"||r.status==="recover")) || (r.promptId && client.promptHistory)){
    const found=await reconcile(client,r);
    if(found){r.promptId=found;await save("submitted");}
    else {
     r.operation??=String(r.graph.premium.inputs.filename_prefix).split("/").at(-1);
+    if(hasOutput||r.result)throw Error("Нет подтверждения Premium. Восстановите файл или историю ComfyUI. Новая отправка исключена.");
     if(release!==r.operation||selected.length!==1){
      await save("recover");
      throw Error("Нет подтверждения. Сверьте очередь и историю, затем повторите поиск или разрешите новую отправку.");
@@ -225,16 +348,19 @@ export async function improve(client:Client,root:string,id:string,files:string[]
    verifyExecution(r.graph,r.promptId,history);
    if(images.length!==1)throw Error("Ожидался один результат");
    const result=await client.download(images[0]);
-   const meta=await sharp(result).metadata();
-   if(meta.width!==2*w||meta.height!==2*h||meta.format!=="png")throw Error("Размер результата Premium расходится");
-   await sharp(result,{failOn:"warning"}).stats();
+   await verifyResult(result,w,h);
    if(hash(await readFile(safeImagePath(root,id,file)!))!==r.sha)throw Error("Источник изменился при выполнении");
-   await writeAtomic(output,result);
-   r.result=hash(result);r.seconds=(Date.now()-r.started!)/1000;
+   const digest=hash(result);
+   if(r.result&&r.result!==digest)throw Error(invalidResult);
+   r.result=digest;
+   if(r.started)r.seconds??=(Date.now()-r.started)/1000;
+   // Write the verified digest first. A crash on either side can now be reconciled.
+   await writeAtomic(path,JSON.stringify(r,null,2));
+   await installResult(output,result);
    delete r.error;completed++;await save("done");
   }catch(e){
    r.error=String(e);
-   if((e as Error).message.startsWith("Generation failed:")){delete r.promptId;await save("failed");}
+   if(!hasOutput&&!r.result&&(e as Error).message.startsWith("Generation failed:")){delete r.promptId;await save("failed");}
    else await save("recover");
    throw e;
   }
@@ -244,5 +370,5 @@ export async function improve(client:Client,root:string,id:string,files:string[]
   b.history.push({time:Date.now(),file:current,event:String(e)});
   throw e;
  }finally{await persist(root,b)}
- }finally{locks.delete(lock)}
+ }finally{lock.close()}
 }
