@@ -19,7 +19,7 @@ export async function retryReview(dir:string,id:string,name:string,n:number,with
  const op=JSON.parse(raw.toString());
  if(op.n!==n||op.source!==name||sha(await file(path))!==op.sourceSHA)throw Error("Изменился исходник");
  const info={n,state:op.state,reason:op.reason,level:op.level,seed:op.seed};
- if(!withImage||op.state!=="done")return {info};
+ if(!withImage||op.state!=="done"||op.level==="Failed")return {info};
  const bytes=await file(prefix+".png");
  if(sha(bytes)!==op.result)throw Error("Изменился результат");
  return {info,bytes};

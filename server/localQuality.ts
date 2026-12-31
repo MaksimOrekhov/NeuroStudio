@@ -11,6 +11,18 @@ interface Sample {
 }
 type Confidence="высокая"|"средняя"|"низкая";
 type Flag={code:string; confidence:Confidence; message:string};
+// Sample the core of the default white clock on the delivered image, independently
+// of the projected head. White ink needs a sufficiently dark, calm background.
+export function clockRisk(luma:Buffer){
+ let light=0,busy=0,n=0;
+ for(let y=29;y<=54;y++)for(let x=69;x<=186;x++){
+  const i=256*y+x;
+  if(luma[i]>=197)light++;
+  if(Math.abs(luma[i]-luma[i-1])+Math.abs(luma[i]-luma[i-256])>55)busy++;
+  n++;
+ }
+ return {light:light/n,busy:busy/n};
+}
 // A large white strip ending abruptly can be an intentional composition.
 // Report the visible boundary for review without suppressing any image.
 function whitePanel(pixels: Buffer, right: boolean) {
@@ -89,6 +101,11 @@ export async function scan(items:Sample[],load:(i:number)=>Promise<Buffer>){
    if(light/pixels.length>.25)flag("high","средняя","Более четверти кадра почти белые");
    if(dark/pixels.length>.25)flag("low","средняя","Более четверти кадра почти чёрные");
    if(edges/(2*pixels.length)<1.9)flag("blur","низкая","Мало резких границ. Проверьте фокус и фон");
+   if(item.profile==="wallpaper"&&process.env.NEUROSTUDIO_SEMANTIC_QC==="1"){
+    const risk=clockRisk(pixels);
+    if(risk.light>.33)flag("clock-light","средняя","Светлый фон под белыми часами по центру");
+    if(risk.busy>.18)flag("clock-detail","низкая","Много резких деталей под часами по центру");
+   }
    if(item.clipped)flag("crop","средняя","Карта обрезана. Сверьте кадрирование с замыслом");
    if(item.lateral)flag("lateral","низкая","Проверьте свободную сторону широкого кадра на дублирование деталей");
    if(item.head){

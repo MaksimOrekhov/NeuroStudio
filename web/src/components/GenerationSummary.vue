@@ -14,7 +14,7 @@ import { directions, modes, memoryLabels, tasteLabels, evolutionLabels, negative
 const preview = ref<GenerationPreview>();
 const failed = ref(false);
 const revision = ref(0);
-watch([()=>({...generationRequest(),...(launch.value.control?{poseControl:launch.value.control,...(app.status?.features?.premium && quality.premium?{premium:true,enhancement:{profile:quality.profile,policy:quality.policy}}:{})}:{})}), revision, running], ([request], _, cleanup) => {
+watch([()=>({...generationRequest(),...(launch.value.control?{poseControl:launch.value.control,...(app.status?.features?.recovery && app.status.features.checks && quality.recovery!=="off"?{recovery:{mode:quality.recovery,attempts:quality.attempts,budget:quality.budget}}:{}),...(app.status?.features?.premium && quality.premium?{premium:true,enhancement:{profile:quality.profile,policy:quality.policy}}:{})}:{})}), revision, running], ([request], _, cleanup) => {
   const controller = new AbortController();
   const { signal } = controller;
   preview.value = undefined;

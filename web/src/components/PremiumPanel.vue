@@ -5,7 +5,8 @@ import {imageUrl} from "../api";
 import {running,run,cancelGeneration} from "../store";
 const props=defineProps<{id:string;files:string[]}>();
 const open=ref(false),selected=ref<string[]>([]),busy=ref(false),message=ref(""),compare=ref(""),full=ref(false);
-const info=ref<Record<string,{check?:{level:string;skip:boolean;flags:{message:string}[]};status:string;w:number;h:number;error?:string;operation?:string;preferred?:string;selected?:string;canRelease?:boolean;resume?:string[];seconds?:number}>>({});
+type FaceBox={x:number;y:number;w:number;h:number};
+const info=ref<Record<string,{finalCheck?:{level:string;countChanged:boolean;faces?:FaceBox[];flags?:{message:string}[]};check?:{level:string;skip:boolean;flags:{message:string}[]};status:string;w:number;h:number;error?:string;operation?:string;preferred?:string;selected?:string;canRelease?:boolean;resume?:string[];seconds?:number}>>({});
 const url=computed(()=>"/api/premium/"+encodeURIComponent(props.id));
 const profile=ref("balanced");
 const interrupted=ref<{group:string;items:{file:string;status:string}[];settings:{profile:string}}[]>([]);
@@ -80,6 +81,15 @@ function align(event:Event){
   if(el.scrollTop!==active.scrollTop)el.scrollTop=active.scrollTop;
  }
 }
+async function focusFace(face:FaceBox){
+ scale.value=1;
+ full.value=true;
+ await nextTick();
+ for(const el of panels.value){
+  el.scrollLeft=(face.x+face.w/2)*el.scrollWidth-el.clientWidth/2;
+  el.scrollTop=(face.y+face.h/2)*el.scrollHeight-el.clientHeight/2;
+ }
+}
 async function zoom(event?:MouseEvent){
  let x=.5,y=.22;
  if(event){
@@ -116,6 +126,11 @@ const labels:Record<string,string>={running:"Выполняется",recover:"П
     <template v-else-if="r">
      <input v-if="r.status!=='done'" v-model="selected" type="checkbox" :value="file" :aria-label="file" :disabled="busy">
      <small v-if="r.check?.flags.length">{{r.check.level}} · {{r.check.flags.map(f=>f.message).join(' · ')}} {{r.check.skip&&r.status!=='done'?'Первый проход сохранён. Можно улучшить вручную.':''}}</small>
+     <small v-if="r.finalCheck">
+      После Premium · {{r.finalCheck.level}}
+      {{r.finalCheck.countChanged?'· изменилось число обнаруженных лиц':''}}
+      {{r.finalCheck.flags?.map(f=>f.message).join(' · ')}}
+     </small>
      {{file}} · {{r.w}}×{{r.h}} → {{2*r.w}}×{{2*r.h}} {{labels[r.status]}}
 
      <button v-if="r.canRelease && r.operation" :disabled="busy||running" @click="selected=[file];start(r.operation)">Я проверил историю · разрешить повтор при отсутствии</button>
@@ -138,6 +153,7 @@ const labels:Record<string,string>={running:"Выполняется",recover:"П
     <button :aria-pressed="split" @click="split=!split">{{split?'Рядом':'До / после'}} · B</button>
     <button v-for="k in [1,1.5,2]" :key="k" :aria-pressed="full&&scale===k" @click="resizeView(k)">{{k*100}}%</button>
     <button @click="compare=''">Закрыть</button>
+    <button v-for="(face,i) of info[compare]?.finalCheck?.faces" :key="i" @click="focusFace(face)">Лицо {{i+1}}</button>
     <button @click="zoom()">{{full?'Вписать':'Premium 100%'}}</button>
     <button v-for="(label,key) in {original:'Использовать оригинал',premium:'Использовать Premium',reset:'Сбросить выбор'}" :key="key" :aria-pressed="(info[compare]?.preferred??'reset')===key" :disabled="running||busy" @click="choose(compare,key)">{{label}}</button>
     <p>Двойной щелчок по детали меняет масштаб. Выбор действует для скачивания, ZIP и мобильного выпуска. Оценки и X относятся к исходнику. Для Desktop нужен нативный QHD.</p>

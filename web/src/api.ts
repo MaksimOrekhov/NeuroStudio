@@ -121,7 +121,7 @@ export interface Collection {
 }
 
 export interface RunState {
-  passes?:{standard:number;premium:number;stage:string;file?:string;state?:string};
+  passes?:{skipped?:number;standard:number;premium:number;stage:string;file?:string;state?:string};
   collectionFormat?: CollectionFormat;
   status: "idle" | "planning" | "generating" | "completed" | "failed" | "cancelled";
   theme?: string;

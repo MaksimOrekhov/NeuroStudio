@@ -14,6 +14,6 @@ export function reconcileStaging(positive:string,profile:string,x=0){
   rule(/\b(?:quiet |large |wide |ample )?(?:negative space|(?:empty|blank) (?:space|area))(?=\s*(?:above|below|on the (?:right|left)|[,.;]|$))/gi,"continuous scenery","Keep environment connected");
   rule(/(?:^|(?<=[,;.]))\s*(?:split screen|character sheet|multiple views|blank panel)\s*(?=[,;.]|$)/gi," continuous scene","Single staged composition");
  }
- if(changes.length)positive=positive.replace(/\s+([,;.])/g,"$1").replace(/([,;.])(?:\s*[,;])+/g,"$1").replace(/^[,;.]+\s*/,"").trim();
+ if(changes.length)positive=positive.replace(/\s+([,;.])/g,"$1").replace(/([,;.])(?:\s*[,;])+/g,"$1").replace(/[,;]\s*\./g,".").replace(/^[,;.]+\s*/,"").trim();
  return {positive,changes};
 }

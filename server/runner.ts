@@ -55,7 +55,7 @@ export type RunStatus = "idle" | "planning" | "generating" | "completed" | "fail
 
 export interface RunState {
   status: RunStatus;
-  passes?:{standard:number;premium:number;stage:string;file?:string;state?:string};
+  passes?:{skipped?:number;standard:number;premium:number;stage:string;file?:string;state?:string};
   collectionFormat?: CollectionFormat;
   theme?: string;
   /** Collection currently being generated (the one the gallery marks as running). */
@@ -279,10 +279,10 @@ export class AutopilotRunner {
     if (this.state.cancelRequested) throw new RunCancelled("Batch cancelled by user");
   }
 
-  private progress(standard:number,base:number){
+  private progress(standard:number,base:number,skipped=0){
     return (file:string,state:string,completed:number)=>{
       const premium=base+completed;
-      this.state={...this.state,done:standard+premium,passes:{standard,premium,stage:"Premium ×2",file,state}};
+      this.state={...this.state,done:standard+premium,passes:{standard,premium:premium-skipped,...(skipped?{skipped}:{}),stage:"Premium ×2",file,state}};
     };
   }
 
@@ -615,6 +615,7 @@ export class AutopilotRunner {
 
   private async execute(cfg: RunSettings, order?: { image?: Buffer }) {
     const budget={remaining:cfg.recovery?.budget??0};
+    let deferred=0;
     const { collectionFormat, theme, collections: count, frames, variations, imageModels, codex: sel, promptEvolution, poseSelection, depth } = cfg;
     const { collectionsDir, batchesDir, log } = this.deps;
     const run = resolveRun(cfg,!!order,this.deps.baseGraph);
@@ -632,6 +633,8 @@ export class AutopilotRunner {
       reasoningEffort: sel.reasoningEffort ?? null,
     };
     const batch = {
+      ...(cfg.recovery?{recovery:cfg.recovery}:{}),
+      ...(cfg.premium?{enhancement:cfg.enhancement??{policy:"warn",profile:"balanced"}}:{}),
       ...(order ? { customCollection: true, hasReference: !!order.image } : {}),
       ...resolution,
       director,
@@ -861,30 +864,33 @@ export class AutopilotRunner {
           onProgress: (m: Manifest) => {
             const cur = m.frames.find((f) => f.status === "submitted");
             const standard=base + m.frames.filter(f=>f.status==="done").length;
-            this.state = { ...this.state, manifestReady: true, done: standard+(cfg.premium?base:0), ...(cfg.premium?{passes:{stage:"Standard",standard,premium:base}}:{}), currentFrame: cur?.frame };
+            this.state = { ...this.state, manifestReady: true, done: standard+(cfg.premium?base:0), ...(cfg.premium?{passes:{stage:"Standard",standard,premium:base-deferred,skipped:deferred}}:{}), currentFrame: cur?.frame };
           },
         });
         if(cfg.premium||cfg.recovery){
           const c=await readCollection(collectionsDir,id);
           if(!c||!c.frames.every(f=>f.image))throw Error("Не все исходники готовы");
-          this.state={...this.state,title:"Проверка качества"};
+          this.state={...this.state,title:"Проверка качества",currentFrame:undefined,
+            passes:{standard:base+frames*variations,premium:cfg.premium?base-deferred:0,skipped:deferred,stage:"Проверка качества"}};
           const {policy,profile}=cfg.enhancement??{policy:"warn",profile:"balanced"};
           const rows=(await reviewCollection(collectionsDir,c,!!cfg.premium)).map(row=>({...row,...assess(row.flags,policy)}));
           await saveQuality(qcPath(collectionsDir,id,"premium-check.json"),JSON.stringify({version:2,policy,profile,rows},null,2));
           if(cfg.recovery){
-            if(cfg.recovery.mode!=="review")this.state={...this.state,title:"Восстановление"};
+            if(cfg.recovery.mode!=="review")this.state={...this.state,title:"Восстановление",passes:{...this.state.passes!,stage:"Восстановление"}};
             await recover(this.deps.client,join(collectionsDir,id),sources,cfg.recovery,budget,rows,cfg.resolutionProfile,()=>this.checkCancellation());
           }
           if(cfg.premium){
           this.state={...this.state,title:"Premium ×2"};
           const ready=rows.filter(row=>!row.skip).map(row=>row.file);
           const skipped=rows.length-ready.length;
-          const report=this.progress(base+frames*variations,base+skipped);
+          deferred+=skipped;
+          const report=this.progress(base+frames*variations,base+skipped,deferred);
           if(skipped)report(rows.find(row=>row.skip)!.file,"skipped",0);
           if(ready.length)await improve(this.deps.client,collectionsDir,id,ready,()=>this.checkCancellation(),report,undefined,undefined,profile);
           }
         }
-        this.state = { ...this.state, finished: [...this.state.finished, id] };
+        this.state = { ...this.state, finished: [...this.state.finished, id],
+          ...(this.state.passes?{passes:{...this.state.passes,stage:deferred?"Отложено для проверки":"Обработка завершена",state:undefined,file:undefined}}:{}) };
       }
       batch.status = "done";
       batch.finishedAt = new Date().toISOString();

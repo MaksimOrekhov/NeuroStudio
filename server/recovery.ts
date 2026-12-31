@@ -3,6 +3,7 @@ import {writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 import type {Graph,ComfyClient} from "../src/comfy.ts";
+import {reconcileStaging} from "../src/stagedPrompt.ts";
 import {assess,scan} from "./localQuality.ts";
 import {writeAtomic} from "../src/persistence.ts";
 
@@ -42,12 +43,21 @@ export async function recover(client:Client,dir:string,sources:Map<string,Source
    seeds.add(seed);
    graph["90:76"].inputs.seed=seed;
    graph["46"].inputs.filename_prefix+="-retry-"+n;
+   if(reason==="panel"||reason==="portrait"){
+    const input=graph["90:77"].inputs;
+    const match=reconcileStaging(String(input.text),profile==="wallpaper"?"mobile":profile);
+    if(match.positive)input.text=match.positive;
+   }
    if(reason==="panel")graph["90:77"].inputs.text+=" Continuous surroundings with consistent perspective and light.";
    const name=row.file+".retry-"+n;
    const journal=join(dir,name+".json");
    const meta={source:row.file,sourceSHA:source.sha,originalId:source.promptId,reason,n,seed,graph,started:Date.now()};
    check();
    await writeFile(journal,JSON.stringify({...meta,state:"sending"}),{flag:"wx"});
+   try{check()}catch(e){
+    await writeAtomic(journal,JSON.stringify({...meta,state:"cancelled"}));
+    throw e;
+   }
    budget.remaining--;
    const promptId=await client.submit(graph,randomUUID(),source.negative);
    await writeAtomic(journal,JSON.stringify({...meta,promptId,state:"submitted"}));

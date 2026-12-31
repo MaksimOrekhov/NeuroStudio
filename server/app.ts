@@ -117,7 +117,7 @@ export function buildApp(d: AppDeps) {
     if(!qualityEnabled())return reply.code(404).send();
     try{
       const {id,file}=req.params;
-      const {old,hasOutput,verifiedOutput,w,h}=await inspect(d.collectionsDir,id,file,req.query.profile);
+      const {old,output,hasOutput,verifiedOutput,w,h}=await inspect(d.collectionsDir,id,file,req.query.profile);
       reply.header("Cache-Control","no-store");
       if(req.query.image||req.query.thumbnail){
         if(!verifiedOutput)return reply.code(404).send();
@@ -127,7 +127,10 @@ export function buildApp(d: AppDeps) {
       }
       const check=await readPremium(join(d.collectionsDir,id,"premium-check.json")).then(b=>JSON.parse(b.toString()).rows.find((x:{file:string})=>x.file===file)).catch(()=>undefined);
       const selected=await selection(d.collectionsDir,id,file).catch(()=>"invalid");
-      return {selected,check,status:old?.status??"available",w,h,seconds:old?.seconds,operation:old?.operation,
+      const diagnostic=verifiedOutput&&features().semantic?await readPremium(output+".qc.json","utf8").then(JSON.parse).catch(()=>null):null;
+      const finalCheck=diagnostic && old?.result && diagnostic.sha===old.result
+        ? {level:diagnostic.level,countChanged:diagnostic.countChanged,faces:diagnostic.after?.faces,flags:diagnostic.after?.flags} : undefined;
+      return {selected,check,finalCheck,status:old?.status??"available",w,h,seconds:old?.seconds,operation:old?.operation,
         canRelease:old?.status==="recover"&&!old.result&&!hasOutput,
         preferred:selected===(req.query.profile??"balanced")?"premium":selected==="original"?"original":undefined};
     }catch(e){return reply.code(400).send({error:(e as Error).message});}

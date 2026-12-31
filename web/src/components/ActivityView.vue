@@ -49,19 +49,20 @@ const groups = computed(() => {
         <div class="headline">
           <h1 aria-live="polite">{{ stage(r) }}</h1>
           <div class="metrics">
-            <b>{{ r.done }} из {{ r.total }}</b>
+            <b v-if="running && r.passes && ['Проверка качества','Восстановление'].includes(r.passes.stage)">{{ r.passes.stage }}</b>
+            <b v-else>{{ r.done }} из {{ r.total }}{{r.passes?.skipped?' этапов':''}}</b>
             <time>{{ elapsed(r.startedAt, r.finishedAt, now) }}</time>
           </div>
           <button v-if="running && !r.regeneration && r.runId" class="btn sm cancel"
-            :disabled="app.cancelling || r.cancelRequested || app.connection !== 'ok' || (r.done + 1 === r.total && !!r.currentFrame)"
+            :disabled="app.cancelling || r.cancelRequested || app.connection !== 'ok' "
             @click="cancelGeneration">{{ r.cancelRequested ? "Останавливаем…" : "Отменить" }}</button>
           <button v-if="!running" class="btn primary sm create" @click="go('create')">{{ planningFailed ? "Вернуться к созданию" : "Создать коллекцию" }}</button>
         </div>
         <p v-if="r.passes" aria-live="polite">{{r.passes.stage}} <template v-if="r.passes.state">· {{ ({queued:'Подготовлено',sending:'Отправка',submitted:'Подтверждено',running:'Выполняется',done:'Готово',recover:'Нужна сверка',cancelled:'Отменено',failed:'Ошибка'} as Record<string,string>)[r.passes.state] }}</template> · {{r.passes.file || (r.currentFrame ? 'Кадр '+r.currentFrame : '')}}
-          · Standard {{r.passes.standard}} · Premium {{r.passes.premium}} · осталось {{r.total-r.done}}
+          · Standard {{r.passes.standard}} · Premium {{r.passes.premium}} <template v-if="r.passes.skipped"> · отложено {{r.passes.skipped}}</template><template v-if="r.total>r.done"> · осталось {{r.total-r.done}}</template>
           <span v-if="running && r.startedAt && r.done && r.total>r.done"> · примерно {{Math.ceil((now-Date.parse(r.startedAt))*(r.total-r.done)/r.done/60000)}} мин</span>
         </p>
-        <div v-if="!planningFailed" class="track" role="progressbar" aria-label="Готовые изображения" :aria-valuenow="r.done" :aria-valuemax="r.total">
+        <div v-if="!planningFailed && !(running && r.done===r.total)" class="track" role="progressbar" aria-label="Обработанные этапы" :aria-valuenow="r.done" :aria-valuemax="r.total">
           <div :style="{ width: (100 * r.done / r.total) + '%' }" />
         </div>
         <ErrorNote v-if="failed" :error="describeRunError(r.error, r.errorCode)" />

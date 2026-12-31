@@ -27,7 +27,7 @@ async function check(e:Event){
    </div>
    <details v-for="retry of r.retries" :key="retry.n">
     <summary>Повтор {{retry.n}} · {{retry.reason || 'нужна проверка'}} · {{retry.level || retry.state}}</summary>
-    <div v-if="retry.state==='done'" class="comparison">
+    <div v-if="retry.state==='done' && retry.level!=='Failed'" class="comparison">
      <img :src="'/api/collections/'+encodeURIComponent(id)+'/images/'+encodeURIComponent(r.file)" alt="Первая попытка">
      <a :href="'/api/quality/retry/'+encodeURIComponent(id)+'/'+encodeURIComponent(r.file)+'/'+retry.n" download>
       <img :src="'/api/quality/retry/'+encodeURIComponent(id)+'/'+encodeURIComponent(r.file)+'/'+retry.n" alt="Скачать повтор">Seed {{retry.seed}}
