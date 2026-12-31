@@ -45,7 +45,7 @@ const releases=vueRef<InstanceType<typeof ReleaseDrafts>>()
     <p class="muted">Коллекция загружается или не найдена.</p>
   </div>
   <div v-else class="lib">
-    <QualityStats v-if="app.status?.quality" />
+    <QualityStats v-if="app.status?.features?.statistics" />
     <div class="toolbar">
       <h1>Библиотека <small>{{ nPlural(app.collections.length, W.collection) }}</small></h1>
       <ReleaseDrafts ref="releases" />

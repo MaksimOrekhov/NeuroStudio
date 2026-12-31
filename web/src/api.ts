@@ -121,8 +121,9 @@ export interface Collection {
 }
 
 export interface RunState {
+  passes?:{standard:number;premium:number;stage:string;file?:string;state?:string};
   collectionFormat?: CollectionFormat;
-  status: "idle" | "planning" | "generating" | "completed" | "failed";
+  status: "idle" | "planning" | "generating" | "completed" | "failed" | "cancelled";
   theme?: string;
   collectionId?: string;
   title?: string;
@@ -157,6 +158,7 @@ export interface RunState {
 
 export interface ApiStatus {
   quality?:boolean;
+  features?:Record<"premium"|"catalog"|"wallpapers"|"checks"|"statistics"|"reuse"|"negative"|"research",boolean>;
   poseControl?:boolean;
   director?: "classic" | "freedom";
   comfy: { ok: boolean; version?: string; queueRunning?: number; queuePending?: number; error?: string };

@@ -21,6 +21,7 @@ export function failedBeforeImages(r?: RunState | null) {
 }
 
 export function stage(r: RunState) {
+  if (r.status === "cancelled") return "Остановлено пользователем";
   if (r.status === "failed") return outcome(r);
   if (r.status === "completed") return "Генерация завершена";
   if (r.cancelRequested) return "Останавливаем генерацию после текущего задания…";

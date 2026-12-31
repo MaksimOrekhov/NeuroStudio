@@ -285,6 +285,14 @@ export class ComfyClient {
     return this.json<{ system: { comfyui_version: string }; devices: unknown[] }>("/system_stats");
   }
 
+  promptHistory(id: string) {
+    return this.json<Record<string,{prompt:unknown[]}>>("/history/"+encodeURIComponent(id));
+  }
+
+  recentHistory() {
+    return this.json<Record<string,{prompt:unknown[]}>>("/history?max_items=512");
+  }
+
   queue() {
     return this.json<{ queue_running: unknown[]; queue_pending: unknown[] }>("/queue");
   }

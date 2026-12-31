@@ -2,11 +2,12 @@
 import QualityStats from "../components/QualityStats.vue";
 import {ref,watch} from "vue";
 import {imageUrl} from "../api";
-import {go} from "../store";
+import {go,app} from "../store";
 import type {Choice} from "./core";
 const props=defineProps<{choice:Choice}>();
 const rows=ref<{id:string;file:string;method:string;best:boolean}[]>([]);
 watch(()=>[props.choice.pose,props.choice.view,props.choice.revision],async(_,__,cleanup)=>{
+ if(!app.status?.features?.reuse)return;
  const abort=new AbortController();cleanup(()=>abort.abort());
  rows.value=[];
  const c=props.choice;
@@ -17,7 +18,7 @@ watch(()=>[props.choice.pose,props.choice.view,props.choice.revision],async(_,__
 },{immediate:true});
 </script>
 <template>
- <details><summary>Примеры из Library · {{rows.length}}</summary>
+ <details v-if="app.status?.features?.reuse"><summary>Примеры из Library · {{rows.length}}</summary>
   <div v-if="rows.length" class="examples">
    <button v-for="r of rows" :key="r.id+r.file" @click="go('library',r.id)">
     <img :src="imageUrl(r.id,r.file)" loading="lazy" alt="Результат Anima">{{r.best?'★ ':''}}{{r.method}}
@@ -25,7 +26,7 @@ watch(()=>[props.choice.pose,props.choice.view,props.choice.revision],async(_,__
   </div>
   <small v-else>Для этого вида пока нет доступных работ.</small>
  </details>
- <QualityStats :choice="choice" />
+ <QualityStats v-if="app.status?.features?.statistics" :choice="choice" />
 </template>
 <style scoped>
 .examples{display:flex;gap:6px;overflow:auto}

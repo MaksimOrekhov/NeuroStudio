@@ -57,6 +57,10 @@ const groups = computed(() => {
             @click="cancelGeneration">{{ r.cancelRequested ? "Останавливаем…" : "Отменить" }}</button>
           <button v-if="!running" class="btn primary sm create" @click="go('create')">{{ planningFailed ? "Вернуться к созданию" : "Создать коллекцию" }}</button>
         </div>
+        <p v-if="r.passes" aria-live="polite">{{r.passes.stage}} <template v-if="r.passes.state">· {{ ({queued:'Подготовлено',sending:'Отправка',submitted:'Подтверждено',running:'Выполняется',done:'Готово',recover:'Нужна сверка',cancelled:'Отменено',failed:'Ошибка'} as Record<string,string>)[r.passes.state] }}</template> · {{r.passes.file || (r.currentFrame ? 'Кадр '+r.currentFrame : '')}}
+          · Standard {{r.passes.standard}} · Premium {{r.passes.premium}} · осталось {{r.total-r.done}}
+          <span v-if="running && r.startedAt && r.done && r.total>r.done"> · примерно {{Math.ceil((now-Date.parse(r.startedAt))*(r.total-r.done)/r.done/60000)}} мин</span>
+        </p>
         <div v-if="!planningFailed" class="track" role="progressbar" aria-label="Готовые изображения" :aria-valuenow="r.done" :aria-valuemax="r.total">
           <div :style="{ width: (100 * r.done / r.total) + '%' }" />
         </div>

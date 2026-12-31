@@ -29,7 +29,7 @@ const mode = computed(() =>
       <label><input type="checkbox" v-model="saved.repeats"> Разрешить повторы</label>
       <button v-if="total" type="button" class="btn" @click="clearSeries">Очистить серию</button>
     </details>
-    <small role="status">{{notice || launch.error || launch.warning || (launch.control ? profiles[target][app.status?.quality && !quality.premium && form.resolutionProfile!=="standard"?"output":"control"].join(" × ")+" · "+launch.control.mode : "Free · черновик сохранится")}}</small>
+    <small role="status">{{notice || launch.error || launch.warning || (launch.control ? profiles[target][app.status?.features?.wallpapers && !(app.status.features.premium && quality.premium) && form.resolutionProfile!=="standard"?"output":"control"].join(" × ")+" · "+launch.control.mode : "Free · черновик сохранится")}}</small>
     <button v-if="mismatch && form.frames<saved.draft.count" class="btn" type="button" @click="usePrefix">Взять первые {{form.frames}} · остальные сохранить</button>
     <button v-if="mismatch && saved.draft.count<=4" class="btn" type="button" @click="form.frames=saved.draft.count">Установить число кадров серии · {{saved.draft.count}}</button>
   </div>

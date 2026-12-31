@@ -1,3 +1,4 @@
+import {features} from "../src/features.ts";
 import { improve,qualityEnabled } from "./premium.ts";
 import {readCollection} from "./collections.ts";
 import type { GenerationPreview } from "../src/generationPreview.ts";
@@ -43,10 +44,11 @@ import { VIEW_HISTORY_COLLECTIONS, viewHistory, viewNote } from "./poseHistory.t
 /** NS-026: newest collections whose saved poseIds lower a pose's priority in the next sample. */
 export const RECENT_POSE_COLLECTIONS = 12;
 
-export type RunStatus = "idle" | "planning" | "generating" | "completed" | "failed";
+export type RunStatus = "idle" | "planning" | "generating" | "completed" | "failed" | "cancelled";
 
 export interface RunState {
   status: RunStatus;
+  passes?:{standard:number;premium:number;stage:string;file?:string;state?:string};
   collectionFormat?: CollectionFormat;
   theme?: string;
   /** Collection currently being generated (the one the gallery marks as running). */
@@ -197,7 +199,7 @@ function prepareSettings(
       const expected=wall?(poseControl.profile==="mobile"?"wallpaper":"desktop"):"standard";
       if(order || contentMode!=="character" || resolutionProfile!==expected || poseSelection!=="free" || depth!=="off")
         atFrame(0,"Уточните профиль коллекции и отключите текстовый каталог и Depth.");
-      checkControl(catalog(),poseControl,imageModels.models,qualityEnabled());
+      checkControl(catalog(),poseControl,imageModels.models,features().wallpapers);
       if(wall)poseControl={...poseControl,native:!premium};
       const scenes=compileScenes(theme??"",{count:imageModels.models.length,composition,collectionFormat});
       poseControl.rows.forEach((r,i)=>{
@@ -258,15 +260,23 @@ export class AutopilotRunner {
     if (this.state.cancelRequested) throw new RunCancelled("Batch cancelled by user");
   }
 
-  async premium(id:string,files:string[]){
+  private progress(standard:number,base:number){
+    return (file:string,state:string,completed:number)=>{
+      const premium=base+completed;
+      this.state={...this.state,done:standard+premium,passes:{standard,premium,stage:"Premium ×2",file,state}};
+    };
+  }
+
+  async premium(id:string,files:string[],release?:string){
     if(this.busy)throw Error("Очередь уже занята");
     this.busy=true;
-    this.state={...idle(),runId:"premium-"+Date.now(),collectionId:id,status:"generating",title:"Premium ×2",total:files.length};
+    const total=new Set(files).size;
+    this.state={...idle(),runId:"premium-"+Date.now(),startedAt:new Date().toISOString(),collectionId:id,collection:1,frames:total,status:"generating",title:"Premium ×2",total,passes:{standard:0,premium:0,stage:"Premium ×2"}};
     try {
-      await improve(this.deps.client,this.deps.collectionsDir,id,files,()=>this.checkCancellation());
-      this.state={...this.state,status:"completed",done:files.length};
+      await improve(this.deps.client,this.deps.collectionsDir,id,files,()=>this.checkCancellation(),this.progress(0,0),release);
+      this.state={...this.state,status:"completed",done:total,finishedAt:new Date().toISOString()};
     } catch(e){
-      this.state={...this.state,status:"failed",error:(e as Error).message};
+      this.state={...this.state,status:e instanceof RunCancelled?"cancelled":"failed",errorCode:runErrorCode(e),finishedAt:new Date().toISOString(),error:(e as Error).message};
       throw e;
     } finally { this.busy=false; }
   }
@@ -296,7 +306,8 @@ export class AutopilotRunner {
       codex: settings.codex,
       collectionFormat,
       theme,
-      total,
+      total:settings.premium?total*2:total,
+      ...(settings.premium?{passes:{stage:"Standard",standard:0,premium:0}}:{}),
       collections: count,
       frames: settings.frames,
       variations,
@@ -307,7 +318,7 @@ export class AutopilotRunner {
     };
     void this.execute(settings, order)
       .catch((e) => {
-        this.state = { ...this.state, status: "failed", error: (e as Error).message, errorCode: runErrorCode(e), finishedAt: new Date().toISOString() };
+        this.state = { ...this.state, status: settings.premium && e instanceof RunCancelled?"cancelled":"failed", error: (e as Error).message, errorCode: runErrorCode(e), finishedAt: new Date().toISOString() };
       })
       .finally(() => {
         this.busy = false;
@@ -624,7 +635,7 @@ export class AutopilotRunner {
       imageModels,
       composition: resolved, // what was requested per frame (after inheritance)
       promptEvolution: { enabled: promptEvolution, applied: false },
-      status: "running" as "running" | "done" | "failed",
+      status: "running" as "running" | "done" | "failed" | "cancelled",
       codex: codexMeta,
       collectionIds: [] as string[],
       error: undefined as string | undefined,
@@ -819,23 +830,24 @@ export class AutopilotRunner {
           log,
           onProgress: (m: Manifest) => {
             const cur = m.frames.find((f) => f.status === "submitted");
-            this.state = { ...this.state, manifestReady: true, done: base + m.frames.filter((f) => f.status === "done").length, currentFrame: cur?.frame };
+            const standard=base + m.frames.filter(f=>f.status==="done").length;
+            this.state = { ...this.state, manifestReady: true, done: standard+(cfg.premium?base:0), ...(cfg.premium?{passes:{stage:"Standard",standard,premium:base}}:{}), currentFrame: cur?.frame };
           },
         });
         if(cfg.premium){
           const c=await readCollection(collectionsDir,id);
           if(!c||!c.frames.every(f=>f.image))throw Error("Не все исходники готовы");
           this.state={...this.state,title:"Premium ×2"};
-          await improve(this.deps.client,collectionsDir,id,c.frames.map(f=>f.image!),()=>this.checkCancellation());
+          await improve(this.deps.client,collectionsDir,id,c.frames.map(f=>f.image!),()=>this.checkCancellation(),this.progress(base+frames*variations,base));
         }
         this.state = { ...this.state, finished: [...this.state.finished, id] };
       }
       batch.status = "done";
       batch.finishedAt = new Date().toISOString();
       await saveBatch();
-      this.state = { ...this.state, status: "completed", currentFrame: undefined, done: frames * variations * count, finishedAt: batch.finishedAt };
+      this.state = { ...this.state, status: "completed", currentFrame: undefined, done: this.state.total, finishedAt: batch.finishedAt };
     } catch (e) {
-      batch.status = "failed";
+      batch.status = cfg.premium && e instanceof RunCancelled?"cancelled":"failed";
       batch.finishedAt = new Date().toISOString();
       batch.error = (e as Error).message;
       batch.errorCode = runErrorCode(e);

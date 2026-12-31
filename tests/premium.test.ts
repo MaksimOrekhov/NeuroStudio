@@ -70,3 +70,92 @@ test("restart queries the submitted ID, cancelled batch and completed derivative
   await rm(dir,{recursive:true});
  }
 });
+import {prefer} from "../server/premium.ts";
+test("lost submit, recovery after restart and retrying download keep a single operation",async()=>{
+ const folder=await mkdtemp(join(tmpdir(),"ns-recovery-")),file="scene-01.png";
+ const old=process.env.NEUROSTUDIO_PREMIUM;
+ process.env.NEUROSTUDIO_PREMIUM="1";
+ const root=dirname(folder),id=basename(folder);
+ try{
+  const png=await sharp({create:{width:768,height:1152,channels:3,background:"blue"}}).png().toBuffer();
+  const frame={frame:1,variant:1,seed:1,model:"crimson-oath-v03",png:file,status:"done"};
+  await writeFile(join(folder,file),png);
+  await writeFile(join(folder,"scene-01.json"),JSON.stringify({...frame,graph:source}));
+  await writeFile(join(folder,"collection.json"),JSON.stringify({frames:[frame],status:"done",concept:{title:"test"}}));
+  let calls=0,offline=true,accepted=false,download=false;
+  let prompt:unknown[]=[];
+  const again=()=>improve({
+   async systemStats(){return {system:{comfyui_version:"test"},devices:[{vram_free:2**33}]}},
+   async uploadImage(){if(offline)throw Error("upload");return {name:"a.png",subfolder:"",type:"input"}},
+   async submit(g,key){calls++;assert.ok(key);prompt=[1,"id",g];throw Error("lost")},
+   async checkDependencies(){return []},
+   async queue(){return {queue_running:[],queue_pending:[]}},
+   async recentHistory(){return accepted?{id:{prompt}}:{} as Record<string,{prompt:unknown[]}>},
+   async waitForImages(){return {images:[{filename:"img",subfolder:"",type:"output"}],history:{prompt}}},
+   async download(){if(!download)throw Error("download");return sharp(png).resize(1536,2304).png().toBuffer()}
+  },root,id,[file],()=>{});
+  await assert.rejects(again(),/upload/);assert.equal(calls,0);
+  offline=false;await assert.rejects(again(),/lost/);
+  await assert.rejects(again(),/подтверждения/);
+  accepted=true;await assert.rejects(again(),/download/);
+  download=true;await again();await again();assert.equal(calls,1);
+  for(const choice of ["premium","original","reset"]){
+   await prefer(root,id,file,choice);
+   assert.equal((await inspect(root,id,file)).old?.preferred,choice==="reset"?undefined:choice);
+  }
+  await writeFile(join(folder,file+".premium.png"),png);
+  await assert.rejects(again(),/целостность/);
+ }finally{
+  if(old===undefined)delete process.env.NEUROSTUDIO_PREMIUM;else process.env.NEUROSTUDIO_PREMIUM=old;
+  await rm(folder,{recursive:true});
+ }
+});
+test("no partial group on invalid final slot at sizes 1/4/16/64",async()=>{
+ const dir=await mkdtemp(join(tmpdir(),"ns-preflight-")),old=process.env.NEUROSTUDIO_PREMIUM;
+ process.env.NEUROSTUDIO_PREMIUM="1";
+ try{
+  const png=await sharp({create:{width:768,height:1152,channels:3,background:"red"}}).png().toBuffer();
+  const frames=Array.from({length:64},(_,i)=>({frame:i+1,variant:1,seed:1,model:"crimson-oath-v03",png:"scene-"+String(i+1).padStart(2,"0")+".png",status:"done"}));
+  await writeFile(join(dir,"collection.json"),JSON.stringify({frames,status:"done",concept:{title:"group"}}));
+  for(const f of frames){
+   await writeFile(join(dir,f.png),png);
+   await writeFile(join(dir,f.png.replace("png","json")),JSON.stringify({...f,graph:source}));
+  }
+  for(const n of [1,4,16,64]){
+   const files=frames.slice(0,n).map(f=>f.png);
+   const last=join(dir,files.at(-1)!.replace("png","json"));
+   const original=await readFile(last);
+   await writeFile(last,"{");
+   await assert.rejects(improve({} as never,dirname(dir),basename(dir),files,()=>{}),SyntaxError);
+   await writeFile(last,original);
+   assert.ok(!existsSync(join(dir,files[0]+".premium.json")));
+   assert.ok(!existsSync(join(dir,files[0]+".premium-group.json")));
+   const missing=join(dir,files.at(-1)!);
+   await rm(missing);
+   await assert.rejects(improve({} as never,dirname(dir),basename(dir),files,()=>{}));
+   await writeFile(missing,png);
+   assert.ok(!existsSync(join(dir,files[0]+".premium.json")));
+  }
+  let calls=0,cancelled=false;
+  const output=await sharp(png).resize(1536,2304).png().toBuffer();
+  let prompt:unknown[]=[];
+  const series=(n:number,stop=0)=>improve({
+    async systemStats(){return {system:{comfyui_version:"test"},devices:[{vram_free:2**33}]}},
+    async checkDependencies(){return []},
+    async uploadImage(){return {name:"a.png",subfolder:"",type:"input"}},
+    async submit(graph){calls++;prompt=[1,String(calls),graph];return String(calls)},
+    async waitForImages(){return {images:[{filename:"img",subfolder:"",type:"output"}],history:{prompt}}},
+    async download(){return output}
+  },dirname(dir),basename(dir),frames.slice(0,n).map(f=>f.png),()=>{if(cancelled)throw Error("stop")},
+    (_,status,count)=>{if(status==="done"&&count===stop)cancelled=true});
+  await assert.rejects(series(4,1),/stop/);
+  assert.equal(calls,1);
+  cancelled=false;
+  for(const n of [1,4,16,64]){
+   await series(n);assert.equal(calls,n);
+  }
+ }finally{
+  if(old===undefined)delete process.env.NEUROSTUDIO_PREMIUM;else process.env.NEUROSTUDIO_PREMIUM=old;
+  await rm(dir,{recursive:true});
+ }
+});

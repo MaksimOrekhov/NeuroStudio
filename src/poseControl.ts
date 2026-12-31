@@ -8,9 +8,10 @@ import { atFrame, methodOf, type Control } from "../web/src/poses/control.ts";
 
 export const enabled = () => process.env.NEUROSTUDIO_POSE_CONTROL === "1";
 const root = new URL("../web/public/poses/", import.meta.url);
+import {features} from "./features.ts";
 const catalogs=new Map<string,Catalog>();
 export function catalog(){
-  const name=process.env.NEUROSTUDIO_QUALITY==="1"?"candidates.json":"catalog.json";
+  const name=features().catalog?"candidates.json":"catalog.json";
   if(!catalogs.has(name))catalogs.set(name,validate(JSON.parse(readFileSync(new URL(name,root),"utf8"))));
   return catalogs.get(name)!;
 }

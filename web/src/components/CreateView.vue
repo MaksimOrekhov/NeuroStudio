@@ -151,7 +151,7 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
       </div>
       <small>{{ order.active ? "Кадры и модель относятся к черновику заказа. Размер и варианты сохраняются и для Autopilot." : "Размер, кадры и варианты сохраняются. Тема, формат и число коллекций — до перезагрузки." }}</small>
       <PoseBlock v-if="!order.active && !scenery" />
-      <label v-if="app.status?.quality && launch.control && !order.active && !scenery">
+      <label v-if="app.status?.features?.premium && launch.control && !order.active && !scenery">
         <select v-model="quality.premium"><option :value="false">Standard</option><option :value="true">Premium ×2 · Lanczos + Anima</option></select>
         {{ poseProfiles[launch.control.profile][quality.premium || form.resolutionProfile!=="standard"?'output':'control'].join(' × ') }} · {{ quality.premium ? "производная для локального использования" : "оригинал · перед выпуском нужна проверка" }}
       </label>

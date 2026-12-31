@@ -6,7 +6,8 @@ import {MODELS,graphImageSize,type Graph,type ComfyClient} from "../src/comfy.ts
 import {writeAtomic} from "../src/persistence.ts";
 import {readCollection,safeImagePath} from "./collections.ts";
 
-export const qualityEnabled=()=>process.env.NEUROSTUDIO_QUALITY==="1";
+import {features} from "../src/features.ts";
+export const qualityEnabled=()=>features().premium;
 const hash=(png:Buffer)=>createHash("sha256").update(png).digest("hex");
 const node=(class_type:string,inputs:Graph[string]["inputs"])=>({class_type,inputs});
 export function premiumGraph(g:Graph,w:number,h:number,image:string):Graph {
@@ -44,13 +45,13 @@ export function memoryCheck(device:any){
  return {minimum,free:device.vram_free,torchReserved:device.torch_vram_total,torchFree:device.torch_vram_free};
 }
 
-type Client=Pick<ComfyClient,"systemStats"|"submit"|"download"|"waitForImages"|"checkDependencies"> & Partial<Pick<ComfyClient,"uploadImage">>;
-type RecordV1={source:string;sha:string;status:"queued"|"sending"|"submitted"|"done"|"failed";promptId?:string;
+type Client=Pick<ComfyClient,"systemStats"|"submit"|"download"|"waitForImages"|"checkDependencies"> & Partial<Pick<ComfyClient,"uploadImage"|"queue"|"recentHistory"|"promptHistory">>;
+type RecordV1={source:string;sha:string;operation?:string;group?:string;preferred?:"original"|"premium";status:"running"|"cancelled"|"recover"|"queued"|"sending"|"submitted"|"done"|"failed";promptId?:string;
  graph:Graph;memory?:ReturnType<typeof memoryCheck>;started?:number;seconds?:number;result?:string;error?:string};
 function verifyExecution(graph:Graph,id:string|undefined,history:unknown){
  const prompt=(history as {prompt?:unknown[]})?.prompt;
  const executed=prompt?.[2] as Graph|undefined;
- if(!id || prompt?.[1]!==id || !executed ||
+ if(!id || prompt?.[1]!==id || !executed || Object.keys(executed).length!==Object.keys(graph).length ||
     Object.keys(graph).some(key=>graph[key].class_type!==executed[key]?.class_type ||
       !isDeepStrictEqual(graph[key].inputs,executed[key]?.inputs)))
    throw Error("История ComfyUI не совпадает с заданием");
@@ -67,11 +68,14 @@ export async function inspect(root:string,id:string,file:string){
  if(format!=="png"||side.model!=="crimson-oath-v03"||side.seed!==side.graph?.["90:76"]?.inputs.seed||
    side.seed!==frame.seed||side.model!==frame.model||side.frame!==frame.frame||side.variant!==frame.variant) throw Error("Данные кадра расходятся");
  if(side.history?.prompt)verifyExecution(side.graph,frame.promptId??side.promptId,side.history);
+ await sharp(png,{failOn:"warning"}).stats();
  const graph=premiumGraph(side.graph,w,h,sha+".png");
  const path=src+".premium.json",output=src+".premium.png";
  const old:RecordV1|undefined=await readFile(path,"utf8").then(JSON.parse,e=>{if(e.code!=="ENOENT")throw e;});
  if(old && (old.sha!==sha||old.source!==file)) throw Error("Источник изменился");
  if(old){
+  if(old.operation && old.graph.premium.inputs.filename_prefix!=="NeuroStudio/Premium/"+old.operation)
+   throw Error("Идентификатор операции изменился");
   graph.source= node("LoadImage",{image:old.graph.source.inputs.image});
   graph.premium.inputs.filename_prefix=old.graph.premium.inputs.filename_prefix;
   if(!isDeepStrictEqual(old.graph,graph))throw Error("Граф Premium изменился");
@@ -80,32 +84,97 @@ export async function inspect(root:string,id:string,file:string){
  return {path,output,png,w,h,record:old??{source:file,sha,graph,status:"queued"} as RecordV1,old};
 }
 
-export async function improve(client:Client,root:string,id:string,files:string[],check:()=>void){
+
+type Progress = (file:string,status:RecordV1["status"],completed:number)=>void;
+async function reconcile(client:Client,r:RecordV1){
+ if(!client.queue||!client.recentHistory)throw Error("Для восстановления нужна связь с ComfyUI");
+ const q=await client.queue();
+ const history=r.promptId&&client.promptHistory?await client.promptHistory(r.promptId):await client.recentHistory();
+ const matches=new Set<string>();
+ for(const item of [...q.queue_running,...q.queue_pending,...Object.values(history).map(h=>h.prompt)]){
+  if(!Array.isArray(item))continue;
+  const [_,id,g]=item;
+  if(id!==r.promptId&&g?.premium?.inputs?.filename_prefix!==r.graph.premium.inputs.filename_prefix)continue;
+  if(r.promptId&&id!==r.promptId)throw Error("Идентификаторы Premium расходятся");
+  verifyExecution(r.graph,id,{prompt:item});
+  matches.add(id);
+ }
+ if(matches.size>1)throw Error("Найдено несколько заданий. Проверьте историю ComfyUI.");
+ return [...matches][0];
+}
+
+export async function prefer(root:string,id:string,file:string,value:unknown){
+ if(!qualityEnabled()||!["original","premium","reset"].includes(String(value))||typeof value!=="string")throw Error("Недоступная версия");
+ const {path,old}=await inspect(root,id,file);
+ if(old?.status!=="done")throw Error("Premium ещё не готов");
+ if(value==="reset")delete old.preferred;
+ else old.preferred=value==="premium"?"premium":"original";
+ await writeAtomic(path,JSON.stringify(old));
+}
+
+export async function improve(client:Client,root:string,id:string,files:string[],check:()=>void,
+ progress:Progress=()=>{},release?:string){
  if(!qualityEnabled()||!Array.isArray(files)||!files.length||files.length>64)throw Error("Проверьте выбор Premium");
  const selected=[...new Set(files)];
+ const group=randomUUID();
+ // Do not retain decoded images across the group. One atomic intent covers a crash
+ // before individual records exist. No execution is implied by an intent.
+ const plan:Record<string,string>={};
  for(const file of selected){
-  const {path,old,record}=await inspect(root,id,file);
-  if(!old)await writeAtomic(path,JSON.stringify(record));
+  check();
+  const {record}=await inspect(root,id,file);
+  plan[file]=record.sha;
  }
+ const intent=safeImagePath(root,id,selected[0])!+".premium-group.json";
+ await writeAtomic(intent,JSON.stringify({group,plan}));
+ let completed=0;
  for(const file of selected){
   check();
   const {path,output,png,w,h,record:r}=await inspect(root,id,file);
-  if(r.status==="done")continue;
-  if(r.status==="sending")throw Error("Отправка не подтверждена. Сверьте историю ComfyUI.");
-  const save=()=>writeAtomic(path,JSON.stringify(r,null,2));
+  if(plan[file]!==r.sha)throw Error("Источник изменился после проверки группы");
+  const save=async(status:RecordV1["status"])=>{
+   r.status=status;
+   await writeAtomic(path,JSON.stringify(r,null,2));
+   progress(file,status,completed);
+  };
+  if(r.status==="done"){progress(file,"done",++completed);continue;}
+  r.group=group;
+  if((!r.promptId && (r.status==="sending"||r.status==="recover")) || (r.promptId && client.promptHistory)){
+   const found=await reconcile(client,r);
+   if(found){r.promptId=found;await save("submitted");}
+   else {
+    r.operation??=String(r.graph.premium.inputs.filename_prefix).split("/").at(-1);
+    if(release!==r.operation||selected.length!==1){
+     await save("recover");
+     throw Error("Нет подтверждения. Сверьте очередь и историю, затем повторите поиск или разрешите новую отправку.");
+    }
+    delete r.promptId;
+    await save("cancelled");
+   }
+  }
   if(!r.promptId){
-   r.memory=memoryCheck((await client.systemStats()).devices[0]);
-   const uploaded=await client.uploadImage!(png,r.sha+".png","premium");
-   r.graph.source.inputs.image=[uploaded.subfolder,uploaded.name].filter(Boolean).join("/");
-   const {source,...deps}=r.graph;
-   const errors=await client.checkDependencies(deps);
-   if(errors.length)throw Error(errors.join(", "));
-   check();
-   r.status="sending";r.started=Date.now();delete r.error;await save();
-   r.promptId=await client.submit(r.graph,randomUUID(),String(r.graph["90:75"].inputs.text));
-   r.status="submitted";await save();
+   r.operation=randomUUID();
+   r.graph.premium.inputs.filename_prefix="NeuroStudio/Premium/"+r.operation;
+   await save("queued");
+   try{
+    r.memory=memoryCheck((await client.systemStats()).devices[0]);
+    const uploaded=await client.uploadImage!(png,r.sha+".png","premium");
+    r.graph.source.inputs.image=[uploaded.subfolder,uploaded.name].filter(Boolean).join("/");
+    const {source,...deps}=r.graph;
+    const errors=await client.checkDependencies(deps);
+    if(errors.length)throw Error(errors.join(", "));
+   }catch(e){r.error=String(e);await save("failed");throw e;}
+   try{check();}catch(e){await save("cancelled");throw e;}
+   r.started=Date.now();delete r.error;await save("sending");
+   try{r.promptId=await client.submit(r.graph,r.operation,String(r.graph["90:75"].inputs.text));}
+   catch(e){r.error=String(e);await save("recover");throw e;}
+   await save("submitted");
   }
   try{
+   if(client.queue){
+    const q=await client.queue();
+    if(q.queue_running.some(item=>Array.isArray(item)&&item[1]===r.promptId))await save("running");
+   }
    const {images,history}=await client.waitForImages(r.promptId);
    verifyExecution(r.graph,r.promptId,history);
    if(images.length!==1)throw Error("Ожидался один результат");
@@ -113,13 +182,16 @@ export async function improve(client:Client,root:string,id:string,files:string[]
    const meta=await sharp(result).metadata();
    if(meta.width!==2*w||meta.height!==2*h||meta.format!=="png")throw Error("Размер результата Premium расходится");
    await sharp(result).stats();
+   if(hash(await readFile(safeImagePath(root,id,file)!))!==r.sha)throw Error("Источник изменился при выполнении");
    await writeAtomic(output,result);
-   r.result=hash(result);r.status="done";r.seconds=(Date.now()-r.started!)/1000;
-   await save();
+   r.result=hash(result);r.seconds=(Date.now()-r.started!)/1000;
+   delete r.error;completed++;await save("done");
   }catch(e){
    r.error=String(e);
-   if(r.error.startsWith("Error: Generation failed:")){r.status="failed";delete r.promptId;}
-   await save();throw e;
+   if((e as Error).message.startsWith("Generation failed:")){delete r.promptId;await save("failed");}
+   else await save("recover");
+   throw e;
   }
  }
+ await writeAtomic(intent,JSON.stringify({group,plan,completed}));
 }

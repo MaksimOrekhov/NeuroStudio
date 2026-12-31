@@ -148,7 +148,7 @@ export async function fetchPack() {
   }
   failure.value = "";
   try {
-    const res = await fetch(app.status?.quality?"/poses/candidates.json":"/poses/catalog.json", { cache: "no-cache" });
+    const res = await fetch(app.status?.features?.catalog?"/poses/candidates.json":"/poses/catalog.json", { cache: "no-cache" });
     if (!res.ok) throw Error();
     pack.value = validate(await res.json());
     broken.clear();
@@ -321,7 +321,7 @@ export function replace(c: Choice) {
 }
 export const notice=ref("");
 const history=ref<RecentPose[]>([]);
-watch(()=>app.status?.quality,async on=>{
+watch(()=>app.status?.features?.catalog,async on=>{
   if(on && pack.value.version!==5){
     if(loading.value)await new Promise<void>(done=>{const off=watch(loading,v=>{if(!v){off();done();}});});
     if(pack.value.id && pack.value.version!==5)await fetchPack();
@@ -379,11 +379,11 @@ export const launch=computed<{error?:string;control?:Control;warning?:string}>((
   if(studio.conflict) return {error:"Обновите страницу для сверки черновика."};
   if(mismatch.value) return {error:"В серии "+saved.draft.count+", для запуска "+form.frames+". Согласуйте число кадров."};
   if(form.poseMode==="auto") return {error:"Отключите текстовый каталог поз и Depth в настройках."};
-  if(form.resolutionProfile!=="standard" && !app.status?.quality) return {error:"Mobile и Desktop доступны только для примерки. Выберите X."};
+  if(form.resolutionProfile!=="standard" && !app.status?.features?.wallpapers) return {error:"Mobile и Desktop доступны только для примерки. Выберите X."};
   if(failure.value || !pack.value.id) return {error:failure.value || "Проверка каталога…"};
   const control=request(saved.draft,form.frames);
   try {
-    checkControl(pack.value,control,assigned.value,app.status?.quality);
+    checkControl(pack.value,control,assigned.value,app.status?.features?.wallpapers);
     const review=control.rows.flatMap((r,i)=>{
       const {p,v}=resolve(pack.value,r.choice)!;
       return p.art!=="accepted"||v.art!=="accepted"||v.geometry!=="Ready"?[i+1]:[];

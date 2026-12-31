@@ -4,18 +4,28 @@ import {imageUrl} from "../api";
 import {running,run,cancelGeneration} from "../store";
 const props=defineProps<{id:string;files:string[]}>();
 const open=ref(false),selected=ref<string[]>([]),busy=ref(false),message=ref(""),compare=ref(""),full=ref(false);
-const info=ref<Record<string,{status:string;w:number;h:number;error?:string;seconds?:number}>>({});
+const info=ref<Record<string,{status:string;w:number;h:number;error?:string;operation?:string;preferred?:string;resume?:string[];seconds?:number}>>({});
 const url="/api/premium/"+encodeURIComponent(props.id);
 async function refresh(){
  if(!open.value)return;
  for(const f of props.files) info.value[f]=await (await fetch(url+"/"+f)).json();
 }
 watch([open,()=>props.files.join(),running],()=>refresh().catch(()=>message.value="Нет связи с Library"));
-async function start(){
+async function choose(file:string,choice:string){
+ busy.value=true;
+ try{
+  const result=await fetch(url+"/preference",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({file,choice})});
+  if(!result.ok)throw Error();
+  await refresh();
+ }catch{message.value="Не удалось сохранить выбор";}
+ finally{busy.value=false;}
+}
+async function start(release?:string){
+ if(release&&!window.confirm("Проверили историю и очередь ComfyUI? Если задание уже выполнялось, новая отправка может создать дубль."))return;
  busy.value=true;
  message.value="";
  try{
-  const res=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({files:selected.value})});
+  const res=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({files:selected.value,release})});
   if(!res.ok)message.value=(await res.json()).error;
   else selected.value=[];
   await refresh();
@@ -39,7 +49,7 @@ async function zoom(event?:MouseEvent){
  }
 }
 watch(compare,()=>{full.value=false;});
-const labels:Record<string,string>={sending:"Сверьте историю",submitted:"Восстановить по ID",failed:"Повторить второй проход",queued:"В очереди"};
+const labels:Record<string,string>={running:"Выполняется",recover:"Проверить отправку",cancelled:"Отменено",sending:"Сверьте историю",submitted:"Восстановить по ID",failed:"Повторить второй проход",queued:"В очереди"};
 </script>
 <template>
  <details class="premium" @toggle="open=($event.target as HTMLDetailsElement).open">
@@ -49,19 +59,26 @@ const labels:Record<string,string>={sending:"Сверьте историю",subm
    <template v-for="r in [info[file]]">
     <span v-if="r?.error">{{file}} · {{r.error}}</span>
     <template v-else-if="r">
-     <input v-if="!['done','sending'].includes(r.status)" v-model="selected" type="checkbox" :value="file" :aria-label="file" :disabled="busy">
+     <input v-if="r.status!=='done'" v-model="selected" type="checkbox" :value="file" :aria-label="file" :disabled="busy">
      {{file}} · {{r.w}}×{{r.h}} → {{2*r.w}}×{{2*r.h}} {{labels[r.status]}}
+     <button v-if="r.resume?.length" :disabled="busy||running" @click="selected=r.resume">Выбрать прерванную группу</button>
+     <button v-if="r.status==='recover' && r.operation" :disabled="busy||running" @click="selected=[file];start(r.operation)">Я проверил историю · разрешить повтор при отсутствии</button>
+     <template v-if="r.status==='done'">
+      <a :href="r.preferred==='premium'?url+'/'+file+'?image=1':imageUrl(id,file)" download>{{r.preferred==='premium'?'Premium':r.preferred==='original'?'Оригинал':'Оригинал по умолчанию'}} ↓</a>
+     </template>
      <button v-if="r.status==='done'" @click="compare=file">Сравнить · {{r.seconds?.toFixed(1)}} с</button>
     </template>
    </template>
   </div>
-  <button :disabled="busy||running||!selected.length" @click="start">Улучшить выбранные · {{selected.length}}</button>
+  <button :disabled="busy||running||!selected.length" @click="start()">Улучшить выбранные · {{selected.length}}</button>
   <button v-if="run?.runId && running && run.title==='Premium ×2'" @click="cancelGeneration()">Остановить после кадра</button>
   {{message}}
   <Teleport to="body">
    <dialog v-if="compare" :ref="el=>(el as HTMLDialogElement)?.showModal()" @close="compare=''" class="pair">
     <button @click="compare=''">Закрыть</button>
     <button @click="zoom()">{{full?'Вписать':'1:1'}}</button>
+    <button v-for="(label,key) in {original:'Использовать оригинал',premium:'Использовать Premium',reset:'Сбросить выбор'}" :key="key" :aria-pressed="(info[compare]?.preferred??'reset')===key" :disabled="running||busy" @click="choose(compare,key)">{{label}}</button>
+    <p>Выбор для локального скачивания. Оценки, X и выпуски остаются у исходника.</p>
     <section :class="{full}">
      <article v-for="(src,i) in [imageUrl(id,compare),url+'/'+compare+'?image=1']" :key="src">
       <a :href="src" :download="(i?'premium-':'original-')+compare">{{i?'Premium ×2':'Оригинал'}} ↓</a>
@@ -77,7 +94,7 @@ const labels:Record<string,string>={sending:"Сверьте историю",subm
 .premium{margin:12px 0;line-height:1.75}
 summary,button{cursor:pointer}
 button,a{display:inline-block;padding:7px 12px;border-radius:9px;color:#d9c6ff;background:#393152;margin:4px}
-button:disabled{opacity:.5;cursor:default}
+button[aria-pressed=true]{background:#7654b9}button:disabled{opacity:.5;cursor:default}
 .pair{margin:auto;width:94vw}
 .pair::backdrop{background:#080712df}
 section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}

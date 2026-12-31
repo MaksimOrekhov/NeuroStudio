@@ -116,7 +116,7 @@ onBeforeUnmount(() => {
       >
         <header class="ps-row">
           <button @click="s.active = scene.id">Кадр {{ i + 1 }}</button><span class="ps-flex" />
-          <button v-if="app.status?.quality && !scene.locked" class="ps-ico" title="Случайная ручная замена из фильтра" @click="shuffle(scene)">⚄</button>
+          <button v-if="app.status?.features?.research && !scene.locked" class="ps-ico" title="Случайная ручная замена из фильтра" @click="shuffle(scene)">⚄</button>
           <button v-if="scene.choice" class="ps-ico" title="Убрать позу" @click="assign(draft, scene.id)">
             <Icon name="close" />
           </button>

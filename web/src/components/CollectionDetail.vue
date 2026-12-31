@@ -103,8 +103,8 @@ onBeforeUnmount(() => {
           <ExportActions :c="c" />
         </div>
       </div>
-      <QualityCheck v-if="app.status?.quality" :key="c.id" :id="c.id"/>
-      <PremiumPanel v-if="app.status?.quality" :key="c.id" :id="c.id" :files="c.frames.flatMap(f=>f.image?[f.image]:[])" />
+      <QualityCheck v-if="app.status?.features?.checks" :key="c.id" :id="c.id"/>
+      <PremiumPanel v-if="app.status?.features?.premium" :key="c.id" :id="c.id" :files="c.frames.flatMap(f=>f.image?[f.image]:[])" />
       <details v-if="c.status === 'failed' || c.status === 'interrupted'" class="note warn">
         <summary>Сохранено {{ c.doneFrames }} из {{ c.frames.length }} · Подробности</summary>
         {{ c.frames.find(f => f.error)?.error }} Недостающие изображения не создаются автоматически.
@@ -132,7 +132,7 @@ onBeforeUnmount(() => {
               <ImageActions v-if="f?.image" :c="c" :f="f" :multiple="s.variants.length > 1" @panel="show" />
               <button v-else-if="f" class="link" @click="show('info', f)">Параметры</button>
             </div>
-            <Reuse v-if="app.status?.quality && app.status?.poseControl && f?.image && !live" :c="c" :f="f" />
+            <Reuse v-if="app.status?.features?.reuse && app.status?.poseControl && f?.image && !live" :c="c" :f="f" />
             <div v-if="s.variants.length > 1" class="switcher">
               <div class="vars" role="group" :aria-label="'Варианты кадра ' + s.frame">
                 <button v-for="v in s.variants" :key="v.variant" :aria-pressed="v.variant === f.variant"

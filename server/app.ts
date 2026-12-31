@@ -19,7 +19,8 @@ import { parseDepthMode, type DepthMode } from "../src/depth.ts";
 import { DEPTH_DIR, adapterInstructions, depthEnvironment, loadDepthLibrary } from "../src/depthLibrary.ts";
 import { loadPoseCatalog } from "../src/poses.ts";
 import {readFile as readPremium} from "node:fs/promises";
-import {inspect,qualityEnabled} from "./premium.ts";
+import {features} from "../src/features.ts";
+import {inspect,qualityEnabled,prefer} from "./premium.ts";
 import { enabled as poseEnabled } from "../src/poseControl.ts";
 import { planningHistory, type CollectionView, FeedbackError, ImageFeedbackError, ImageFeedbackFileError, SelectionError, setImageFeedback, listCollections, readCollection, safeImagePath, setFeedback, setSelection } from "./collections.ts";
 import { ExportError, planExport, zipStream } from "./export.ts";
@@ -101,30 +102,38 @@ export function buildApp(d: AppDeps) {
     if(!qualityEnabled())return reply.code(404).send();
     try{
       const {id,file}=req.params;
-      const {old,output,w,h}=await inspect(d.collectionsDir,id,file);
+      const {old,output,w,h,path}=await inspect(d.collectionsDir,id,file);
       reply.header("Cache-Control","no-store");
       if(req.query.image)return old?.status==="done"?reply.type("image/png").send(await readPremium(output)):reply.code(404).send();
-      return {status:old?.status??"available",w,h,seconds:old?.seconds};
+      const intent=await readPremium(path.replace(/\.premium\.json$/,".premium-group.json")).then(b=>JSON.parse(b.toString())).catch(()=>null);
+      return {status:old?.status??"available",w,h,seconds:old?.seconds,operation:old?.operation,preferred:old?.preferred,
+        resume:intent?.plan&&!intent.completed?Object.keys(intent.plan):undefined};
     }catch(e){return reply.code(400).send({error:(e as Error).message});}
   });
-  app.post<{Params:{id:string};Body:{files:string[]}}>("/api/premium/:id",async(req,reply)=>{
+  app.post<{Params:{id:string};Body:{file:string;choice:string}}>("/api/premium/:id/preference",async(req,reply)=>{
+    if(!qualityEnabled())return reply.code(404).send();
+    if(d.runner.active)return reply.code(409).send();
+    try{await prefer(d.collectionsDir,req.params.id,req.body.file,req.body.choice);return {done:true};}
+    catch(e){return reply.code(409).send({error:(e as Error).message});}
+  });
+  app.post<{Params:{id:string};Body:{files:string[];release?:string}}>("/api/premium/:id",async(req,reply)=>{
     if(!qualityEnabled())return reply.code(404).send();
     if(!Array.isArray(req.body?.files))return reply.code(400).send();
-    try{await d.runner.premium(req.params.id,req.body.files);return {done:true};}
+    try{await d.runner.premium(req.params.id,req.body.files,req.body.release);return {done:true};}
     catch(e){return reply.code(409).send({error:(e as Error).message});}
   });
   app.get("/api/quality/stats",async(_,reply)=>{
-    if(!qualityEnabled())return reply.code(404).send();
+    if(!features().statistics)return reply.code(404).send();
     return reply.header("Cache-Control","no-store").send(await statistics(d.collectionsDir,batchesDir));
   });
   app.get<{Params:{id:string}}>("/api/quality/check/:id",async(req,reply)=>{
-    if(!qualityEnabled()||!/^\w[\w.-]*$/.test(req.params.id))return reply.code(404).send();
+    if(!features().checks||!/^\w[\w.-]*$/.test(req.params.id))return reply.code(404).send();
     const c=await readCollection(d.collectionsDir,req.params.id);
     if(!c)return reply.code(404).send();
     return reply.header("Cache-Control","no-store").send(await reviewCollection(d.collectionsDir,c));
   });
   app.get<{Querystring:{pose:string;view:string;revision:string;pack:string}}>("/api/quality/examples",async(req,reply)=>{
-    if(!qualityEnabled()||!poseEnabled())return reply.code(404).send();
+    if(!features().reuse||!poseEnabled())return reply.code(404).send();
     const q=req.query;
     const {collections}=await planningHistory(d.collectionsDir,Infinity,batchesDir);
     const rows=[];
@@ -154,7 +163,7 @@ export function buildApp(d: AppDeps) {
     } catch (e) {
       comfy = { ok: false, error: (e as Error).message };
     }
-    return { ...(qualityEnabled()?{quality:true}:{}), ...(poseEnabled()?{poseControl:true}:{}), comfy, run: d.runner.state, director: directorMode() };
+    return { ...(Object.values(features()).some(Boolean)?{features:features(),quality:true}:{}), ...(poseEnabled()?{poseControl:true}:{}), comfy, run: d.runner.state, director: directorMode() };
   });
 
   /** Error body: `error` = technical message (unchanged), `code` = stable machine code (src/errors.ts). */

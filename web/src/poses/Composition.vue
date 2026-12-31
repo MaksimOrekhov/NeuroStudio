@@ -175,7 +175,7 @@ function move(e: PointerEvent) {
           <button v-if="mobile" title="Рекомендуемая композиция Mobile" @click="c.top = .25; crop(view, c, 1.52)">Mobile · 25%</button>
         </div>
         <template v-if="mobile">
-          <div class="segments" v-if="app.status?.quality">
+          <div class="segments" v-if="app.status?.features?.wallpapers">
             <button v-for="preset in ['Clean','Lock','Home']" :key="preset" :aria-pressed="preset===(home?'Home':clock?'Lock':'Clean')" @click="home=preset==='Home';clock=preset==='Lock';guides=false">{{preset}}</button>
           </div>
           <label class="ps-row"
@@ -223,9 +223,9 @@ function move(e: PointerEvent) {
           </select>
         </details>
         <small
-          >Первый проход {{ (app.status?.quality && !quality.premium && (mobile || c.profile==="desktop")?profile.output:profile.control).join(" × ") }} · карта {{ profiles[view.default].control.join(" × ") }} <template v-if="!enabled || (!app.status?.quality && (mobile || c.profile==='mobile' || c.profile==='desktop'))">· целевой размер {{ profile.output.join(" × ") }} · только примерка</template></small
+          >Первый проход {{ (app.status?.features?.wallpapers && !(app.status.features.premium && quality.premium) && (mobile || c.profile==="desktop")?profile.output:profile.control).join(" × ") }} · карта {{ profiles[view.default].control.join(" × ") }} <template v-if="!enabled || (!app.status?.features?.wallpapers && (mobile || c.profile==='mobile' || c.profile==='desktop'))">· целевой размер {{ profile.output.join(" × ") }} · только примерка</template></small
         >
-        <small v-if="app.status?.quality && c.profile==='desktop' && Math.abs(c.x)>.15">При смещении в QHD проверьте свободную сторону на повторы фигуры и оставьте место для панели задач.</small>
+        <small v-if="app.status?.features?.wallpapers && c.profile==='desktop' && Math.abs(c.x)>.15">При смещении в QHD проверьте свободную сторону на повторы фигуры и оставьте место для панели задач.</small>
         <p role="status" v-if="notice || alert || mismatch">
           {{ notice || alert }} {{ mismatch ? "Для серии верните " + profiles[target].name : "" }}
         </p>
