@@ -6,7 +6,7 @@ import type { GenerationPreview } from "../../../src/generationPreview";
 import { launch } from "../poses/state";
 import { previewRun } from "../api";
 import { compositionGuided } from "../request";
-import { editSettings, form, generationRequest, resetConstraints, running, ui } from "../store";
+import { quality, app, editSettings, form, generationRequest, resetConstraints, running, ui } from "../store";
 import { modelName, modelUsage, formula } from "../models";
 import { formats } from "../formats";
 import { directions, modes, memoryLabels, tasteLabels, evolutionLabels, negativeLabels, sceneText } from "../preview";
@@ -14,7 +14,7 @@ import { directions, modes, memoryLabels, tasteLabels, evolutionLabels, negative
 const preview = ref<GenerationPreview>();
 const failed = ref(false);
 const revision = ref(0);
-watch([()=>({...generationRequest(),...(launch.value.control?{poseControl:launch.value.control}:{})}), revision, running], ([request], _, cleanup) => {
+watch([()=>({...generationRequest(),...(launch.value.control?{poseControl:launch.value.control,...(app.status?.features?.premium && quality.premium?{premium:true,enhancement:{profile:quality.profile,policy:quality.policy}}:{})}:{})}), revision, running], ([request], _, cleanup) => {
   const controller = new AbortController();
   const { signal } = controller;
   preview.value = undefined;

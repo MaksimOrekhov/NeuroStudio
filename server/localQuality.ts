@@ -1,3 +1,4 @@
+import {faces,concerns} from "./semanticQuality.ts";
 import sharp from "sharp";
 import {readFile} from "node:fs/promises";
 import {safeImagePath, type CollectionView} from "./collections.ts";
@@ -108,7 +109,11 @@ export async function scan(items:Sample[],load:(i:number)=>Promise<Buffer>){
    if(item.pose && prior.some(p=>p.item.pose===item.pose))
      flag("silhouette","низкая","Повтор постановки и ракурса по данным карты");
    prior.push({item,pixels});
-   reports.push({file:item.file,width,height,flags});
+   if(process.env.NEUROSTUDIO_SEMANTIC_QC==="1"){
+    const detected=await faces(bytes);
+    for(const f of concerns(detected,item.profile,item.head))flag(f.code,f.code==="unknown"?"низкая":"средняя",f.message);
+    reports.push({file:item.file,width,height,flags,faces:detected});
+   }else reports.push({file:item.file,width,height,flags});
   }catch{reports.push({file:item.file,flags:[{code:"decode",confidence:"высокая",message:"Не удалось прочитать PNG целиком"}]});}
  }
  return reports;
@@ -116,8 +121,8 @@ export async function scan(items:Sample[],load:(i:number)=>Promise<Buffer>){
 export type Policy="always"|"skip"|"defer"|"warn";
 export function assess(flags:{code:string}[],policy:Policy){
  const has=(...codes:string[])=>flags.some(f=>codes.includes(f.code));
- const level=has("decode","dimensions")?"Failed":has("blank","edge","panel","exposure","alpha","clone")||
-    (has("high","low")&&has("blur"))?"Review":flags.length?"Warning":"Pass";
+ const level=has("decode","dimensions")?"Failed":has("faces","face-clock","head-shift","blank","edge","panel","exposure","alpha","clone")||
+    (has("high","low")&&has("blur"))?"Review":has("unknown")?"Unknown":flags.length?"Warning":"Pass";
  return {level,skip:level==="Failed"||policy==="defer"&&level!=="Pass"||policy==="skip"&&level==="Review"};
 }
 export async function reviewCollection(root:string,c:CollectionView,base=false){

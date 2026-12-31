@@ -1,3 +1,4 @@
+import {reconcileStaging} from "../src/stagedPrompt.ts";
 import {features} from "../src/features.ts";
 import {assess,reviewCollection,type Policy} from "./localQuality.ts";
 import {writeAtomic as saveQuality} from "../src/persistence.ts";
@@ -205,8 +206,8 @@ function prepareSettings(
       const expected=wall?(poseControl.profile==="mobile"?"wallpaper":"desktop"):"standard";
       if(order || contentMode!=="character" || resolutionProfile!==expected || poseSelection!=="free" || depth!=="off")
         atFrame(0,"Уточните профиль коллекции и отключите текстовый каталог и Depth.");
-      checkControl(catalog(),poseControl,imageModels.models,features().wallpapers,features().research&&features().refined);
       if(wall)poseControl={...poseControl,native:!premium};
+      checkControl(catalog(),poseControl,imageModels.models,features().wallpapers,features().research&&features().refined);
       const scenes=compileScenes(theme??"",{count:imageModels.models.length,composition,collectionFormat});
       poseControl.rows.forEach((r,i)=>{
         const c=r.choice!;
@@ -779,16 +780,24 @@ export class AutopilotRunner {
         plan.resolutionProfile = cfg.resolutionProfile;
       }
       if(control && r.plans.length!==count) atFrame(0,"Неверное число коллекций.");
+      const stagingAudit:unknown[]=[];
       const prepared = maps && control && r.plans.map(plan=>{
         if(plan.frames.length!==frames) atFrame(0,"Неверное число сцен или коллекций.");
         plan.frames.forEach((f,i)=>{
           const s=maps[i].snapshot;
           if(f.frame!==i+1 || f.sceneId!==s.scene.id || f.model!==imageModels.models[i])
             atFrame(i,"План изменил порядок сцен или модель.");
+          const cleaned=reconcileStaging(f.positive,control.profile,s.scene.choice?.x);
+          if(cleaned.changes.length){
+            if(!cleaned.positive)atFrame(i,"Не осталось художественного описания");
+            stagingAudit.push({title:plan.concept.title,frame:f.frame,changes:cleaned.changes});
+            f.positive=cleaned.positive;
+          }
           conflict(s.family,f.positive,i,s.framing!=="full_body");
         });
         return buildJobs(plan,baseGraph,slugify(plan.concept.title),variations,undefined,undefined,this.deps.replaySeeds);
       });
+      if(stagingAudit.length)await writeAtomic(join(batchDir,"staging-audit.json"),JSON.stringify(stagingAudit,null,2));
       if(maps && prepared) {
         const uploaded=new Map<string,string>();
         for(const [i,item] of maps.entries()) {

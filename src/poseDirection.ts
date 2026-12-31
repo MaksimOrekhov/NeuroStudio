@@ -76,6 +76,7 @@ export function direction(s: Control) {
   });
   return {
     ids: s.rows.map(r => r.id), text: `Fixed staging for every collection. Echo each sceneId on its frame only, never in the positive.
+The map already sets scale, placement, head position and limb coordinates. Keep these out of the positive. Describe the surrounding materials and illumination continuously. For a recurring heroine repeat the same compact identity description verbatim in every frame, including adult age, hair color and style, eyes, facial features, build and signature accessories. Separate lighting tint from hair pigment. Keep fabric away from open hands while preserving the pose.
 Use a brief pose cue for visible geometry. Keep load-bearing or gesturing hands available for their intended contact. Fabric may follow the gesture but avoid replacing it with a prop or a grasp. Show distinct knee positions through the drape when relevant. Treat occlusions as such, do not invent extra visible limbs.
 Use the geometry as physical context. Describe visible details naturally, omit invisible body parts, numbers and technical labels.
 Respect compatible brief, gaze and expression. Avoid invented props, habitual fabric grabs, awkward fingers and face markings.

@@ -1,5 +1,6 @@
 import type { ResolvedSettings } from "../../../src/composition";
-import { choose, layout, resolve, supports, type Catalog, type Choice, type Scene, type View } from "./core";
+import { choose, layout, profiles, resolve, supports, type Catalog, type Choice, type Pose, type Scene, type View } from "./core";
+import { fitWallpaper } from "./wallpaper";
 
 import {trialMethod} from "./research";
 export const algorithm = "studio-1";
@@ -23,9 +24,12 @@ export function eligible(v: View, s: Control) {
     /^[a-f0-9]{64}\.png$/.test(v.files[methodOf(s)]);
 }
 export function candidates(pack: Catalog, s: Control) {
+  if (s.trial) {
+    if(pack.version !== 6 || s.native || s.method !== "recommended") return [];
+    return pack.poses.map(p=>({...p,views:p.views.filter(v=>
+      supports(v,s.profile)&&!!trialMethod(p.id,p.revision,v,s.profile))})).filter(p=>p.views.length);
+  }
   if (s.profile !== "portrait" && s.profile !== "landscape") return [];
-  if(s.trial&&pack.version===6)return pack.poses.map(p=>({...p,views:p.views.filter(v=>
-    supports(v,s.profile)&&!!trialMethod(p.id,p.revision,v,s.profile))})).filter(p=>p.views.length);
   return pack.poses.filter(p => p.art === "accepted" && p.views.some(v => eligible(v, s)));
 }
 // A lock protects the choice. It does not change the provenance of that choice.
@@ -76,7 +80,8 @@ export function checkControl(pack: Catalog, s: Control, models: readonly string[
     if (!view.formats.includes(s.profile)) return atFrame(i, "Ракурс не поддерживает выбранный формат.");
     if (c.mirror && !view.mirror) return atFrame(i, "Ракурс нельзя отражать.");
     const item = resolve(pack, c);
-    if (!item || typeof c.profile !== "string" || (c.profile!=="mobile" && c.top !== 0) || !/^[a-f0-9]{64}\.png$/.test(item.v.files[methodOf(s)]))
+    const adapter = s.trial && row.origin==="auto" ? trialMethod(pose.id,pose.revision,view,s.profile) : methodOf(s);
+    if (!item || typeof c.profile !== "string" || (c.profile!=="mobile" && c.top !== 0) || !adapter || !/^[a-f0-9]{64}\.png$/.test(item.v.files[adapter]))
       return atFrame(i, "Проверьте ревизию, ракурс, карту, формат, зеркало и кадрирование.");
     const { p, v } = item;
     // The pre-R1 Manual contract did not have an origin. Never infer Auto from display text.
@@ -89,7 +94,11 @@ export function checkControl(pack: Catalog, s: Control, models: readonly string[
         !Number.isSafeInteger(row.selectionSeed) || row.selectionSeed! < 0))
       atFrame(i, "Подберите позы заново для текущей версии алгоритма.");
     if (automatic) {
-      if (s.profile==="mobile" || s.profile==="desktop" || (s.trial?!trialMethod(p.id,p.revision,v,s.profile):p.art !== "accepted" || !eligible(v, s)) || layout(v, c).corners.some(pair => pair.some(x => x < 0 || x > 1)) || c.zoom !== 1 || c.x || c.y || c.mirror)
+      const wallpaper = s.profile==="mobile" || s.profile==="desktop";
+      const expected = automaticChoice(pack,p,v,s.profile);
+      if ((wallpaper && (!s.trial || s.native)) || (!s.trial && (p.art !== "accepted" || !eligible(v,s))) ||
+          layout(v,c).corners.some(pair=>pair.some(x=>x<0 || x>1)) ||
+          c.zoom!==expected.zoom || c.x!==expected.x || c.y!==expected.y || c.top!==expected.top || c.mirror)
         atFrame(i, "Нет допуска Auto для этой позы, композиции или ракурса.");
       if (!row.locked && used.has(p.id) && !s.repeats) atFrame(i, "Разрешите повторы или выберите другую позу.");
       used.add(p.id);
@@ -130,9 +139,68 @@ const clusters = [
 export function relatedPose(a: string, b?: string) {
   return !!b && (a===b || clusters.some(group=>group.includes(a) && group.includes(b)));
 }
+function automaticChoice(pack: Catalog, p: Pose, v: View, profile: Control["profile"]) {
+  const c = choose(pack,p,profile,v);
+  if (profile==="mobile") {
+    const fit=fitWallpaper(v,c);
+    return {...fit,zoom:Math.min(.88,fit.zoom)};
+  }
+  if (profile!=="desktop") return c;
+  if (p.category==="lying") return fitWallpaper(v,c,{placement:"center"});
+  // Steeper reductions left feet at the edge and duplicated the doorway
+  // figure in a paired trial. Keep the larger map and flag it for review.
+  c.x=p.id==="doorway" ? -.17 : p.id==="wall-rest" ? .15 : 0;
+  c.zoom=.94;
+  return fitWallpaper(v,c,{pinned:{x:true,zoom:true}});
+}
+// Compare the projected figure in source pixels, relative to its longest
+// dimension. Measure direct and reflected poses so a mirror is not novelty.
+export function projectionSimilarity(a: View, b: View) {
+  function normalized(v: View) {
+    const [w,h]=profiles[v.default].control;
+    const [l,t,r,d]=v.projection.margins;
+    const width=w*(1-l-r), height=h*(1-t-d), unit=Math.max(width,height);
+    const coords=(name:string) => {
+      const joint=v.projection.landmarks[name];
+      return joint && [((joint[0]-l)*w-width/2)/unit, ((joint[1]-t)*h-height/2)/unit];
+    };
+    return {coords, aspect: (width-height)/unit};
+  }
+  const first=normalized(a), second=normalized(b);
+  const compare=(mirror:boolean) => {
+    let distance=0, count=0;
+    for (const key of ["head","wrist.L","wrist.R","foot.L","foot.R"]) {
+      const left=first.coords(key);
+      const right=second.coords(mirror?key.replace(/\.[LR]$/,s=>s===".L"?".R":".L"):key);
+      if (!left || !right) continue;
+      distance+=Math.hypot(left[0]-(mirror?-1:1)*right[0],left[1]-right[1]);
+      count++;
+    }
+    if (count<3) return 0;
+    const delta=distance/count+Math.abs(first.aspect-second.aspect)*.15;
+    return Math.max(0,1-5*delta);
+  };
+  return Math.max(compare(false),compare(true));
+}
+function contextScore(p: Pose, theme: string) {
+  const wall=/wall|стен|колонн|двер/iu.test(theme);
+  const seat=/диван|скамь|кресл|стул|bench|chair|sofa|couch/iu.test(theme);
+  const skirt=/long (dress|skirt)|gown|платье в пол|длинн.{0,8}(юбк|плать)/iu.test(theme);
+  const object=/букет|зонт|сумк|bouquet|umbrella|handbag/iu.test(theme);
+  const shoes=/boot|heel|shoe|обув|туфл|сапог|каблук/iu.test(theme);
+  const portrait=/eyes|smile|expression|глаза|улыбк|выражени/iu.test(theme);
+  const hands=p.hands??"";
+  return Number(wall && p.category==="wall")*.65 + Number(seat && p.category==="chair")*.65
+    - Number(skirt && ["kneeling","motion","floor"].includes(p.category))*.55
+    - Number(skirt && /waist|hip|sweep|thigh/i.test(hands))*.4
+    - Number(object && /both palms|both hands|folded|supporting|palms behind/i.test(hands))*.55
+    - Number(shoes && ["kneeling","lying"].includes(p.category))*.5
+    + Number(portrait && p.category==="portrait")*.4;
+}
 export function selectSeries(pack: Catalog, s: Control, models: readonly string[], theme = "", history: RecentPose[] = [], requirements: ResolvedSettings[] = [], favorites:readonly string[] = []) {
   const rows = allocate(pack,s,models,theme,history,requirements,candidates(pack,s),v=>!!s.trial||eligible(v,s),favorites);
-  checkControl(pack, { ...s, mode: seriesMode(rows), rows }, models,false,!!s.trial);
+  // The trusted backend separately checks the actual feature flags.
+  checkControl(pack, { ...s, mode: seriesMode(rows), rows }, models,!!s.trial,!!s.trial);
   return rows;
 }
 
@@ -153,7 +221,11 @@ function allocate(pack: Catalog,s: Control,models:readonly string[],theme:string
   const used = new Set(fixed.map(r => r.choice?.pose));
   const angles = new Set(fixed.map(r => resolve(pack, r.choice)?.v.angles[0]));
   const families = new Set(fixed.map(r => resolve(pack, r.choice)?.p.category));
-  // Allocate scarce positions first, then choose cameras independently.
+  const picked = fixed.flatMap(row=> {
+    const entry=resolve(pack,row.choice);
+    return entry?[entry]:[];
+  });
+  // Allocate scarce positions first, ranking only views that survived the hard filters.
   const open = rows.flatMap((r, i) => {
     const req = requirements[i];
     const compatible = pool.filter(p => fitsFamily(p.category, req?.pose) &&
@@ -161,20 +233,24 @@ function allocate(pack: Catalog,s: Control,models:readonly string[],theme:string
       !req?.excludedCrops?.includes("full_body"));
     return r.locked ? [] : [{ r, i, compatible }];
   }).sort((a, b) => a.compatible.length - b.compatible.length);
-  const selected = open.map(({ r, i, compatible }) => {
+  for (const { r, i, compatible } of open) {
     if (models[i] !== model) atFrame(i, "Для Auto нужен Crimson Oath v0.3.");
     const fresh = compatible.filter(p => !used.has(p.id));
     const options = fresh.length ? fresh : s.repeats ? compatible : [];
     if (!options.length) atFrame(i, "Недостаточно поз. Доступно " + compatible.length + ". Выберите Manual или Free" + (compatible.length ? " либо разрешите повторы." : "."));
-    const score = (p: typeof pool[number]) => {
+    const rank = (p: Pose, v: View) => {
+      const similar=s.trial ? Math.max(0,...picked.map(item=>projectionSimilarity(v,item.v))) : 0;
+      const sameDirection=s.trial ? picked.filter(item=>Math.sign(item.v.angles[0])===Math.sign(v.angles[0])).length : 0;
+      return tie(s.seed + ":" + i + ":" + p.id + ":" + v.id) - (angles.has(v.angles[0]) ? 2 : 0)
+        - v.projection.warnings.length * .3 + (v.id === p.recommended ? 0.2 : 0)
+        - similar*2 - sameDirection*.2;
+    };
+    const score = (p: typeof pool[number], v: View) => {
       const recent = history.slice(0, 16).filter(h => h.pose === p.id);
-      // Only influence ranking. A mention of clothes or props is not a hard constraint.
-      const support=/wall|стен|колонн|двер/iu.test(theme)&&/wall|vertical/i.test(p.support);
-      const skirt=/long (dress|skirt)|платье в пол|длинн.{0,6}юбк/iu.test(theme);
-      const object=/букет|зонт|сумк|bouquet|umbrella|handbag/iu.test(theme);
-      const soft=s.trial?Number(support)*.6+Number(favorites.includes(p.id))*.3
-        -Number(skirt&&/kneel|dynamic|running/i.test(p.category))*.55
-        -Number(object&&/both palms|both hands|folded/i.test(p.hands??""))*.55:0;
+      const confirmed=s.profile==="portrait" && ["standing-raised","seated-cross","wall-rest","rest-stop"].includes(p.id);
+      const soft=s.trial ? contextScore(p,theme)+Number(favorites.includes(p.id))*.3 + Number(confirmed)*.45
+        + rank(p,v)*.5 - picked.filter(item=>item.p.id===p.id).length*2
+        - Number(picked.at(-1)?.p.id===p.id)*3 : 0;
       return soft + tie(s.seed + ":" + i + ":" + p.id) - recent.length * 1.4
         - ([...used].some(id=>relatedPose(p.id,id)) ? 4 : 0)
         - history.slice(0,4).filter(h=>h.pose!==p.id && relatedPose(p.id,h.pose)).length * .6
@@ -183,21 +259,21 @@ function allocate(pack: Catalog,s: Control,models:readonly string[],theme:string
         - (families.has(p.category) ? 2 : 0) - (r.choice?.pose === p.id ? 1 : 0)
         + (themes[p.category]?.test(theme) ? 1.2 : 0);
     };
-    const p = options.sort((a, b) => score(b) - score(a))[0];
+    const {p,v}=options.map(p=>{
+      const v=p.views.filter(allowed).sort((a,b)=>rank(p,b)-rank(p,a))[0];
+      return {p,v,score:score(p,v)};
+    }).sort((a,b)=>b.score-a.score)[0];
     const repeat = used.has(p.id);
     used.add(p.id); families.add(p.category);
-    return { i, p, repeat };
-  });
-  for (const { i, p, repeat } of selected) {
-    const rank = (v: View) => tie(s.seed + ":" + i + ":" + p.id + ":" + v.id) - (angles.has(v.angles[0]) ? 2 : 0)
-      - v.projection.warnings.length * .3 + (v.id === p.recommended ? 0.2 : 0);
-    const v = p.views.filter(allowed).sort((a, b) => rank(b) - rank(a))[0];
+    picked.push({p,v});
     const reason = [repeat ? "Повтор разрешён" : "Новая поза в серии",
     !angles.has(v.angles[0]) ? "новый угол" : "совместимый угол",
     themes[p.category]?.test(theme) ? "по теме" : "",
+    s.trial && s.profile==="desktop" && p.category!=="lying"
+      ? "Экспериментально. Проверьте обувь у панели задач" + (p.id==="doorway" ? " и повтор фигуры" : "") : "",
     s.trial&&favorites.includes(p.id)?"из избранного":"",
     history.slice(0, 16).some(h => h.pose === p.id) ? "уже использована недавно" : ""].filter(Boolean).join(" · ");
-    rows[i] = { id: rows[i].id, locked: false, origin: "auto", selectionSeed: s.seed, choice: choose(pack, p, s.profile, v), reason };
+    rows[i] = { id: rows[i].id, locked: false, origin: "auto", selectionSeed: s.seed, choice: automaticChoice(pack,p,v,s.profile), reason };
     angles.add(v.angles[0]);
   }
   return rows;

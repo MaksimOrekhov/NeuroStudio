@@ -22,6 +22,7 @@ const mode = computed(() =>
     </select>
     <button class="btn ps-open" type="button" :disabled="studio.conflict" :aria-pressed="activeMode==='manual'" @click="openSeries">Manual · {{manualCount}}/{{saved.draft.count}}</button>
     <label v-if="app.status?.features?.research && app.status.features.refined"><input type="checkbox" v-model="trial" @change="trial && (saved.method='recommended')">Исследовательский Auto · {{available}}</label>
+    <label v-if="trial && !launch.control && app.status?.features?.premium && (target==='mobile'||target==='desktop')"><input type="checkbox" v-model="quality.premium">Premium ×2 для подбора обоев</label>
     <button class="btn ps-auto" type="button" :disabled="studio.conflict || saved.draft.scenes.slice(0,Math.min(form.frames,saved.draft.count)).every(r=>r.locked)" :aria-pressed="activeMode==='auto' || activeMode==='mixed'" @click="fill">{{activeMode==='mixed' || (activeMode==='free' && saved.draft.scenes.slice(0,Math.min(form.frames,saved.draft.count)).some(r=>r.locked))?'Mixed':'Auto 3D'}} · {{available}}</button>
     <details><summary>Параметры</summary>
       <select aria-label="Метод управления" :value="saved.method||'recommended'" @change="saved.method=($event.target as HTMLSelectElement).value as typeof saved.method">

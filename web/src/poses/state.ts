@@ -1,7 +1,7 @@
 import { computed, reactive, ref, watch, shallowRef } from "vue";
 import { resolveComposition } from "../../../src/composition";
 import { seriesMode, migrateOrigins, algorithm, candidates, checkControl, selectSeries, type Control, type RecentPose } from "./control";
-import { app, order, form, go, guardPoseEditor, assigned, ui, toast } from "../store";
+import { quality, app, order, form, go, guardPoseEditor, assigned, ui, toast } from "../store";
 import {
   blank,
   copy,
@@ -362,7 +362,9 @@ export function fill(){
   const mode=s.rows.some(r=>r.locked)?"mixed":"auto";
   try {
     if(d.count!==form.frames && (d.count<form.frames || confirmed.value!==stamp.value)) throw Error("Согласуйте число кадров до подбора. Остальные назначения сохранятся.");
-    if(target.value==="mobile"||target.value==="desktop") throw Error("Только примерка. Выберите формат X.");
+    if((target.value==="mobile"||target.value==="desktop") &&
+       !(s.trial && app.status?.features?.research && app.status.features.wallpapers && app.status.features.premium && quality.premium))
+      throw Error("Для подбора обоев включите исследовательский Auto и Premium ×2.");
     if(s.rows.every(r=>r.locked)) throw Error("Все активные кадры закреплены. Открепите нужные в серии.");
     const rows=selectSeries(pack.value,{...s,mode,seed,algorithm,repeats:!!saved.repeats},assigned.value.slice(0,n),form.theme,history.value,resolveComposition(form,n),saved.stars);
     const next={...d,scenes:[...rows,...d.scenes.slice(n)],seed,generation:d.generation+1};
@@ -384,6 +386,8 @@ export const launch=computed<{error?:string;control?:Control;warning?:string}>((
   if(failure.value || !pack.value.id) return {error:failure.value || "Проверка каталога…"};
   const control=request(saved.draft,form.frames);
   try {
+    if(control.trial && (control.profile==="mobile"||control.profile==="desktop") && !quality.premium)
+      return {error:"Для исследовательского Auto на обоях нужен Premium ×2."};
     checkControl(pack.value,control,assigned.value,app.status?.features?.wallpapers,app.status?.features?.research);
     const review=control.rows.flatMap((r,i)=>{
       const {p,v}=resolve(pack.value,r.choice)!;
