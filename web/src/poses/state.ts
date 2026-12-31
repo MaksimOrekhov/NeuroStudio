@@ -364,7 +364,7 @@ export function fill(){
     if(d.count!==form.frames && (d.count<form.frames || confirmed.value!==stamp.value)) throw Error("Согласуйте число кадров до подбора. Остальные назначения сохранятся.");
     if(target.value==="mobile"||target.value==="desktop") throw Error("Только примерка. Выберите формат X.");
     if(s.rows.every(r=>r.locked)) throw Error("Все активные кадры закреплены. Открепите нужные в серии.");
-    const rows=selectSeries(pack.value,{...s,mode,seed,algorithm,repeats:!!saved.repeats},assigned.value.slice(0,n),form.theme,history.value,resolveComposition(form,n));
+    const rows=selectSeries(pack.value,{...s,mode,seed,algorithm,repeats:!!saved.repeats},assigned.value.slice(0,n),form.theme,history.value,resolveComposition(form,n),saved.stars);
     const next={...d,scenes:[...rows,...d.scenes.slice(n)],seed,generation:d.generation+1};
     if(studio.work) studio.work=next;
     else {

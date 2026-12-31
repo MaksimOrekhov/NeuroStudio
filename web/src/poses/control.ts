@@ -130,8 +130,8 @@ const clusters = [
 export function relatedPose(a: string, b?: string) {
   return !!b && (a===b || clusters.some(group=>group.includes(a) && group.includes(b)));
 }
-export function selectSeries(pack: Catalog, s: Control, models: readonly string[], theme = "", history: RecentPose[] = [], requirements: ResolvedSettings[] = []) {
-  const rows = allocate(pack,s,models,theme,history,requirements,candidates(pack,s),v=>!!s.trial||eligible(v,s));
+export function selectSeries(pack: Catalog, s: Control, models: readonly string[], theme = "", history: RecentPose[] = [], requirements: ResolvedSettings[] = [], favorites:readonly string[] = []) {
+  const rows = allocate(pack,s,models,theme,history,requirements,candidates(pack,s),v=>!!s.trial||eligible(v,s),favorites);
   checkControl(pack, { ...s, mode: seriesMode(rows), rows }, models,false,!!s.trial);
   return rows;
 }
@@ -147,7 +147,7 @@ export function simulateSeries(pack: Catalog, s: Control, models: readonly strin
   }));
 }
 function allocate(pack: Catalog,s: Control,models:readonly string[],theme:string,history:RecentPose[],
- requirements:ResolvedSettings[],pool:Catalog["poses"],allowed:(v:View)=>boolean){
+ requirements:ResolvedSettings[],pool:Catalog["poses"],allowed:(v:View)=>boolean,favorites:readonly string[]=[]){
   const rows = s.rows.slice();
   const fixed = rows.filter(r => r.locked);
   const used = new Set(fixed.map(r => r.choice?.pose));
@@ -168,7 +168,14 @@ function allocate(pack: Catalog,s: Control,models:readonly string[],theme:string
     if (!options.length) atFrame(i, "Недостаточно поз. Доступно " + compatible.length + ". Выберите Manual или Free" + (compatible.length ? " либо разрешите повторы." : "."));
     const score = (p: typeof pool[number]) => {
       const recent = history.slice(0, 16).filter(h => h.pose === p.id);
-      return tie(s.seed + ":" + i + ":" + p.id) - recent.length * 1.4
+      // Only influence ranking. A mention of clothes or props is not a hard constraint.
+      const support=/wall|стен|колонн|двер/iu.test(theme)&&/wall|vertical/i.test(p.support);
+      const skirt=/long (dress|skirt)|платье в пол|длинн.{0,6}юбк/iu.test(theme);
+      const object=/букет|зонт|сумк|bouquet|umbrella|handbag/iu.test(theme);
+      const soft=s.trial?Number(support)*.6+Number(favorites.includes(p.id))*.3
+        -Number(skirt&&/kneel|dynamic|running/i.test(p.category))*.55
+        -Number(object&&/both palms|both hands|folded/i.test(p.hands??""))*.55:0;
+      return soft + tie(s.seed + ":" + i + ":" + p.id) - recent.length * 1.4
         - ([...used].some(id=>relatedPose(p.id,id)) ? 4 : 0)
         - history.slice(0,4).filter(h=>h.pose!==p.id && relatedPose(p.id,h.pose)).length * .6
         - history.slice(0, 8).filter(h => h.family === p.category).length * .45
@@ -188,6 +195,7 @@ function allocate(pack: Catalog,s: Control,models:readonly string[],theme:string
     const reason = [repeat ? "Повтор разрешён" : "Новая поза в серии",
     !angles.has(v.angles[0]) ? "новый угол" : "совместимый угол",
     themes[p.category]?.test(theme) ? "по теме" : "",
+    s.trial&&favorites.includes(p.id)?"из избранного":"",
     history.slice(0, 16).some(h => h.pose === p.id) ? "уже использована недавно" : ""].filter(Boolean).join(" · ");
     rows[i] = { id: rows[i].id, locked: false, origin: "auto", selectionSeed: s.seed, choice: choose(pack, p, s.profile, v), reason };
     angles.add(v.angles[0]);

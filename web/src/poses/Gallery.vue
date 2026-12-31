@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import Examples from "./Examples.vue";
+import {trials} from "./research";
 import {app as hostApp} from "../store";
 import { computed, ref, onMounted, onBeforeUnmount, watch, nextTick } from "vue";
 import {
@@ -88,6 +89,7 @@ const order = [
 const reviewFilter = ref("");
 function reviewMatch(v: Pose["views"][number]) {
   switch (reviewFilter.value) {
+    case "trial": return v.geometry==="Ready"&&trials.some(([, , ,method,sha])=>v.files[method]===sha);
     case "ready": return v.geometry === "Ready";
     case "review": return v.geometry === "Review";
     case "approved": return v.art === "accepted";
@@ -228,6 +230,7 @@ watch(
         >
         <label v-if="pack.version>=5">Проверка<select v-model="reviewFilter">
           <option value="">Все ракурсы</option>
+          <option v-if="hostApp.status?.features?.research && pack.version===6" value="trial">Кандидат Auto 3D</option>
           <option value="ready">Геометрия проверена</option>
           <option value="review">Проверить геометрию</option>
           <option value="tested">Проверены в Anima</option>
@@ -311,6 +314,7 @@ watch(
           {{ selected.p.art === "accepted" && selected.v.art === "accepted" ? "Принято" : "На ревью" }} · Anima
           {{ selected.v.anima ? "есть опыт" : "без проверки" }} · {{ autoEligible ? "Ракурс допущен к Auto" : "Auto недоступен" }}
         </p>
+        <p v-if="hostApp.status?.features?.research && pack.version===6 && trials.some(t=>selected?.v.files[t[3]]===t[4])">Кандидат исследовательского Auto. Требуется художественное ревью.</p>
         <p v-if="selected.v.projection.warnings.length">
           {{ selected.v.projection.warnings.map(warning).join(" · ") }}
         </p>
