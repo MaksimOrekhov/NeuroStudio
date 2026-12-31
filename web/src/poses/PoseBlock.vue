@@ -52,7 +52,7 @@ const mode = computed(() =>
 <style scoped>
 .live select {width:auto; font-size:13px; padding:5px;}
 .live summary {cursor:pointer;font-size:13px}
-.live small {flex-basis:100%}
+.ps-block.live small {flex-basis:100%}
 .ps-block {
   display: flex;
   align-items: center;

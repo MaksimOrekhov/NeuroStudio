@@ -114,8 +114,35 @@ export function fitsFamily(family: string, pose = "") {
   if (/^standing/.test(match)) return ["standing", "portrait", "wall"].includes(family);
   return true;
 }
+// Soft preferences only. Manual locks and brief constraints take precedence.
+const clusters = [
+  ["standing-raised","morning-stretch","afterglow"],
+  ["weight-shift","quiet-resolve","last-light"],
+  ["graceful-gesture","scent-of-spring","silent-wish","under-the-moon"],
+  ["balcony","invitation","side-seat"], ["windblown","side-saddle","rest-stop"],
+  ["doorway","street-light","slow-farewell"], ["prone-rest","poolside"]
+];
+export function relatedPose(a: string, b?: string) {
+  return !!b && (a===b || clusters.some(group=>group.includes(a) && group.includes(b)));
+}
 export function selectSeries(pack: Catalog, s: Control, models: readonly string[], theme = "", history: RecentPose[] = [], requirements: ResolvedSettings[] = []) {
-  const pool = candidates(pack, s);
+  const rows = allocate(pack,s,models,theme,history,requirements,candidates(pack,s),v=>eligible(v,s));
+  checkControl(pack, { ...s, mode: seriesMode(rows), rows }, models);
+  return rows;
+}
+
+// Offline review only. Never return an executable Control or change acceptance.
+export function simulateSeries(pack: Catalog, s: Control, models: readonly string[], shortlist: string[]) {
+  const keys=new Set(shortlist);
+  const pool=pack.poses.map(p=>({...p,views:p.views.filter(v=>
+    keys.has(p.id+"/"+v.id) && v.geometry==="Ready" && supports(v,s.profile)
+  )})).filter(p=>p.views.length);
+  return allocate(pack,s,models,"",[],[],pool,()=>true).map(r=>({
+    pose:r.choice!.pose,view:r.choice!.view,locked:r.locked
+  }));
+}
+function allocate(pack: Catalog,s: Control,models:readonly string[],theme:string,history:RecentPose[],
+ requirements:ResolvedSettings[],pool:Catalog["poses"],allowed:(v:View)=>boolean){
   const rows = s.rows.slice();
   const fixed = rows.filter(r => r.locked);
   const used = new Set(fixed.map(r => r.choice?.pose));
@@ -137,6 +164,8 @@ export function selectSeries(pack: Catalog, s: Control, models: readonly string[
     const score = (p: typeof pool[number]) => {
       const recent = history.slice(0, 16).filter(h => h.pose === p.id);
       return tie(s.seed + ":" + i + ":" + p.id) - recent.length * 1.4
+        - ([...used].some(id=>relatedPose(p.id,id)) ? 4 : 0)
+        - history.slice(0,4).filter(h=>h.pose!==p.id && relatedPose(p.id,h.pose)).length * .6
         - history.slice(0, 8).filter(h => h.family === p.category).length * .45
         + recent.reduce((a, h) => a + ((h.rating ?? 3) - 3) * .12, 0)
         - (families.has(p.category) ? 2 : 0) - (r.choice?.pose === p.id ? 1 : 0)
@@ -150,7 +179,7 @@ export function selectSeries(pack: Catalog, s: Control, models: readonly string[
   for (const { i, p, repeat } of selected) {
     const rank = (v: View) => tie(s.seed + ":" + i + ":" + p.id + ":" + v.id) - (angles.has(v.angles[0]) ? 2 : 0)
       - v.projection.warnings.length * .3 + (v.id === p.recommended ? 0.2 : 0);
-    const v = p.views.filter(v => eligible(v, s)).sort((a, b) => rank(b) - rank(a))[0];
+    const v = p.views.filter(allowed).sort((a, b) => rank(b) - rank(a))[0];
     const reason = [repeat ? "Повтор разрешён" : "Новая поза в серии",
     !angles.has(v.angles[0]) ? "новый угол" : "совместимый угол",
     themes[p.category]?.test(theme) ? "по теме" : "",
@@ -158,7 +187,6 @@ export function selectSeries(pack: Catalog, s: Control, models: readonly string[
     rows[i] = { id: rows[i].id, locked: false, origin: "auto", selectionSeed: s.seed, choice: choose(pack, p, s.profile, v), reason };
     angles.add(v.angles[0]);
   }
-  checkControl(pack, { ...s, mode: seriesMode(rows), rows }, models);
   return rows;
 }
 export function visible(v: View, c: Choice) {

@@ -2,7 +2,7 @@
 import {app,quality} from "../store";
 import { computed, ref } from "vue";
 import { enabled, studio as s, editing, apply, back, target, pack, broken, url } from "./state";
-import { profiles, matches, preferred, setView, crop, choose, title, warnings, type Profile, type Pose } from "./core";
+import { desktopPosition, profiles, matches, preferred, setView, crop, choose, title, warnings, type Profile, type Pose } from "./core";
 import Icon from "./Icon.vue";
 import Print from "./Print.vue";
 import Angles from "./Angles.vue";
@@ -12,7 +12,8 @@ const query = ref(""),
   zoom = ref(100),
   home = ref(false),
   clock = ref(true),
-  narrow = ref(false),
+  screenRatio = ref(16),
+  narrow = computed(()=>screenRatio.value>16),
   guides = ref(true),
   kind = ref("full"),
   notice = ref("");
@@ -23,7 +24,7 @@ const poses = computed(() =>
   ),
 );
 const mobile = computed(() => c.value.profile === "mobile");
-const alert = computed(() => warnings(view.value, c.value, mobile.value && narrow.value, clock.value));
+const alert = computed(() => warnings(view.value, c.value, mobile.value && screenRatio.value, clock.value));
 const mismatch = computed(() => !!s.work && c.value.profile !== target.value);
 function change(id: Profile) {
   if (!view.value.formats.includes(id)) {
@@ -121,8 +122,7 @@ function move(e: PointerEvent) {
           @lostpointercapture="drag = null"
         >
           <Print :view="view" :choice="c" :kind="kind" />
-          <div v-if="mobile && guides" class="safe" :class="{ narrow }"></div>
-          <div v-if="mobile && narrow && !guides" class="safe narrow"></div>
+          <div v-if="mobile && narrow" class="safe narrow" :style="{insetInline: (1-16/screenRatio)*50+'%'}"></div>
           <div v-if="mobile && home" class="home-preview"><i v-for="i in 8" :key="i"></i></div>
           <div v-if="mobile && clock" class="clock">09:41</div>
           <div v-if="mobile && guides" class="guide" :style="{ top: c.top * 100 + '%' }"></div>
@@ -174,16 +174,22 @@ function move(e: PointerEvent) {
           <button @click="crop(view, c, 3)">Портрет</button>
           <button v-if="mobile" title="Рекомендуемая композиция Mobile" @click="c.top = .25; crop(view, c, 1.52)">Mobile · 25%</button>
         </div>
+        <template v-if="c.profile==='desktop' && app.status?.features?.wallpapers">
+          <div class="segments" aria-label="Расположение на рабочем столе">
+            <button v-for="(x,i) in [-.20,0,.20]" :key="i" :aria-pressed="Math.sign(c.x)===Math.sign(x)" @click="desktopPosition(view,c,x)">{{['Слева','Центр','Справа'][i]}}</button>
+          </div>
+          <small v-if="Math.abs(c.x)>.15">Для боковой композиции лучше проверить Premium. При нативном QHD возможны лишние конечности.</small>
+        </template>
         <template v-if="mobile">
           <div class="segments" v-if="app.status?.features?.wallpapers">
             <button v-for="preset in ['Clean','Lock','Home']" :key="preset" :aria-pressed="preset===(home?'Home':clock?'Lock':'Clean')" @click="home=preset==='Home';clock=preset==='Lock';guides=false">{{preset}}</button>
           </div>
+          <small v-if="c.zoom>1.8 && clock">Для портрета проверьте волосы и глаза под часами. Примерьте отступ 30%.</small>
           <label class="ps-row"
             >Зона часов<span class="ps-flex" /><input type="checkbox" class="switch" v-model="clock" @change="home=false"
           /></label>
           <div class="segments">
-            <button :aria-pressed="!narrow" @click="narrow = false">9:16</button
-            ><button :aria-pressed="narrow" @click="narrow = true">9:19.5</button>
+            <button v-for="ratio in [16,19.5,20]" :key="ratio" :aria-pressed="screenRatio===ratio" @click="screenRatio=ratio">9:{{ratio}}</button>
           </div>
           <div class="segments presets" aria-label="Свободное пространство сверху">
             <button v-for="(label, i) in ['Компактный', 'Стандартный', 'Свободный', 'Увеличенный']"
@@ -202,7 +208,7 @@ function move(e: PointerEvent) {
             />{{ Math.round(c.top * 100) }}%</label
           >
         </template>
-        <div v-if="c.profile === 'desktop'" class="segments">
+        <div v-if="c.profile === 'desktop' && !app.status?.features?.wallpapers" class="segments">
           <button v-for="(label, i) in ['Слева', 'Центр', 'Справа']" :key="label"
             :aria-pressed="c.x === (i - 1) * .23" @click="center((i - 1) * .23)">{{ label }}</button>
         </div>

@@ -31,7 +31,8 @@ const preview = ref({ pose: "", index: 0 });
 function indexFor(p: Pose) {
   if (preview.value.pose === p.id) return preview.value.index;
   const preferred = s.angle || (s.selection?.pose === p.id ? s.selection.view : p.recommended);
-  return Math.max(0, p.views.findIndex(v => v.id === preferred));
+  const match=p.views.findIndex(v=>v.id===preferred && reviewMatch(v));
+  return match>=0 ? match : Math.max(0,p.views.findIndex(reviewMatch));
 }
 function step(p: Pose, by: number) {
   preview.value = { pose: p.id, index: (indexFor(p) + by + p.views.length) % p.views.length };
@@ -84,6 +85,17 @@ const order = [
   "side-seat",
   "dreaming",
 ];
+const reviewFilter = ref("");
+function reviewMatch(v: Pose["views"][number]) {
+  switch (reviewFilter.value) {
+    case "ready": return v.geometry === "Ready";
+    case "review": return v.geometry === "Review";
+    case "approved": return v.art === "accepted";
+    case "experimental": return v.art === "experimental";
+    case "tested": return v.anima;
+    default: return true;
+  }
+}
 const results = computed(() =>
   pack.value.poses
     .filter(
@@ -93,7 +105,7 @@ const results = computed(() =>
         p.views.some(
           (v) =>
             (!s.profile || v.formats.includes(s.profile)) &&
-            (!s.angle || v.id === s.angle) &&
+            reviewMatch(v) && (!s.angle || v.id === s.angle) &&
             (!s.compatible || compatible(v)),
         ),
     )
@@ -106,11 +118,12 @@ const results = computed(() =>
     ),
 );
 function reset() {
+  reviewFilter.value = "";
   Object.assign(s, { query: "", group: "all", angle: "", profile: "", compatible: false, crop: "" });
 }
 function pick(p: Pose) {
   select(p);
-  const match = p.views.find(
+  const match = [...p.views].sort((a,b)=>Number(b.id===p.recommended)-Number(a.id===p.recommended)).find(
     (v) =>
       (!s.angle || s.angle === v.id) &&
       (!s.profile || v.formats.includes(s.profile)) &&
@@ -127,7 +140,7 @@ function pick(p: Pose) {
 const candidates = computed(() => results.value.flatMap(p => p.views.flatMap(v => {
   const profile = s.work ? target.value : (s.profile as keyof typeof profiles || target.value);
   if ((s.profile && s.profile !== profile) || (s.angle && v.id !== s.angle) ||
-      !supports(v, profile) || broken.has(url(v, "full"))) return [];
+      !reviewMatch(v) || !supports(v, profile) || broken.has(url(v, "full"))) return [];
   return [{ p, v, profile }];
 })));
 function random() {
@@ -146,7 +159,7 @@ onBeforeUnmount(() => {
   if (grid.value) s.grid = grid.value.scrollTop;
 });
 watch(
-  () => [s.query, s.group, s.angle, s.profile, s.sort, s.crop, s.compatible],
+  () => [reviewFilter.value,s.query, s.group, s.angle, s.profile, s.sort, s.crop, s.compatible],
   () => {
     if (grid.value) grid.value.scrollTop = 0;
   },
@@ -213,6 +226,14 @@ watch(
             <option value="portrait">Портрет</option>
           </select></label
         >
+        <label v-if="pack.version>=5">Проверка<select v-model="reviewFilter">
+          <option value="">Все ракурсы</option>
+          <option value="ready">Геометрия проверена</option>
+          <option value="review">Проверить геометрию</option>
+          <option value="tested">Проверены в Anima</option>
+          <option value="approved">Приняты владельцем</option>
+          <option value="experimental">На ревью</option>
+        </select></label>
         <label><input type="checkbox" v-model="s.compatible" /> Подходит для {{ profiles[target].name }}</label>
         <button class="btn" @click="reset">Сбросить</button>
       </details>
@@ -229,8 +250,8 @@ watch(
           <Print :view="p.views[indexFor(p)]" kind="card" />
           <span class="ps-row ps-caption"
             ><span>{{ title(p) }}</span
-            ><small :title="p.views[0].geometry === 'Review' ? 'Требует проверки' : 'Геометрия проверена'"
-              >{{ p.views[0].geometry === "Review" ? "· " : "" }}{{ p.views.length }}</small
+            ><small :title="p.views[indexFor(p)].geometry === 'Review' ? 'Требует проверки' : 'Геометрия проверена'"
+              >{{ p.views[indexFor(p)].geometry === "Review" ? "· " : "" }}{{ p.views.length }}</small
             ></span
           >
         </button>

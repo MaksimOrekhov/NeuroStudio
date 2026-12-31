@@ -209,9 +209,9 @@ export function choose(pack: Catalog, p: Pose, profile?: Profile, view?: View, p
   };
   return c;
 }
-// v5 appends candidates without modifying v4. Never substitute a different revision.
+// Never silently substitute a new rig or camera when changing libraries.
 export function upgrade(pack: Catalog, c?: Choice) {
-  if (!c || !((pack.version===4 && [3,5].includes(c.version)) || (pack.version===5 && [3,4].includes(c.version))) || pack.id !== "studio-pilot") return false;
+  if (!c || pack.version===c.version || ![4,5,6].includes(pack.version) || ![3,4,5,6].includes(c.version) || pack.id !== "studio-pilot") return false;
   if (!resolve(pack, { ...c, version: pack.version })) return false;
   c.version = pack.version;
   return true;
@@ -297,9 +297,17 @@ export function crop(v: View, c: Choice, zoom: number) {
   const { corners } = layout(v, c);
   c.y = Math.min(1, Math.max(-1, .055 - corners[0][1]));
 }
-export function warnings(v: View, c: Choice, narrow: boolean, clock = true) {
+export function desktopPosition(v: View, c: Choice, x: number) {
+  // Leave room for shoes and hair. Bound the offset for wide reclining shots.
+  c.y = 0;
+  c.zoom = .94;
+  const [a,b] = layout(v,c).corners;
+  const limit = Math.max(0, .45-Math.abs(b[0]-a[0])/2);
+  c.x = Math.min(limit, Math.max(-limit, x));
+}
+export function warnings(v: View, c: Choice, narrow: boolean | number, clock = true) {
   const { corners, point } = layout(v, c);
-  const edge = narrow ? (1 - 1182 / 1440) / 2 : 0;
+  const edge = typeof narrow==="number" ? (1-16/narrow)/2 : narrow ? (1 - 1182 / 1440) / 2 : 0;
   const outside = ([x, y]: number[]) => x < edge || x > 1 - edge || y < 0 || y > 1;
   const list = new Set<string>();
   if (corners.some(outside)) list.add("Силуэт обрезан");
