@@ -153,6 +153,11 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
       <PoseBlock v-if="!order.active && !scenery" />
       <label v-if="app.status?.features?.premium && launch.control && !order.active && !scenery">
         <select v-model="quality.premium"><option :value="false">Standard</option><option :value="true">Premium ×2 · Lanczos + Anima</option></select>
+        <details v-if="quality.premium"><summary>Профиль и проверка качества</summary>
+          <select v-model="quality.profile" aria-label="Профиль"><option value="balanced">Balanced · 0,22</option><option value="gentle">Gentle · 0,14 для портретов</option></select>
+          <select v-model="quality.policy" aria-label="Контроль качества"><option value="skip">Пропускать серьёзные дефекты</option><option value="defer">Отложить при предупреждении</option><option value="warn">Только предупреждать</option><option value="always">Все исправные PNG</option></select>
+          Отложенные кадры можно улучшить вручную в Library.
+        </details>
         {{ poseProfiles[launch.control.profile][quality.premium || form.resolutionProfile!=="standard"?'output':'control'].join(' × ') }} · {{ quality.premium ? "производная для локального использования" : "оригинал · перед выпуском нужна проверка" }}
       </label>
       <GenerationSummary />

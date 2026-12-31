@@ -1,4 +1,8 @@
 import {features} from "../src/features.ts";
+import {assess,reviewCollection,type Policy} from "./localQuality.ts";
+import {writeAtomic as saveQuality} from "../src/persistence.ts";
+import {join as qcPath} from "node:path";
+import {settings as profileSettings,type Profile} from "./premiumGroups.ts";
 import { improve,qualityEnabled } from "./premium.ts";
 import {readCollection} from "./collections.ts";
 import type { GenerationPreview } from "../src/generationPreview.ts";
@@ -128,6 +132,7 @@ const idle = (): RunState => ({ status: "idle", done: 0, total: MAX_FRAMES, coll
 /** Everything a run needs, validated once at start and frozen: later changes to the request or the UI form cannot affect it. */
 export interface RunSettings {
   premium?:boolean;
+  enhancement?:{profile:Profile;policy:Policy};
   poseControl?:Control;
   contentMode?: ContentMode;
   enhanced?: boolean;
@@ -185,6 +190,7 @@ function prepareSettings(
   contentMode: ContentMode = "character",
   poseControl?:Control,
   premium=false,
+  enhancement?:{profile:Profile;policy:Policy},
 ) {
   if (parseContentMode(contentMode) === "scenery") {
     if (order || composition || poseSelection !== "free" || depth !== "off" || promptEvolution)
@@ -211,8 +217,12 @@ function prepareSettings(
     } catch(e) {throw new RunError("INVALID_GENERATION_SETTINGS",(e as Error).message,400);}
   }
   if(premium && (!qualityEnabled()||!poseControl))throw new RunError("INVALID_GENERATION_SETTINGS","Premium требует совместимого первого прохода Pose Studio.",400);
+  if(premium&&enhancement){
+    profileSettings(enhancement.profile);
+    if(!["always","skip","defer","warn"].includes(enhancement.policy))throw Error("Проверьте политику Premium");
+  }
   const settings: RunSettings = deepFreeze(
-    structuredClone({ ...(premium?{premium}:{}), ...(poseControl?{poseControl}:{}), contentMode, enhanced, requireReference, artDirection, referenceLibrary, creativeMemory: useMemory, collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
+    structuredClone({ ...(premium?{premium,...(enhancement?{enhancement}:{})}:{}), ...(poseControl?{poseControl}:{}), contentMode, enhanced, requireReference, artDirection, referenceLibrary, creativeMemory: useMemory, collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
   );
   return {settings,order,total:settings.frames * variations * count};
 }
@@ -838,7 +848,14 @@ export class AutopilotRunner {
           const c=await readCollection(collectionsDir,id);
           if(!c||!c.frames.every(f=>f.image))throw Error("Не все исходники готовы");
           this.state={...this.state,title:"Premium ×2"};
-          await improve(this.deps.client,collectionsDir,id,c.frames.map(f=>f.image!),()=>this.checkCancellation(),this.progress(base+frames*variations,base));
+          const {policy,profile}=cfg.enhancement??{policy:"warn",profile:"balanced"};
+          const rows=(await reviewCollection(collectionsDir,c,true)).map(row=>({...row,...assess(row.flags,policy)}));
+          await saveQuality(qcPath(collectionsDir,id,"premium-check.json"),JSON.stringify({version:2,policy,profile,rows},null,2));
+          const ready=rows.filter(row=>!row.skip).map(row=>row.file);
+          const skipped=rows.length-ready.length;
+          const report=this.progress(base+frames*variations,base+skipped);
+          if(skipped)report(rows.find(row=>row.skip)!.file,"skipped",0);
+          if(ready.length)await improve(this.deps.client,collectionsDir,id,ready,()=>this.checkCancellation(),report,undefined,undefined,profile);
         }
         this.state = { ...this.state, finished: [...this.state.finished, id] };
       }

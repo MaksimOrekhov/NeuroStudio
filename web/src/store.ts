@@ -398,7 +398,9 @@ const store = {
   },
 };
 
-export const quality = reactive({premium:store.get("premium-v1")==="1"});
+export const quality = reactive({profile:store.get('premium-profile')||'balanced',policy:store.get('premium-policy')||'skip',premium:store.get("premium-v1")==="1"});
+watch(()=>quality.profile,v=>store.set('premium-profile',v));
+watch(()=>quality.policy,v=>store.set('premium-policy',v));
 watch(()=>quality.premium,on=>store.set("premium-v1",on?"1":"0"));
 export const form = reactive({ ...defaultForm(), ...restoreGeneration(store.get(SETTINGS_KEY)) });
 // Separate in-memory draft, never persisted to browser settings.
@@ -658,7 +660,7 @@ export async function startGeneration(poseControl?:import("./poses/control").Con
   if (app.starting || running.value) return false; // double click / second tab state: no second request
   app.starting = true;
   app.startError = null;
-  const req = {...generationRequest(),...(poseControl?{poseControl,...(app.status?.features?.premium && quality.premium?{premium:true}:{})}:{})};
+  const req = {...generationRequest(),...(poseControl?{poseControl,...(app.status?.features?.premium && quality.premium?{premium:true,enhancement:{profile:quality.profile,policy:quality.policy}}:{})}:{})};
   try {
     const state = await startRun(req);
     statusSeq++; // any status request that was in flight before the 202 is now stale

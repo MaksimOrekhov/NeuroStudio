@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
-import {scan} from "../server/localQuality.ts";
+import {assess,scan} from "../server/localQuality.ts";
 test("review flags unreadable PNG, exposure, wrong dimensions, duplicates and clock risk",async()=>{
  const png=await sharp({create:{width:200,height:300,channels:3,background:"white"}}).png().toBuffer();
  const inputs=[png,png,Buffer.from("broken")];
@@ -9,6 +9,14 @@ test("review flags unreadable PNG, exposure, wrong dimensions, duplicates and cl
  assert.deepEqual(reports[2].flags.map(f=>f.code),["decode"]);
  for(const code of ["high","dimensions","clone","clock","silhouette","blur","format"])
    assert.ok(reports[1].flags.some(f=>f.code===code),code);
+});
+test("manual policy cannot override decode failures, warnings are optional",()=>{
+ for(const policy of ["always","skip","warn","defer"] as const){
+  assert.ok(assess([{code:"decode"}],policy).skip);
+  assert.equal(assess([{code:"panel"}],policy).skip,policy==="skip"||policy==="defer");
+  assert.equal(assess([{code:"high"}],policy).skip,policy==="defer");
+  assert.equal(assess([],policy).level,"Pass");
+ }
 });
 test("dark frame triggers warning, no clock claim when not staged",async()=>{
  const png=await sharp({create:{width:200,height:300,channels:3,background:"black"}}).png().toBuffer();

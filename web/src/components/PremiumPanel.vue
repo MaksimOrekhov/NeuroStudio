@@ -4,7 +4,7 @@ import {imageUrl} from "../api";
 import {running,run,cancelGeneration} from "../store";
 const props=defineProps<{id:string;files:string[]}>();
 const open=ref(false),selected=ref<string[]>([]),busy=ref(false),message=ref(""),compare=ref(""),full=ref(false);
-const info=ref<Record<string,{status:string;w:number;h:number;error?:string;operation?:string;preferred?:string;resume?:string[];seconds?:number}>>({});
+const info=ref<Record<string,{check?:{level:string;skip:boolean;flags:{message:string}[]};status:string;w:number;h:number;error?:string;operation?:string;preferred?:string;resume?:string[];seconds?:number}>>({});
 const url=computed(()=>"/api/premium/"+encodeURIComponent(props.id));
 const profile=ref("balanced");
 const interrupted=ref<{group:string;items:{file:string;status:string}[];settings:{profile:string}}[]>([]);
@@ -90,6 +90,7 @@ const labels:Record<string,string>={running:"Выполняется",recover:"П
     <span v-if="r?.error">{{file}} · {{r.error}}</span>
     <template v-else-if="r">
      <input v-if="r.status!=='done'" v-model="selected" type="checkbox" :value="file" :aria-label="file" :disabled="busy">
+     <small v-if="r.check?.flags.length">{{r.check.level}} · {{r.check.flags.map(f=>f.message).join(' · ')}} {{r.check.skip&&r.status!=='done'?'Первый проход сохранён. Можно улучшить вручную.':''}}</small>
      {{file}} · {{r.w}}×{{r.h}} → {{2*r.w}}×{{2*r.h}} {{labels[r.status]}}
 
      <button v-if="r.status==='recover' && r.operation" :disabled="busy||running" @click="selected=[file];start(r.operation)">Я проверил историю · разрешить повтор при отсутствии</button>

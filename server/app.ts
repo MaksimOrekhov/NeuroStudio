@@ -110,7 +110,8 @@ export function buildApp(d: AppDeps) {
       const {old,output,w,h}=await inspect(d.collectionsDir,id,file,req.query.profile);
       reply.header("Cache-Control","no-store");
       if(req.query.image)return old?.status==="done"?reply.type("image/png").send(await readPremium(output)):reply.code(404).send();
-      return {status:old?.status??"available",w,h,seconds:old?.seconds,operation:old?.operation,preferred:old?.preferred};
+      const check=await readPremium(join(d.collectionsDir,id,"premium-check.json")).then(b=>JSON.parse(b.toString()).rows.find((x:{file:string})=>x.file===file)).catch(()=>undefined);
+      return {check,status:old?.status??"available",w,h,seconds:old?.seconds,operation:old?.operation,preferred:old?.preferred};
     }catch(e){return reply.code(400).send({error:(e as Error).message});}
   });
   app.post<{Params:{id:string};Body:{file:string;choice:string;profile?:Profile}}>("/api/premium/:id/preference",async(req,reply)=>{
@@ -246,6 +247,7 @@ export function buildApp(d: AppDeps) {
       const args: Parameters<AutopilotRunner["start"]> = [theme || undefined, count, variations, composition, codex, images, promptEvolution, poseSelection, depth, collectionFormat, resolutionProfile,
         body.planningMode === "enhanced" && (contentMode === "scenery" || directorMode() === "freedom"), custom ? body.creativeMemory === true : body.creativeMemory as boolean | undefined, body.requireReference === true, body.artDirection, body.referenceLibrary !== false, order, contentMode];
       if (body.poseControl!==undefined || body.premium===true) args.push(body.poseControl as import("../web/src/poses/control.ts").Control,body.premium===true);
+      if(body.premium===true&&body.enhancement)args.push(body.enhancement as {profile:Profile;policy:import("./localQuality.ts").Policy});
       if (preview) return reply.header("Cache-Control","no-store").send(await d.runner.preview(...args));
       return reply.code(202).send(await d.runner.start(...args));
     } catch (e) {

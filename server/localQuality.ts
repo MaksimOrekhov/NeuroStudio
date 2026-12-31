@@ -37,7 +37,9 @@ export async function scan(items:Sample[],load:(i:number)=>Promise<Buffer>){
    const {format,width,height}=await img.metadata();
    if(format!=="png")throw Error();
    // Full decode first, even if a preview exists. Compare luminance on the same grid.
-   const pixels=await img.greyscale().resize(256,256,{fit:"fill"}).raw().toBuffer();
+   if((await img.metadata()).hasAlpha&&!(await img.clone().stats()).isOpaque)
+    flag("alpha","высокая","Обнаружена прозрачность");
+   const pixels=await img.removeAlpha().greyscale().resize(256,256,{fit:"fill"}).raw().toBuffer();
    let light=0,dark=0,edges=0;
    for(let j=0;j<pixels.length;j++){
     const v=pixels[j];
@@ -55,6 +57,34 @@ export async function scan(items:Sample[],load:(i:number)=>Promise<Buffer>){
     for(const right of [false,true])if(whitePanel(pixels,right))
       flag("panel","средняя","Проверьте резкую границу белого поля "+(right?"справа":"слева"));
    }
+   // A nearly uniform edge with an abrupt transition across many scan lines.
+   for(const axis of [0,1]) for(const flip of [false,true]){
+    const at=(i:number,j:number)=>{const a=flip?255-i:i;return pixels[axis?256*a+j:256*j+a]};
+    const black=at(0,128)<10;
+    for(let i=0;i<190;i++){
+     let flat=0,jump=0;
+     for(let j=0;j<256;j++){
+      const v=at(i,j);
+      if(black?v<10:v>245)flat++;
+      if(Math.abs(at(i+4,j)-v)>28)jump++;
+     }
+     if(flat<245)break;
+     if(i>=12&&jump>=65){
+      flag("edge","средняя","Резкий переход от "+(black?"чёрного":"белого")+" поля "+(axis?(flip?"снизу":"сверху"):(flip?"справа":"слева")));
+      break;
+     }
+    }
+   }
+   if((item.profile==="wallpaper"||item.profile==="desktop")&&light/pixels.length>.25){
+    // A clipped, almost textureless field spanning two adjoining edges.
+    const corners=[0,224,224*256,224*257].filter(origin=>{
+     let clipped=0;
+     for(let y=0;y<32;y++)for(let x=0;x<32;x++)if(pixels[origin+y*256+x]>=253)clipped++;
+     return clipped>1010;
+    });
+    if(corners.length>=2)flag("blank","средняя","Большое чисто белое поле до краёв обоев. Проверьте замысел");
+   }
+   if((light+dark)/pixels.length>.97)flag("exposure","средняя","Практически нет полутонов");
    if(light/pixels.length>.25)flag("high","средняя","Более четверти кадра почти белые");
    if(dark/pixels.length>.25)flag("low","средняя","Более четверти кадра почти чёрные");
    if(edges/(2*pixels.length)<1.9)flag("blur","низкая","Мало резких границ. Проверьте фокус и фон");
@@ -83,7 +113,14 @@ export async function scan(items:Sample[],load:(i:number)=>Promise<Buffer>){
  }
  return reports;
 }
-export async function reviewCollection(root:string,c:CollectionView){
+export type Policy="always"|"skip"|"defer"|"warn";
+export function assess(flags:{code:string}[],policy:Policy){
+ const has=(...codes:string[])=>flags.some(f=>codes.includes(f.code));
+ const level=has("decode","dimensions")?"Failed":has("blank","edge","panel","exposure","alpha","clone")||
+    (has("high","low")&&has("blur"))?"Review":flags.length?"Warning":"Pass";
+ return {level,skip:level==="Failed"||policy==="defer"&&level!=="Pass"||policy==="skip"&&level==="Review"};
+}
+export async function reviewCollection(root:string,c:CollectionView,base=false){
  const items:Sample[]=[];
  for(const f of c.frames){
   if(!f.image||!safeImagePath(root,c.id,f.image))continue;
@@ -110,5 +147,11 @@ export async function reviewCollection(root:string,c:CollectionView){
   }
   items.push(item);
  }
- return scan(items,i=>readFile(safeImagePath(root,c.id,items[i].file)!));
+ if(base)for(const item of items){
+  if(item.profile==="desktop"){item.width=1280;item.height=720}
+  if(item.profile==="wallpaper"){item.width=720;item.height=1280}
+ }
+ const result=await scan(items,i=>readFile(safeImagePath(root,c.id,items[i].file)!));
+ if(base)for(const row of result)row.flags=row.flags.filter(f=>f.code!=='format');
+ return result;
 }
