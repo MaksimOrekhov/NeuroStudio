@@ -226,19 +226,31 @@ export async function prefer(root:string,id:string,file:string,value:unknown,pro
  }finally{lock.close()}
 }
 
-// Read completed plans too. Losing both files must not turn a finished frame into a new submission.
-async function guardMissing(root:string,id:string,profile:Profile,missing:Set<string>){
- if(!missing.size)return;
+// A restored sidecar may predate an accepted submission. Check all groups, even when
+// the JSON parses. A new group can finish an operation started in another group.
+async function guardSubmission(root:string,id:string,profile:Profile,records:Map<string,RecordV1|undefined>){
+ const risky=(file:string)=>records.has(file)&&!records.get(file)?.result;
+ if(![...records.keys()].some(risky))return;
  const folder=join(root,id);
  const names=await readdir(folder);
  const migrated=new Set<string>();
  if(profile==="balanced"){
   for(const name of names.filter(n=>n.endsWith(".png.premium-group.json"))){
    const {plan,group,completed}=JSON.parse(await readFile(join(folder,name),"utf8"));
-   const relevant=Object.keys(plan).some(f=>missing.has(f));
+   const relevant=Object.keys(plan).some(risky);
    if(relevant&&completed)throw Error(missingOperation);
    if(!relevant)migrated.add(group);
   }
+ }
+ const attempts=new Map<string,{file:string;operation:string}>();
+ const stopped=new Set<string>();
+ function evidence(file:string,operation:string|undefined,status:string){
+  if(status==="done")throw Error(missingOperation);
+  if(!["sending","running","submitted","recover","cancelled","failed"].includes(status))return;
+  if(!operation)throw Error(missingOperation);
+  const key=file+"/"+operation;
+  if(status==="cancelled"||status==="failed")stopped.add(key);
+  else attempts.set(key,{file,operation});
  }
  for(const name of names.filter(n=>/^premium-[a-f0-9-]+\.json$/.test(n))){
   const key=name.slice(8,-5);
@@ -247,11 +259,19 @@ async function guardMissing(root:string,id:string,profile:Profile,missing:Set<st
   });
   if(!group||group.settings.profile!==profile)continue;
   for(const i of group.items){
-   if(!missing.has(i.file))continue;
-   if(group.finished||!["queued","cancelled","failed"].includes(i.status)||
-      group.history.some(h=>h.file===i.file&&["sending","running","submitted","recover","done"].includes(h.event)))
+   if(!risky(i.file))continue;
+   if(group.finished||!["queued","cancelled","failed","sending","running","submitted","recover"].includes(i.status))
     throw Error(missingOperation);
+   evidence(i.file,i.operation,i.status);
   }
+  for(const h of group.history)if(h.file&&risky(h.file))evidence(h.file,h.operation,h.event);
+ }
+ for(const [key,{file,operation}] of attempts){
+  const current=records.get(file);
+  if(!current)throw Error(missingOperation);
+  if(stopped.has(key))continue;
+  if(current.operation!==operation||!["sending","running","submitted","recover"].includes(current.status))
+   throw Error("Запись Premium расходится с журналом группы. Сверьте очередь и историю перед повтором.");
  }
 }
 
@@ -263,14 +283,14 @@ export async function improve(client:Client,root:string,id:string,files:string[]
  const selected=[...new Set(files)];
  const previous=key?await restore(root,id,key):undefined;
  if(previous&&(previous.finished||previous.settings.profile!==profile||selected.some(f=>!previous.items.some(i=>i.file===f))))throw Error("Проверьте группу");
- const missing=new Set<string>();
+ const records=new Map<string,RecordV1|undefined>();
  let allDone=true;
  const plan:Record<string,string>={};
  for(const file of selected){
   check();
   const {record,old}=await inspect(root,id,file,profile);
   if(record.status!=="done")allDone=false;
-  if(!old)missing.add(file);
+  records.set(file,old);
   if(previous&&previous.items.find(i=>i.file===file)?.sha!==record.sha)throw Error("Источник изменился после проверки группы");
   plan[file]=record.sha;
  }
@@ -278,7 +298,7 @@ export async function improve(client:Client,root:string,id:string,files:string[]
   selected.forEach((file,n)=>progress(file,"done",n+1));
   return;
  }
- await guardMissing(root,id,profile,missing);
+ await guardSubmission(root,id,profile,records);
  const b=previous??batch(id,plan,profile);
  b.started||=Date.now();
  b.history.push({time:Date.now(),event:previous?"resume":"start"});
@@ -292,7 +312,7 @@ export async function improve(client:Client,root:string,id:string,files:string[]
   current=file;
   check();
   const {path,output,png,w,h,hasOutput,record:r,old}=await inspect(root,id,file,profile);
-  if(!old&&!missing.has(file))throw Error(missingOperation);
+  if(!isDeepStrictEqual(old,records.get(file)))throw Error("Запись Premium изменилась после проверки группы.");
   if(item.sha!==r.sha)throw Error("Источник изменился после проверки группы");
   if(["sending","running","submitted","recover","done"].includes(item.status)&&(!r.operation||item.operation!==r.operation)&&r.status!=="done")
     throw Error("Нет подтверждения операции. Проверьте историю ComfyUI и восстановите метаданные.");
@@ -372,8 +392,8 @@ export async function improve(client:Client,root:string,id:string,files:string[]
     // A diagnostic outage must never lose a verified derivative.
     try{
      const {scan,assess}=await import("./localQuality.ts");
-     const [before,after]=await scan([{file,width:w,height:h},{file:profile,width:w*2,height:h*2}],async i=>i?result:png);
-     after.flags=after.flags.filter(f=>f.code!=="clone"&&f.code!=="similar");
+     const [before,after]=await scan([{file,width:w,height:h},{file:profile,width:w*2,height:h*2,profile:w===720&&h===1280?"wallpaper":w===1280&&h===720?"desktop":"standard"}],async i=>i?result:png);
+     after.flags=after.flags.filter(f=>f.code!=="clone"&&f.code!=="composition");
      const countChanged=!!before.faces&&!!after.faces&&before.faces.length!==after.faces.length;
      await writeAtomic(output+".qc.json",JSON.stringify({sha:digest,before,after,countChanged,...assess(after.flags,"defer")}));
     }catch{ /* Missing diagnostic is unknown. Never change selection here. */ }

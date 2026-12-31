@@ -213,23 +213,28 @@ async function premiumFixture(t:TestContext){
  await writeFile(join(folder,"collection.json"),JSON.stringify({frames:[frame],status:"done",concept:{title:"test"}}));
  const state={
   submits:0,downloads:0,history:{} as Record<string,{prompt:unknown[]}>,
+  beforeUpload:async()=>{},lostSubmit:false,failed:false,cancel:false,progress:(_status:string)=>{},
   download:async(id:string)=>id==="1"?first:second
  };
- const invoke=(profile:"balanced"|"gentle"="balanced",release?:string)=>improve({
+ const invoke=(profile:"balanced"|"gentle"="balanced",release?:string,group?:string)=>improve({
   async systemStats(){return {system:{comfyui_version:"test"},devices:[{vram_free:2**33}]};},
-  async uploadImage(){return {name:"test.png",subfolder:"",type:"input"};},
+  async uploadImage(){await state.beforeUpload();return {name:"test.png",subfolder:"",type:"input"};},
   async checkDependencies(){return [];},
   async submit(graph){
    const key=String(++state.submits);
    state.history[key]={prompt:[1,key,graph]};
+   if(state.lostSubmit)throw Error("accepted but offline");
    return key;
   },
   async queue(){return {queue_running:[],queue_pending:[]};},
   async recentHistory(){return state.history;},
   async promptHistory(key){return state.history[key]?{[key]:state.history[key]}:{};},
-  async waitForImages(key){return {images:[{filename:key,subfolder:"",type:"output"}],history:state.history[key]};},
+  async waitForImages(key){
+   if(state.failed)throw Error("Generation failed: interrupted");
+   return {images:[{filename:key,subfolder:"",type:"output"}],history:state.history[key]};
+  },
   async download(image){state.downloads++;return state.download(image.filename);}
- },root,id,[file],()=>{},undefined,release,undefined,profile);
+ },root,id,[file],()=>{if(state.cancel)throw Error("owner stopped")},(_,status)=>state.progress(status),release,group,profile);
  return {root,id,folder,file,src,original,first,second,invoke,state,json:src+".premium.json",png:src+".premium.png"};
 }
 
@@ -318,4 +323,44 @@ test("parallel submission and a foreign PNG appearing while the graph runs canno
  assert.deepEqual(await readFile(f.png),f.second);
  await assert.rejects(f.invoke(),/целостность/);
  assert.equal(f.state.submits,1);
+});
+
+test("a stale pre-submit backup cannot overrule an uncertain group, even after reopening",async t=>{
+ const f=await premiumFixture(t);
+ let queued="";
+ f.state.beforeUpload=async()=>{queued=await readFile(f.json,"utf8")};
+ f.state.lostSubmit=true;
+ await assert.rejects(f.invoke(),/offline/);
+ const actual=await readFile(f.json);
+ const group=(await pending(f.root,f.id)).groups[0];
+ assert.equal(group.items[0].status,"recover");
+ assert.equal(JSON.parse(queued).status,"queued");
+ f.state.lostSubmit=false;
+ for(const status of ["queued","cancelled","failed"]){
+  const stale=JSON.stringify({...JSON.parse(queued),status});
+  await writeFile(f.json,stale);
+  await assert.rejects(f.invoke(),/журналом группы/);
+  await assert.rejects(f.invoke("balanced",undefined,group.group),/журналом группы/);
+  assert.equal(await readFile(f.json,"utf8"),stale);
+ }
+ await writeFile(f.json,actual);
+ await f.invoke("balanced",undefined,group.group);
+ assert.deepEqual(await readFile(f.png),f.first);
+ assert.equal(f.state.submits,1);
+});
+
+test("intentional cancellation before submit and a confirmed failed operation allow an explicit retry",async t=>{
+ const f=await premiumFixture(t);
+ f.state.progress=status=>{if(status==="sending")f.state.cancel=true};
+ await assert.rejects(f.invoke(),/owner stopped/);
+ assert.equal(f.state.submits,0);
+ f.state.progress=()=>{};
+ f.state.cancel=false;
+ f.state.failed=true;
+ await assert.rejects(f.invoke(),/Generation failed/);
+ assert.equal(f.state.submits,1);
+ f.state.failed=false;
+ await f.invoke();
+ assert.equal(f.state.submits,2);
+ assert.deepEqual(await readFile(f.png),f.second);
 });
