@@ -10,6 +10,8 @@ const auto={mode:"auto",attempts:2,budget:1} as const;
 const row={file:"scene-01.png",flags:[{code:"panel"},{code:"edge"}]};
 test("recovery requires explicit permission, bounded budget and corroboration",()=>{
  assert.throws(()=>recoveryPlan(auto,false));
+ assert.throws(()=>recoveryPlan({...auto,mode:"review",afterPass:true},true));
+ assert.equal(recoveryPlan({...auto,afterPass:true},true).afterPass,true);
  for(const n of [0,3,-1,1.5,NaN])assert.throws(()=>recoveryPlan({...auto,attempts:n},true));
  assert.throws(()=>recoveryPlan({...auto,budget:9},true));
  assert.equal(retryReason(row,"review"),undefined);
@@ -28,7 +30,9 @@ test("immutable retries, uncertain submit and shared budget",async t=>{
  waitForImages:async()=>({images:[{filename:"x",type:"output",subfolder:""}],history:{prompt:[0,"new",sent]}}),
  download:async()=>sharp({create:{width:512,height:512,channels:3,background:"white"}}).png().toBuffer()};
  const budget={remaining:1};
- await recover(client,dir,sources,auto,budget,[row,row],"desktop",()=>{});
+ const passed=await recover(client,dir,sources,auto,budget,[row,row],"desktop",()=>{},
+   async(file)=>({file,flags:[{code:"lateral"}]}));
+ assert.equal(passed.size,0);
  assert.equal(count,1);assert.equal(budget.remaining,0);
  const op=JSON.parse(await readFile(join(dir,row.file+".retry-1.json"),"utf8"));
  assert.equal(op.state,"done");assert.notEqual(op.seed,7);

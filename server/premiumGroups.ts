@@ -4,6 +4,15 @@ import {join} from "node:path";
 import {safeImagePath} from "./collections.ts";
 import {writeAtomic} from "../src/persistence.ts";
 
+export function premiumSource(root:string,id:string,name:string){
+ if(typeof name!=="string")return null;
+ const retry=/^(scene-\d{2}(?:-v\d{2})?\.png)\.retry-([12])\.png$/.exec(name);
+ const file=retry?.[1]??name;
+ const base=safeImagePath(root,id,file);
+ if(!base)return null;
+ return {file,base,retry:retry?Number(retry[2]):0,path:retry?base+".retry-"+retry[2]+".png":base};
+}
+
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 type Item={file:string;sha:string;status:string;operation:string;promptId?:string;skipped?:boolean;started?:number;finished?:number};
 export type Profile="balanced"|"gentle";
@@ -33,7 +42,7 @@ export async function restore(root:string,id:string,key:string){
  if(b.collection!==id||b.group!==key||b.version!==2||!Array.isArray(b.history)||
  JSON.stringify(b.settings)!==JSON.stringify(settings(b.settings.profile))||
  !Array.isArray(b.items)||!b.items.length||b.items.length>64||new Set(b.items.map(i=>i.file)).size!==b.items.length||
- b.items.some(i=>!safeImagePath(root,id,i.file)||!uuid.test(i.operation)||!(/^[a-f0-9]{64}$/).test(i.sha)))
+ b.items.some(i=>!premiumSource(root,id,i.file)||!uuid.test(i.operation)||!(/^[a-f0-9]{64}$/).test(i.sha)))
  throw Error("Повреждён план Premium");
  return b;
 }

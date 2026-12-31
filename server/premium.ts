@@ -1,4 +1,5 @@
-import {batch,persist,restore,settings,type Profile} from "./premiumGroups.ts";
+import {retryReview} from "./recoveryReview.ts";
+import {premiumSource,batch,persist,restore,settings,type Profile} from "./premiumGroups.ts";
 import {isDeepStrictEqual} from "node:util";
 import {createHash,randomUUID} from "node:crypto";
 import {link,lstat,readFile,readdir,unlink,writeFile} from "node:fs/promises";
@@ -109,18 +110,31 @@ async function readOperation(path:string):Promise<RecordV1|undefined>{
 }
 
 export async function inspect(root:string,id:string,file:string,profile:Profile='balanced'){
- const src=safeImagePath(root,id,file);
- if(!src||!/^\w[\w.-]*$/.test(id)||typeof file!=="string") throw Error("Нет исходника");
+ const source=premiumSource(root,id,file);
+ if(!source||!/^\w[\w.-]*$/.test(id))throw Error("Нет исходника");
+ const src=source.path;
  const c=await readCollection(root,id);
- const frame=c?.frames.find(f=>f.image===file && f.status==="done");
+ const frame=c?.frames.find(f=>f.image===source.file && f.status==="done");
  if(!frame) throw Error("Исходник не готов");
- const side=JSON.parse(await readFile(src.replace(/png$/,"json"),"utf8"));
+ const side=JSON.parse(await readFile(source.base.replace(/png$/,"json"),"utf8"));
  const png=await readFile(src), sha=hash(png);
  const {width:w,height:h,format}=await sharp(png).metadata();
  if(format!=="png"||side.model!=="crimson-oath-v03"||side.seed!==side.graph?.["90:76"]?.inputs.seed||
    side.seed!==frame.seed||side.model!==frame.model||side.frame!==frame.frame||side.variant!==frame.variant) throw Error("Данные кадра расходятся");
  if(side.history?.prompt)verifyExecution(side.graph,frame.promptId??side.promptId,side.history);
  await sharp(png,{failOn:"warning"}).stats();
+ if(source.retry){
+  if(!features().recovery||!features().checks)throw Error("Восстановление отключено");
+  const checked=await retryReview(root,id,source.file,source.retry,true);
+  const retry=JSON.parse(await readFile(src.replace(/png$/,"json"),"utf8"));
+  if(!checked?.bytes || hash(checked.bytes)!==sha || retry.result!==sha ||
+     retry.level!=="Pass"||retry.state!=="done"||retry.report?.flags?.length!==0||
+     !retry.originalId||retry.originalId!==(frame.promptId??side.promptId)||
+     retry.seed!==retry.graph?.["90:76"]?.inputs.seed || retry.seed===side.seed ||
+     !isDeepStrictEqual(retry.graph.map,side.graph.map))throw Error("Повтор не прошёл проверку");
+  verifyExecution(retry.graph,retry.promptId,retry.history);
+  side.graph=retry.graph;
+ }
  const graph=premiumGraph(side.graph,w,h,sha+".png",profile);
  const prefix=src+(profile==="gentle"?".gentle":"")+".premium";
  const path=prefix+".json",output=prefix+".png";
@@ -199,7 +213,7 @@ async function reconcile(client:Client,r:RecordV1){
 
 // An OS-backed lock excludes concurrent backends and is released on process death.
 async function acquire(root:string,id:string,file:string){
- const src=safeImagePath(root,id,file);
+ const src=premiumSource(root,id,file)?.path;
  if(!src||!/^\w[\w.-]*$/.test(id))throw Error("Нет исходника");
  const {DatabaseSync}=await import("node:sqlite");
  const lock=new DatabaseSync(join(dirname(src),".premium-lock.sqlite"));
@@ -212,7 +226,7 @@ async function acquire(root:string,id:string,file:string){
 }
 
 export async function prefer(root:string,id:string,file:string,value:unknown,profile:Profile="balanced"){
- if(!qualityEnabled()||!["original","premium","reset"].includes(String(value))||typeof value!=="string")throw Error("Недоступная версия");
+ if(!safeImagePath(root,id,file)||!qualityEnabled()||!["original","premium","reset"].includes(String(value))||typeof value!=="string")throw Error("Недоступная версия");
  const lock=await acquire(root,id,file);
  try{
   const {path,old}=await inspect(root,id,file,profile);
@@ -380,7 +394,12 @@ export async function improve(client:Client,root:string,id:string,files:string[]
    if(images.length!==1)throw Error("Ожидался один результат");
    const result=await client.download(images[0]);
    await verifyResult(result,w,h);
-   if(hash(await readFile(safeImagePath(root,id,file)!))!==r.sha)throw Error("Источник изменился при выполнении");
+   if(hash(await readFile(premiumSource(root,id,file)!.path))!==r.sha)throw Error("Источник изменился при выполнении");
+   if(premiumSource(root,id,file)?.retry){
+    const checked=await inspect(root,id,file,profile);
+    if(checked.record.sha!==r.sha||checked.record.operation!==r.operation)
+     throw Error("Данные повтора изменились при выполнении");
+   }
    const digest=hash(result);
    if(r.result&&r.result!==digest)throw Error(invalidResult);
    r.result=digest;

@@ -228,7 +228,10 @@ function prepareSettings(
     if(!["always","skip","defer","warn"].includes(enhancement.policy))throw Error("Проверьте политику Premium");
   }
   if(recovery!==undefined){
-    try{recovery=recoveryPlan(recovery,!!poseControl&&features().recovery&&features().checks)}
+    try{
+      recovery=recoveryPlan(recovery,!!poseControl&&features().recovery&&features().checks);
+      if(recovery.afterPass&&(!premium||enhancement?.policy!=="defer"))throw Error("Для Premium после повтора включите строгую проверку.");
+    }
     catch(e){throw new RunError("INVALID_GENERATION_SETTINGS",(e as Error).message,400)}
   }
   const settings: RunSettings = deepFreeze(
@@ -880,13 +883,23 @@ export class AutopilotRunner {
           const {policy,profile}=cfg.enhancement??{policy:"warn",profile:"balanced"};
           const rows=(await reviewCollection(collectionsDir,c,!!cfg.premium)).map(row=>({...row,...assess(row.flags,policy)}));
           await saveQuality(qcPath(collectionsDir,id,"premium-check.json"),JSON.stringify({version:2,policy,profile,rows},null,2));
+          let recovered=new Map<string,string>();
           if(cfg.recovery){
             if(cfg.recovery.mode!=="review")this.state={...this.state,title:"Восстановление",passes:{...this.state.passes!,stage:"Восстановление"}};
-            await recover(this.deps.client,join(collectionsDir,id),sources,cfg.recovery,budget,rows,cfg.resolutionProfile,()=>this.checkCancellation());
+            const replacements=new Map<string,Buffer>();
+            recovered=await recover(this.deps.client,join(collectionsDir,id),sources,cfg.recovery,budget,rows,cfg.resolutionProfile,()=>this.checkCancellation(),async(file,bytes)=>{
+              replacements.set(file,bytes);
+              const checks=await reviewCollection(collectionsDir,c,!!cfg.premium,replacements);
+              const checked=checks.find(r=>r.file===file);
+              if(!checked)throw Error("Нет отчёта повтора");
+              if(checked.flags.length)replacements.delete(file);
+              return checked;
+            });
           }
           if(cfg.premium){
           this.state={...this.state,title:"Premium ×2"};
-          const ready=rows.filter(row=>!row.skip).map(row=>row.file);
+          const ready=rows.flatMap(row=>!row.skip?[row.file]:
+            cfg.recovery?.afterPass && recovered.has(row.file)?[recovered.get(row.file)!]:[]);
           const skipped=rows.length-ready.length;
           deferred+=skipped;
           const report=this.progress(base+frames*variations,base+skipped,deferred);

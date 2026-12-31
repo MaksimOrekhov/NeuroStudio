@@ -195,6 +195,44 @@ import type {TestContext} from "node:test";
 import {selection} from "../server/premium.ts";
 import {pending} from "../server/premiumGroups.ts";
 
+
+test("Premium after recovery verifies the passing attempt and keeps it separate",async t=>{
+ const f=await premiumFixture(t);
+ for(const key of ["NEUROSTUDIO_RECOVERY","NEUROSTUDIO_LOCAL_QUALITY"]){
+  const prev=process.env[key];
+  process.env[key]="1";
+  t.after(()=>{if(prev===undefined)delete process.env[key];else process.env[key]=prev;});
+ }
+ const {createHash}=await import("node:crypto");
+ const hash=(b:Buffer)=>createHash("sha256").update(b).digest("hex");
+ const path=join(f.folder,"scene-01.json");
+ await writeFile(path,JSON.stringify({...JSON.parse(await readFile(path,"utf8")),promptId:"source"}));
+ const retry=f.file+".retry-1.png";
+ const graph=structuredClone(source);
+ graph["90:76"].inputs.seed=7;
+ const bytes=await sharp(f.first).resize(768,1152).png().toBuffer();
+ const op={n:1,source:f.file,sourceSHA:hash(f.original),originalId:"source",graph,seed:7,state:"done",level:"Pass",
+  result:hash(bytes),promptId:"attempt",history:{prompt:[1,"attempt",graph]},report:{flags:[]}};
+ const save=(level:string)=>writeFile(f.src+".retry-1.json",JSON.stringify({...op,level}));
+ const run=()=>f.invoke("balanced",undefined,undefined,retry);
+ await writeFile(join(f.folder,retry),bytes);
+ await save("Review");
+ await assert.rejects(run());
+ await save("Pass");
+ process.env.NEUROSTUDIO_RECOVERY="0";
+ await assert.rejects(run());
+ process.env.NEUROSTUDIO_RECOVERY="1";
+ assert.equal(f.state.submits,0);
+ await run();await run();
+ assert.equal(f.state.submits,1);
+ assert.deepEqual((await inspect(f.root,f.id,retry)).verifiedOutput,f.first);
+ assert.equal(existsSync(f.png),false);
+ assert.deepEqual(await readFile(f.src),f.original);
+ await writeFile(join(f.folder,retry),f.original);
+ await assert.rejects(run());
+ assert.equal(f.state.submits,1);
+});
+
 async function premiumFixture(t:TestContext){
  const root=await mkdtemp(join(tmpdir(),"ns-premium-"));
  const id="collection",file="scene-01.png",folder=join(root,id),src=join(folder,file);
@@ -216,7 +254,7 @@ async function premiumFixture(t:TestContext){
   beforeUpload:async()=>{},lostSubmit:false,failed:false,cancel:false,progress:(_status:string)=>{},
   download:async(id:string)=>id==="1"?first:second
  };
- const invoke=(profile:"balanced"|"gentle"="balanced",release?:string,group?:string)=>improve({
+ const invoke=(profile:"balanced"|"gentle"="balanced",release?:string,group?:string,selected=file)=>improve({
   async systemStats(){return {system:{comfyui_version:"test"},devices:[{vram_free:2**33}]};},
   async uploadImage(){await state.beforeUpload();return {name:"test.png",subfolder:"",type:"input"};},
   async checkDependencies(){return [];},
@@ -234,7 +272,7 @@ async function premiumFixture(t:TestContext){
    return {images:[{filename:key,subfolder:"",type:"output"}],history:state.history[key]};
   },
   async download(image){state.downloads++;return state.download(image.filename);}
- },root,id,[file],()=>{if(state.cancel)throw Error("owner stopped")},(_,status)=>state.progress(status),release,group,profile);
+ },root,id,[selected],()=>{if(state.cancel)throw Error("owner stopped")},(_,status)=>state.progress(status),release,group,profile);
  return {root,id,folder,file,src,original,first,second,invoke,state,json:src+".premium.json",png:src+".premium.png"};
 }
 

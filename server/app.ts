@@ -161,7 +161,16 @@ export function buildApp(d: AppDeps) {
       for(const n of [1,2]){
         try{
           const retry=await retryReview(d.collectionsDir,c.id,row.file,n);
-          if(retry)retries.push(retry.info);
+          if(retry){
+            const premium:Profile[]=[];
+            if(retry.info.level==="Pass" && features().recovery && qualityEnabled()){
+              for(const profile of ["gentle","balanced"] as const){
+                const result=await inspect(d.collectionsDir,c.id,row.file+".retry-"+n+".png",profile).catch(()=>undefined);
+                if(result?.verifiedOutput)premium.push(profile);
+              }
+            }
+            retries.push({...retry.info,premium});
+          }
         }catch{retries.push({n,state:"unknown"})}
       }
       return retries.length?{...row,retries}:row;

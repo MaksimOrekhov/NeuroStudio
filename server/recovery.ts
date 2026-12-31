@@ -7,13 +7,14 @@ import {reconcileStaging} from "../src/stagedPrompt.ts";
 import {assess,scan} from "./localQuality.ts";
 import {writeAtomic} from "../src/persistence.ts";
 
-export type Recovery={mode:"review"|"failed"|"auto";attempts:number;budget:number};
+export type Recovery={mode:"review"|"failed"|"auto";attempts:number;budget:number;afterPass?:boolean};
 export function recoveryPlan(input:Recovery,enabled:boolean):Recovery {
  if(!enabled||!input||!["review","failed","auto"].includes(input.mode)||
   !Number.isSafeInteger(input.attempts)||input.attempts<1||input.attempts>2||
   !Number.isSafeInteger(input.budget)||input.budget<1||input.budget>8)
    throw Error("Проверьте доступность и лимиты восстановления.");
- return {mode:input.mode,attempts:input.attempts,budget:input.budget};
+ if(input.afterPass!==undefined && (typeof input.afterPass!=="boolean"||input.mode==="review"))throw Error("Проверьте режим после восстановления.");
+ return {mode:input.mode,attempts:input.attempts,budget:input.budget,...(input.afterPass?{afterPass:true}:{})};
 }
 type Check={file:string;width?:number;height?:number;flags:{code:string}[]};
 export function retryReason(row:Check,mode:Recovery["mode"]){
@@ -28,7 +29,8 @@ export function retryReason(row:Check,mode:Recovery["mode"]){
 export type Source={graph:Graph;promptId:string;negative?:string;sha:string};
 type Client=Pick<ComfyClient,"submit"|"waitForImages"|"download">;
 export async function recover(client:Client,dir:string,sources:Map<string,Source>,plan:Recovery,
- budget:{remaining:number},rows:Check[],profile:string,check:()=>void){
+ budget:{remaining:number},rows:Check[],profile:string,check:()=>void,review?:(file:string,bytes:Buffer)=>Promise<Check>){
+ const passed=new Map<string,string>();
  for(const row of rows){
   const source=sources.get(row.file);
   if(!source||!/^scene-\d{2}(-v\d{2})?\.png$/.test(row.file))continue;
@@ -70,11 +72,14 @@ export async function recover(client:Client,dir:string,sources:Map<string,Source
    const bytes=await client.download(images[0]);
    await writeFile(join(dir,name+".png"),bytes,{flag:"wx"});
    const size=graph["90:74"].inputs;
-   [current]=await scan([{file:name,width:Number(size.width),height:Number(size.height),profile}],async()=>bytes);
+   if(review)current=await review(row.file,bytes);
+   else [current]=await scan([{file:name,width:Number(size.width),height:Number(size.height),profile}],async()=>bytes);
    current.flags=current.flags.filter(f=>f.code!=="format");
    const result=createHash("sha256").update(bytes).digest("hex");
    await writeAtomic(journal,JSON.stringify({...meta,state:"done",finished:Date.now(),promptId,result,history,report:current,...assess(current.flags,"defer")}));
    check();
+   if(!current.flags.length){passed.set(row.file,name+".png");break;}
   }
  }
+ return passed;
 }

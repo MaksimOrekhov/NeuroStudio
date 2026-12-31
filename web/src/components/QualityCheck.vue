@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {ref} from "vue";
 const props=defineProps<{id:string}>();
-const rows=ref<{file:string;retries?:{n:number;state:string;reason?:string;level?:string;seed?:number}[];faces?:{x:number;y:number;w:number;h:number}[]|null;width?:number;height?:number;flags:{confidence:string;message:string}[]}[]>([]);
+const rows=ref<{file:string;retries?:{n:number;state:string;reason?:string;level?:string;seed?:number;premium?:string[]}[];faces?:{x:number;y:number;w:number;h:number}[]|null;width?:number;height?:number;flags:{confidence:string;message:string}[]}[]>([]);
 const state=ref("");
 async function check(e:Event){
  if(!(e.target as HTMLDetailsElement).open)return;
@@ -32,6 +32,7 @@ async function check(e:Event){
      <a :href="'/api/quality/retry/'+encodeURIComponent(id)+'/'+encodeURIComponent(r.file)+'/'+retry.n" download>
       <img :src="'/api/quality/retry/'+encodeURIComponent(id)+'/'+encodeURIComponent(r.file)+'/'+retry.n" alt="Скачать повтор">Seed {{retry.seed}}
      </a>
+     <a v-for="profile of retry.premium" :key="profile" :href="'/api/premium/'+encodeURIComponent(id)+'/'+encodeURIComponent(r.file)+'.retry-'+retry.n+'.png?image=1&profile='+profile" download>Premium {{profile}}</a>
     </div>
     <span v-else>Сверьте историю ComfyUI перед повтором</span>
    </details>

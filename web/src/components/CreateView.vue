@@ -169,7 +169,10 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
         <template v-if="['auto','failed'].includes(quality.recovery)">
           <label>На кадр <select v-model.number="quality.attempts"><option>1</option><option>2</option></select></label>
           <label>Лимит на запуск <input type="number" min="1" max="8" v-model.number="quality.budget"></label>
-          <small>До {{quality.budget}} дополнительных генераций. Повторы сохраняются отдельно для проверки. Premium применяется к первым кадрам согласно политике.</small>
+          <label v-if="quality.premium && quality.policy==='defer' && app.status?.features?.premium">
+            <input type="checkbox" v-model="quality.afterPass"> Premium для повтора без замечаний вместо пропущенного оригинала
+          </label>
+          <small>До {{quality.budget}} дополнительных генераций. Повторы сохраняются отдельно. Для улучшения удачных повторов выберите «Отложить при предупреждении» и включите опцию выше.</small>
         </template>
       </details>
       <GenerationSummary />

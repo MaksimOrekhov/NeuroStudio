@@ -26,12 +26,13 @@ async function refresh(){
  if(!open.value)return;
  interrupted.value=list.groups??[];
  if(list.errors?.length)message.value="Есть повреждённые планы Premium. Проверьте копии метаданных.";
- for(const f of props.files){
+ const available=new Set([...props.files,...interrupted.value.flatMap(b=>b.items.map(i=>i.file))]);
+ for(const f of available){
   const row=await (await fetch(url.value+"/"+encodeURIComponent(f)+"?profile="+profile.value)).json();
   if(token!==request)return;
   info.value[f]=row;
  }
- selected.value=selected.value.filter(f=>props.files.includes(f)&&info.value[f]?.status!=="done");
+ selected.value=selected.value.filter(f=>available.has(f)&&info.value[f]?.status!=="done");
 }
 watch([url,profile,open,()=>props.files.join(),running],()=>refresh().catch(()=>message.value="Нет связи с Library"),{immediate:true});
 async function choose(file:string,choice:string){
@@ -118,7 +119,7 @@ const labels:Record<string,string>={running:"Выполняется",recover:"П
   </select>
   <div v-for="b in interrupted.filter(x=>x.settings.profile===profile)" :key="b.group">
    Группа {{b.group.slice(0,8)}} · {{b.items.map(i=>i.file).join(', ')}}
-   <button :disabled="busy||running" @click="selected=b.items.filter(i=>files.includes(i.file)&&info[i.file]?.status).map(i=>i.file);start(undefined,b.group)">Продолжить доступные</button>
+   <button :disabled="busy||running||!b.items.some(i=>info[i.file]?.status)" @click="selected=b.items.filter(i=>info[i.file]?.status).map(i=>i.file);start(undefined,b.group)">Продолжить доступные</button>
   </div>
   <div v-for="file in files" :key="file">
    <template v-for="r in [info[file]]">

@@ -142,7 +142,7 @@ export function assess(flags:{code:string}[],policy:Policy){
     (has("high","low")&&has("blur"))?"Review":has("unknown")?"Unknown":flags.length?"Warning":"Pass";
  return {level,skip:level==="Failed"||policy==="defer"&&level!=="Pass"||policy==="skip"&&level==="Review"};
 }
-export async function reviewCollection(root:string,c:CollectionView,base=false){
+export async function reviewCollection(root:string,c:CollectionView,base=false,replacements?:ReadonlyMap<string,Buffer>){
  const items:Sample[]=[];
  for(const f of c.frames){
   if(!f.image||!safeImagePath(root,c.id,f.image))continue;
@@ -173,7 +173,7 @@ export async function reviewCollection(root:string,c:CollectionView,base=false){
   if(item.profile==="desktop"){item.width=1280;item.height=720}
   if(item.profile==="wallpaper"){item.width=720;item.height=1280}
  }
- const result=await scan(items,i=>readFile(safeImagePath(root,c.id,items[i].file)!));
+ const result=await scan(items,async i=>replacements?.get(items[i].file)??readFile(safeImagePath(root,c.id,items[i].file)!));
  if(base)for(const row of result)row.flags=row.flags.filter(f=>f.code!=='format');
  return result;
 }
