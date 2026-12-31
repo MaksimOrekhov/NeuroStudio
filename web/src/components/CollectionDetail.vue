@@ -5,6 +5,7 @@ import { imageUrl, type Collection, type Frame } from "../api";
 import { badgeOf, descriptionOf, isRegenerating, pad2, scenesOf, titleOf, unknownFrames, type Scene } from "../lib";
 import { REPAIR_MODELS } from "../models";
 import { BAD_TAGS, GOOD_TAGS, nPlural, W } from "../ru";
+import QualityCheck from "./QualityCheck.vue";
 import Reuse from "../poses/Reuse.vue";
 import PremiumPanel from "./PremiumPanel.vue";
 import { app, bestError, closeRegen, closeRepair, draftOf, go, imageFbError, openRepair, rate, regen, repair, run, running, saveNote, toggleTag } from "../store";
@@ -102,6 +103,7 @@ onBeforeUnmount(() => {
           <ExportActions :c="c" />
         </div>
       </div>
+      <QualityCheck v-if="app.status?.quality" :key="c.id" :id="c.id"/>
       <PremiumPanel v-if="app.status?.quality" :key="c.id" :id="c.id" :files="c.frames.flatMap(f=>f.image?[f.image]:[])" />
       <details v-if="c.status === 'failed' || c.status === 'interrupted'" class="note warn">
         <summary>Сохранено {{ c.doneFrames }} из {{ c.frames.length }} · Подробности</summary>

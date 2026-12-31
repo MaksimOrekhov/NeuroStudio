@@ -1,0 +1,91 @@
+import sharp from "sharp";
+import {readFile} from "node:fs/promises";
+import {safeImagePath, type CollectionView} from "./collections.ts";
+import {catalog} from "../src/poseControl.ts";
+import {layout,resolve,upgrade} from "../web/src/poses/core.ts";
+
+interface Sample {
+ file:string; width?:number; height?:number; profile?:string;
+ crown?:number; lateral?:boolean; head?:number[]; pose?:string; clipped?:boolean;
+}
+type Confidence="высокая"|"средняя"|"низкая";
+type Flag={code:string; confidence:Confidence; message:string};
+export async function scan(items:Sample[],load:(i:number)=>Promise<Buffer>){
+ const prior:{pixels:Buffer;item:Sample}[]=[];
+ const reports=[];
+ for(const [i,item] of items.entries()){
+  const flags:Flag[]=[];
+  const flag=(code:string,confidence:Confidence,message:string)=>flags.push({code,confidence,message});
+  try {
+   const bytes=await load(i);
+   const img=sharp(bytes,{limitInputPixels:32_000_000,failOn:"warning"});
+   const {format,width,height}=await img.metadata();
+   if(format!=="png")throw Error();
+   // Full decode first, even if a preview exists. Compare luminance on the same grid.
+   const pixels=await img.greyscale().resize(256,256,{fit:"fill"}).raw().toBuffer();
+   let light=0,dark=0,edges=0;
+   for(let j=0;j<pixels.length;j++){
+    const v=pixels[j];
+    if(v>250)light++;
+    if(v<5)dark++;
+    if(j>=256 && j%256)edges+=Math.abs(v-pixels[j-1])+Math.abs(v-pixels[j-256]);
+   }
+   if((item.width && item.width!==width)||(item.height && item.height!==height))
+    flag("dimensions","высокая","Разрешение отличается от плана");
+   if(item.profile==="wallpaper" && (width!==1440||height!==2560))
+    flag("format","высокая","Для Mobile нужен финальный размер 1440×2560");
+   if(item.profile==="desktop" && (width!==2560||height!==1440))
+    flag("format","высокая","Для Desktop нужен нативный QHD");
+   if(light/pixels.length>.25)flag("high","средняя","Более четверти кадра почти белые");
+   if(dark/pixels.length>.25)flag("low","средняя","Более четверти кадра почти чёрные");
+   if(edges/(2*pixels.length)<1.9)flag("blur","низкая","Мало резких границ. Проверьте фокус и фон");
+   if(item.clipped)flag("crop","средняя","Карта обрезана. Сверьте кадрирование с замыслом");
+   if(item.lateral)flag("lateral","низкая","Проверьте свободную сторону широкого кадра на дублирование деталей");
+   if(item.head){
+    const [x,y]=item.head;
+    if(x<.06||x>.94||y<.05||y>.95)flag("head","средняя","Голова на карте близко к границе или вне кадра");
+    if(item.profile==="wallpaper" && y>=.11 && (item.crown??y)<.217 && Math.abs(x-.5)<.31)
+      flag("clock","низкая","По карте лицо может попасть под часы");
+   }
+   let nearest="",distance=Infinity;
+   for(const prev of prior){
+    let delta=0;
+    for(let k=0;k<pixels.length;k++)delta+=Math.abs(pixels[k]-prev.pixels[k]);
+    if(delta<distance){nearest=prev.item.file;distance=delta;}
+   }
+   const mean=distance/pixels.length;
+   if(mean<3)flag("clone","средняя","Почти совпадает яркость с "+nearest);
+   else if(mean<14)flag("composition","низкая","Похожее распределение света с "+nearest);
+   if(item.pose && prior.some(p=>p.item.pose===item.pose))
+     flag("silhouette","низкая","Повтор постановки и ракурса по данным карты");
+   prior.push({item,pixels});
+   reports.push({file:item.file,width,height,flags});
+  }catch{reports.push({file:item.file,flags:[{code:"decode",confidence:"высокая",message:"Не удалось прочитать PNG целиком"}]});}
+ }
+ return reports;
+}
+export async function reviewCollection(root:string,c:CollectionView){
+ const items:Sample[]=[];
+ for(const f of c.frames){
+  if(!f.image||!safeImagePath(root,c.id,f.image))continue;
+  const item:Sample={file:f.image,width:c.generation?.width,height:c.generation?.height,profile:c.generation?.resolutionProfile};
+  const s=f.poseControl;
+  if(s?.scene?.choice){
+   const x={...s.scene.choice};
+   item.pose=[x.pose,x.revision,x.view].join("/");
+   const pack=catalog();
+   upgrade(pack,x);
+   const match=resolve(pack,x);
+   if(match && match.v.files[s.method]===s.sourceSha+".png"){
+    const {point,corners}=layout(match.v,x);
+    const [a,b]=match.v.projection.landmarks.head;
+    item.head=point(a,b);
+    item.crown=corners[0][1];
+    item.lateral=x.profile==="desktop" && Math.abs(x.x)>.15;
+    item.clipped=corners.flat().some(v=>v<0||v>1);
+   }
+  }
+  items.push(item);
+ }
+ return scan(items,i=>readFile(safeImagePath(root,c.id,items[i].file)!));
+}

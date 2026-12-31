@@ -1,3 +1,5 @@
+import {statistics} from "./qualityStats.ts";
+import {reviewCollection} from "./localQuality.ts";
 import { variantDetails } from "./variantDetails.ts";
 import { negativeHistory } from "./variantPrompts.ts";
 import { publishing } from "./publishing.ts";
@@ -110,6 +112,16 @@ export function buildApp(d: AppDeps) {
     if(!Array.isArray(req.body?.files))return reply.code(400).send();
     try{await d.runner.premium(req.params.id,req.body.files);return {done:true};}
     catch(e){return reply.code(409).send({error:(e as Error).message});}
+  });
+  app.get("/api/quality/stats",async(_,reply)=>{
+    if(!qualityEnabled())return reply.code(404).send();
+    return reply.header("Cache-Control","no-store").send(await statistics(d.collectionsDir,batchesDir));
+  });
+  app.get<{Params:{id:string}}>("/api/quality/check/:id",async(req,reply)=>{
+    if(!qualityEnabled()||!/^\w[\w.-]*$/.test(req.params.id))return reply.code(404).send();
+    const c=await readCollection(d.collectionsDir,req.params.id);
+    if(!c)return reply.code(404).send();
+    return reply.header("Cache-Control","no-store").send(await reviewCollection(d.collectionsDir,c));
   });
   app.get<{Querystring:{pose:string;view:string;revision:string;pack:string}}>("/api/quality/examples",async(req,reply)=>{
     if(!qualityEnabled()||!poseEnabled())return reply.code(404).send();

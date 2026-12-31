@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import QualityStats from "../components/QualityStats.vue";
 import {ref,watch} from "vue";
 import {imageUrl} from "../api";
 import {go} from "../store";
@@ -24,6 +25,7 @@ watch(()=>[props.choice.pose,props.choice.view,props.choice.revision],async(_,__
   </div>
   <small v-else>Для этого вида пока нет доступных работ.</small>
  </details>
+ <QualityStats :choice="choice" />
 </template>
 <style scoped>
 .examples{display:flex;gap:6px;overflow:auto}
