@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {ref,watch} from "vue";
+import {nextTick,ref,watch} from "vue";
 import {imageUrl} from "../api";
 import {running,run,cancelGeneration} from "../store";
 const props=defineProps<{id:string;files:string[]}>();
@@ -22,6 +22,23 @@ async function start(){
  }catch{message.value="Связь прервана. Обновите статус перед повтором.";}
  finally{busy.value=false;}
 }
+const panels=ref<HTMLElement[]>([]);
+async function zoom(event?:MouseEvent){
+ let x=.5,y=.22;
+ if(event){
+  const img=event.currentTarget as HTMLImageElement;
+  const scale=Math.min(img.clientWidth/img.naturalWidth,img.clientHeight/img.naturalHeight);
+  x+=(event.offsetX-img.clientWidth/2)/(scale*img.naturalWidth);
+  y=.5+(event.offsetY-img.clientHeight/2)/(scale*img.naturalHeight);
+ }
+ full.value=!full.value;
+ await nextTick();
+ for(const el of panels.value){
+  el.scrollLeft=x*el.scrollWidth-el.clientWidth/2;
+  el.scrollTop=y*el.scrollHeight-el.clientHeight/2;
+ }
+}
+watch(compare,()=>{full.value=false;});
 const labels:Record<string,string>={sending:"Сверьте историю",submitted:"Восстановить по ID",failed:"Повторить второй проход",queued:"В очереди"};
 </script>
 <template>
@@ -44,11 +61,11 @@ const labels:Record<string,string>={sending:"Сверьте историю",subm
   <Teleport to="body">
    <dialog v-if="compare" :ref="el=>(el as HTMLDialogElement)?.showModal()" @close="compare=''" class="pair">
     <button @click="compare=''">Закрыть</button>
-    <button @click="full=!full">{{full?'Вписать':'1:1'}}</button>
+    <button @click="zoom()">{{full?'Вписать':'1:1'}}</button>
     <section :class="{full}">
      <article v-for="(src,i) in [imageUrl(id,compare),url+'/'+compare+'?image=1']" :key="src">
       <a :href="src" :download="(i?'premium-':'original-')+compare">{{i?'Premium ×2':'Оригинал'}} ↓</a>
-      <div><img :src="src" :alt="i?'Premium':'Оригинал'"></div>
+      <div ref="panels"><img @dblclick="zoom($event)" :src="src" :alt="i?'Premium':'Оригинал'"></div>
      </article>
     </section>
    </dialog>
@@ -65,6 +82,6 @@ button:disabled{opacity:.5;cursor:default}
 .pair::backdrop{background:#080712df}
 section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 article div{overflow:auto;height:70vh}
-img{width:100%;height:100%;object-fit:contain}
-.full img{width:auto;height:auto;max-width:none;max-height:none}
+img{cursor:zoom-in;display:block;margin:auto;width:100%;height:100%;object-fit:contain}
+.full img{cursor:zoom-out;width:auto;height:auto;max-width:none;max-height:none}
 </style>
