@@ -9,6 +9,8 @@ import type { Settings } from "../../src/composition";
 // Types mirror server/collections.ts (CollectionView), server/runner.ts (RunState) and server/runs.ts (RunView).
 
 export interface Frame {
+  poseControl?: {scene:import("./poses/core").Scene & {choice:import("./poses/core").Choice};
+    method:"rgb"|"outline";mode:string;size:number[];sourceSha:string;family:string};
   heroine?: string;
   frame: number;
   variant: number;

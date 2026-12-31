@@ -111,7 +111,22 @@ export function buildApp(d: AppDeps) {
     try{await d.runner.premium(req.params.id,req.body.files);return {done:true};}
     catch(e){return reply.code(409).send({error:(e as Error).message});}
   });
-  app.get("/api/poses/history" ,async (_,reply)=>{
+  app.get<{Querystring:{pose:string;view:string;revision:string;pack:string}}>("/api/quality/examples",async(req,reply)=>{
+    if(!qualityEnabled()||!poseEnabled())return reply.code(404).send();
+    const q=req.query;
+    const {collections}=await planningHistory(d.collectionsDir,Infinity,batchesDir);
+    const rows=[];
+    for(const c of collections)for(const f of c.frames){
+      const s=f.poseControl,x=s?.scene?.choice;
+      if(!s||!x||x.pose!==q.pose||x.pack!==q.pack||x.view!==q.view||String(x.revision)!==q.revision||
+        !f.image||f.status!=="done"||c.generation?.customCollection)continue;
+      const path=safeImagePath(d.collectionsDir,c.id,f.image);
+      if(path && await stat(path).then(v=>v.isFile(),()=>false))
+        rows.push({id:c.id,file:f.image,method:s.method,best:c.selections[f.frame]===f.variant});
+    }
+    return reply.header("Cache-Control","no-store").send(rows.sort((a,b)=>Number(b.best)-Number(a.best)).slice(0,12));
+  });
+  app.get("/api/poses/history",async (_,reply)=>{
     if (!poseEnabled()) return reply.code(404).send();
     const {collections}=await planningHistory(d.collectionsDir,Infinity,batchesDir);
     return reply.header("Cache-Control","no-store").send(collections.flatMap(c=>c.frames.slice().reverse()

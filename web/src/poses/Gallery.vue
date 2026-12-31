@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import Examples from "./Examples.vue";
+import {app as hostApp} from "../store";
 import { computed, ref, onMounted, onBeforeUnmount, watch, nextTick } from "vue";
 import {
   pack,
@@ -280,6 +282,7 @@ watch(
       <h2>{{ title(selected.p) }}</h2>
       <small v-if="s.work && !incompatible && !modelConflict(scenes.indexOf(active))">Подходит для кадра {{ scenes.indexOf(active) + 1 }} · {{ profiles[target].name }}</small>
       <Angles :pose="selected.p" :choice="s.selection" />
+      <Examples v-if="hostApp.status?.quality && enabled" :choice="s.selection" />
       <details @toggle="!($event.target as HTMLDetailsElement).open && (technical = 'full')">
         <summary>Подробнее</summary>
         <p>

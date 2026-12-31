@@ -5,6 +5,7 @@ import { imageUrl, type Collection, type Frame } from "../api";
 import { badgeOf, descriptionOf, isRegenerating, pad2, scenesOf, titleOf, unknownFrames, type Scene } from "../lib";
 import { REPAIR_MODELS } from "../models";
 import { BAD_TAGS, GOOD_TAGS, nPlural, W } from "../ru";
+import Reuse from "../poses/Reuse.vue";
 import PremiumPanel from "./PremiumPanel.vue";
 import { app, bestError, closeRegen, closeRepair, draftOf, go, imageFbError, openRepair, rate, regen, repair, run, running, saveNote, toggleTag } from "../store";
 import ImageArena from "./ImageArena.vue";
@@ -129,6 +130,7 @@ onBeforeUnmount(() => {
               <ImageActions v-if="f?.image" :c="c" :f="f" :multiple="s.variants.length > 1" @panel="show" />
               <button v-else-if="f" class="link" @click="show('info', f)">Параметры</button>
             </div>
+            <Reuse v-if="app.status?.quality && app.status?.poseControl && f?.image && !live" :c="c" :f="f" />
             <div v-if="s.variants.length > 1" class="switcher">
               <div class="vars" role="group" :aria-label="'Варианты кадра ' + s.frame">
                 <button v-for="v in s.variants" :key="v.variant" :aria-pressed="v.variant === f.variant"
