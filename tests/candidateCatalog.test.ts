@@ -33,3 +33,36 @@ test("opt-in catalog keeps the pilot, binds each asset and never self-accepts a 
     else process.env.NEUROSTUDIO_QUALITY = prior;
   }
 });
+test("v6 is separate, covers every ID, never promotes art or migrates changed geometry",async()=>{
+ const saved=process.env.NEUROSTUDIO_POSE_CATALOG;
+ try{
+  process.env.NEUROSTUDIO_POSE_CATALOG="1";
+  const old=catalog();
+  process.env.NEUROSTUDIO_POSE_CATALOG="6";
+  const pack=catalog();
+  assert.equal(pack.version,6);
+  assert.deepEqual(pack.poses.map(p=>p.id),old.poses.map(p=>p.id));
+  let revisions=0,ready=0;
+  for(const [i,p] of pack.poses.entries()){
+   const prev=old.poses[i],changed=p.revision!==prev.revision;
+   const c=choose(old,prev);
+   assert.equal(upgrade(pack,c),!changed);
+   if(changed){
+    revisions++;
+    assert.equal(c.version,5);
+    assert.equal(p.revision,prev.revision+1);
+    assert.equal(p.art,"experimental");
+   } else assert.deepEqual(p,prev);
+   assert.ok(p.views.some(v=>v.geometry==="Ready"));
+   for(const v of p.views){
+    if(changed){assert.equal(v.art,"experimental");assert.ok(!v.anima);}
+    if(v.geometry==="Ready"){ready++;assert.deepEqual(v.projection.warnings,[]);}
+    for(const name of Object.values(v.files)){
+     const data=await readFile(new URL("../web/public/poses/"+name,import.meta.url));
+     assert.equal(digest(data),name.split(".")[0]);
+    }
+   }
+  }
+  assert.equal(revisions,23);assert.equal(ready,80);
+ }finally{if(saved===undefined)delete process.env.NEUROSTUDIO_POSE_CATALOG;else process.env.NEUROSTUDIO_POSE_CATALOG=saved;}
+});

@@ -11,7 +11,8 @@ const root = new URL("../web/public/poses/", import.meta.url);
 import {features} from "./features.ts";
 const catalogs=new Map<string,Catalog>();
 export function catalog(){
-  const name=features().catalog?"candidates.json":"catalog.json";
+  const flags=features();
+  const name=flags.refined?"refined.json":flags.catalog?"candidates.json":"catalog.json";
   if(!catalogs.has(name))catalogs.set(name,validate(JSON.parse(readFileSync(new URL(name,root),"utf8"))));
   return catalogs.get(name)!;
 }

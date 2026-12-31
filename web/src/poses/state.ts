@@ -148,7 +148,7 @@ export async function fetchPack() {
   }
   failure.value = "";
   try {
-    const res = await fetch(app.status?.features?.catalog?"/poses/candidates.json":"/poses/catalog.json", { cache: "no-cache" });
+    const res = await fetch(app.status?.features?.refined?"/poses/refined.json":app.status?.features?.catalog?"/poses/candidates.json":"/poses/catalog.json", { cache: "no-cache" });
     if (!res.ok) throw Error();
     pack.value = validate(await res.json());
     broken.clear();
@@ -321,10 +321,10 @@ export function replace(c: Choice) {
 }
 export const notice=ref("");
 const history=ref<RecentPose[]>([]);
-watch(()=>app.status?.features?.catalog,async on=>{
-  if(on && pack.value.version!==5){
+watch(()=>app.status?.features?.refined?6:app.status?.features?.catalog?5:4,async on=>{
+  if(on && pack.value.version!==on){
     if(loading.value)await new Promise<void>(done=>{const off=watch(loading,v=>{if(!v){off();done();}});});
-    if(pack.value.id && pack.value.version!==5)await fetchPack();
+    if(pack.value.id && pack.value.version!==on)await fetchPack();
   }
 });
 watch([enabled,()=>app.status?.run.status],async ([on])=>{
