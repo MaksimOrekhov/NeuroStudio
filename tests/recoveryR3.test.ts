@@ -4,7 +4,12 @@ import {mkdtemp,readFile,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import sharp from "sharp";
-import {recover,recoveryPlan,retryReason} from "../server/recovery.ts";
+import {panelPrompt,recover,recoveryPlan,retryReason} from "../server/recovery.ts";
+
+test("panel correction retains the subject, setting and sky colour",()=>{
+ const text="Olive coat and ankle boots. Soft pearl sky occupies the upper quarter above her hair. Silver water.";
+ assert.match(panelPrompt(text),/Olive coat and ankle boots\. Soft pearl sky blends gradually into the surrounding scenery\. Silver water\./);
+});
 
 const auto={mode:"auto",attempts:2,budget:1} as const;
 const row={file:"scene-01.png",flags:[{code:"panel"},{code:"edge"}]};
@@ -37,7 +42,9 @@ test("immutable retries, uncertain submit and shared budget",async t=>{
  const op=JSON.parse(await readFile(join(dir,row.file+".retry-1.json"),"utf8"));
  assert.equal(op.state,"done");assert.notEqual(op.seed,7);
  assert.equal(graph["46"].inputs.filename_prefix,"original");
- await assert.rejects(recover(client,dir,sources,auto,{remaining:1},[row],"desktop",()=>{}),/EEXIST/);
+ await assert.rejects(recover(client,dir,sources,auto,{remaining:1},[row],"desktop",()=>{}),/PNG повтора/);
+ await rm(join(dir,row.file+".retry-1.json"));
+ await assert.rejects(recover(client,dir,sources,auto,{remaining:1},[row],"desktop",()=>{}),/PNG повтора/);
  assert.equal(count,1);
  const other={...row,file:"scene-02.png"};sources.set(other.file,sources.get(row.file)!);
  client.submit=async()=>{throw Error("transport")};

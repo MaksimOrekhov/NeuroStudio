@@ -141,11 +141,13 @@ export function buildApp(d: AppDeps) {
     try{await prefer(d.collectionsDir,req.params.id,req.body.file,req.body.choice,req.body.profile);return {done:true};}
     catch(e){return reply.code(409).send({error:(e as Error).message});}
   });
-  app.get<{Params:{id:string;file:string}}>("/api/quality/selected/:id/:file",async(req,reply)=>{
+  app.get<{Params:{id:string;file:string};Querystring:{choice?:string}}>("/api/quality/selected/:id/:file",async(req,reply)=>{
     if(!qualityEnabled())return reply.code(404).send();
     const {id,file}=req.params;
     try{
       const choice=await selection(d.collectionsDir,id,file);
+      if(req.query.choice!==undefined&&req.query.choice!==choice)
+        return reply.code(409).send({error:"Выбранная версия изменилась."});
       if(!choice||!retryChoice(choice))return reply.code(404).send();
       const {bytes}=await verifiedRetryChoice(d.collectionsDir,id,file,choice);
       return reply.header("Cache-Control","no-store").type("image/png").send(bytes);

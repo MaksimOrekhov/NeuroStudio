@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,watch} from "vue";
-import {isRetryVersion,preferred,premiumImageUrl} from "../preferred";
+import {isRetryVersion,preferred,preferredUrl} from "../preferred";
 import {imageUrl} from "../api";
 import {running,run,cancelGeneration} from "../store";
 const props=defineProps<{id:string;files:string[]}>();
@@ -122,7 +122,7 @@ const labels:Record<string,string>={running:"Выполняется",recover:"П
    <button :disabled="busy||running||!b.items.some(i=>info[i.file]?.status)" @click="selected=b.items.filter(i=>info[i.file]?.status).map(i=>i.file);start(undefined,b.group)">Продолжить доступные</button>
   </div>
   <div v-for="file in files" :key="file">
-   <button v-if="preferred.get(id+'/'+file)==='invalid'" :disabled="busy||running" @click="choose(file,'original')">Явно выбрать оригинал</button>
+   <button v-if="preferred.get(id+'/'+file)==='invalid'||isRetryVersion(preferred.get(id+'/'+file))" :disabled="busy||running" @click="choose(file,'original')">Явно выбрать оригинал</button>
    <template v-for="r in [info[file]]">
     <span v-if="r?.error">{{file}} · {{r.error}}</span>
     <template v-else-if="r">
@@ -137,8 +137,9 @@ const labels:Record<string,string>={running:"Выполняется",recover:"П
 
      <button v-if="r.canRelease && r.operation" :disabled="busy||running" @click="selected=[file];start(r.operation)">Я проверил историю · разрешить повтор при отсутствии</button>
      <template v-if="r.status==='done'">
-      <a v-if="r.selected==='gentle'||r.selected==='balanced'" :href="premiumImageUrl(id,file,r.selected)" download>Premium {{r.selected}} ↓</a>
-      <span v-else-if="r.selected==='invalid'">Выберите версию заново</span>
+      <a v-if="isRetryVersion(preferred.get(id+'/'+file))" :href="preferredUrl(id,file)" download>Скачать выбранный повтор</a>
+      <a v-else-if="preferredUrl(id,file)" :href="preferredUrl(id,file)" download>Скачать выбранный Premium</a>
+      <span v-else-if="preferred.get(id+'/'+file)==='invalid'">Выберите версию заново</span>
       <a v-else :href="imageUrl(id,file)" download>{{r.preferred==='original'?'Оригинал':'Оригинал по умолчанию'}} ↓</a>
      </template>
      <button v-if="r.status==='done'" @click="compare=file">Сравнить · {{r.seconds?.toFixed(1)}} с</button>

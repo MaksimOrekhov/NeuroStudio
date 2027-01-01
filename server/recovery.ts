@@ -1,5 +1,5 @@
 import {randomUUID,createHash,randomInt} from "node:crypto";
-import {link,unlink,writeFile} from "node:fs/promises";
+import {link,lstat,unlink,writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 import type {Graph,ComfyClient} from "../src/comfy.ts";
@@ -28,6 +28,13 @@ export function retryReason(row:Check,mode:Recovery["mode"]){
 }
 export type Source={graph:Graph;promptId:string;negative?:string;sha:string};
 type Client=Pick<ComfyClient,"submit"|"waitForImages"|"download">;
+export function panelPrompt(text:string) {
+ // Describe the sky in the setting. The placement map already reserves room for the interface.
+ const framedSky=/\b((?:soft |pale |grey |gray |pearl |white |bright |quiet )*sky) (?:occupies|fills|covers) (?:the )?upper (?:quarter|third|half)(?: above (?:her (?:hair|head)|the figure))?\b/gi;
+ const corrected=text.replace(framedSky,(_,sky:string)=>sky+" blends gradually into the surrounding scenery");
+ return corrected+" Continue the existing setting to every edge. Use soft tonal transitions, one perspective and consistent light.";
+}
+
 export async function recover(client:Client,dir:string,sources:Map<string,Source>,plan:Recovery,
  budget:{remaining:number},rows:Check[],profile:string,check:()=>void,review?:(file:string,bytes:Buffer)=>Promise<Check>){
  const passed=new Map<string,string>();
@@ -50,9 +57,17 @@ export async function recover(client:Client,dir:string,sources:Map<string,Source
     const match=reconcileStaging(String(input.text),profile==="wallpaper"?"mobile":profile);
     if(match.positive)input.text=match.positive;
    }
-   if(reason==="panel")graph["90:77"].inputs.text+=" Continuous surroundings with consistent perspective and light.";
+   if(reason==="panel"){
+    const positive=graph["90:77"].inputs;
+    positive.text=panelPrompt(String(positive.text));
+   }
    const name=row.file+".retry-"+n;
    const journal=join(dir,name+".json");
+   const output=join(dir,name+".png");
+   const existing=await lstat(output).catch((error:NodeJS.ErrnoException)=>{
+    if(error.code!=="ENOENT")throw error;
+   });
+   if(existing)throw Error("PNG повтора уже существует. Восстановите метаданные операции перед продолжением.");
    const operation=randomUUID();
    const meta={source:row.file,sourceSHA:source.sha,originalId:source.promptId,reason,n,seed,graph,operation,started:Date.now()};
    check();
@@ -78,11 +93,15 @@ export async function recover(client:Client,dir:string,sources:Map<string,Source
    const result=createHash("sha256").update(bytes).digest("hex");
    const verified={...meta,promptId,result,history,report:current,...assess(current.flags,"defer")};
    await writeAtomic(journal,JSON.stringify({...verified,state:"verified"}));
-   const output=join(dir,name+".png");
    const temp=output+"."+operation+".tmp";
    try{
     await writeFile(temp,bytes,{flag:"wx"});
-    await link(temp,output);
+    try { await link(temp,output); }
+    catch(error) {
+     if(!["EPERM","ENOTSUP","ENOSYS"].includes((error as NodeJS.ErrnoException).code??""))throw error;
+     // On filesystems that forbid links, an interrupted exclusive write fails SHA validation.
+     await writeFile(output,bytes,{flag:"wx",flush:true});
+    }
    }finally{await unlink(temp).catch(()=>{});}
    await writeAtomic(journal,JSON.stringify({...verified,state:"done",finished:Date.now()}));
    check();

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { resolutions } from "../../../src/resolution";
+import { isCollectionFormat } from "../../../src/collectionFormat";
 import { computed, ref } from "vue";
 import { CUSTOM_FRAMES, REFERENCE_BYTES } from "../../../src/custom";
 import { AUTO_MIX_MODELS } from "../../../src/imageModels";
@@ -29,6 +30,38 @@ const scenery = computed(()=>form.contentMode === "scenery");
 const posePreview = computed(() => !!launch.value.error);
 const classic = computed(() => !scenery.value && app.status?.director === "classic");
 const picker = ref<HTMLInputElement>();
+const draftKey = "neurostudio.creation-draft.v1";
+const draftMessage = ref("");
+const hasDraft = ref(false);
+try { hasDraft.value = localStorage.getItem(draftKey) !== null; } catch {}
+
+function saveDraft() {
+  try {
+    localStorage.setItem(draftKey, JSON.stringify({
+      theme: form.theme, format: form.collectionFormat, collections: form.collections,
+    }));
+    hasDraft.value = true;
+    draftMessage.value = "Черновик темы сохранён в этом браузере.";
+  } catch {
+    draftMessage.value = "Не удалось сохранить черновик темы.";
+  }
+}
+
+function restoreDraft() {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(draftKey) ?? "null");
+    if (!saved || typeof saved !== "object" || !("theme" in saved) || typeof saved.theme !== "string" ||
+        !("format" in saved) || !isCollectionFormat(saved.format) || !("collections" in saved) ||
+        typeof saved.collections !== "number" || !COLLECTION_CHOICES.includes(saved.collections as typeof COLLECTION_CHOICES[number]))
+      throw new Error();
+    form.theme = saved.theme;
+    form.collectionFormat = classic.value ? "same-heroine" : saved.format;
+    form.collections = saved.collections;
+    draftMessage.value = "Тема и формат восстановлены.";
+  } catch {
+    draftMessage.value = "Не удалось восстановить черновик темы.";
+  }
+}
 async function attach() {
   const input = picker.value!;
   const file = input.files?.[0];
@@ -107,6 +140,14 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
         placeholder="Например, замок у ледяного озера под северным сиянием. Без темы Codex придумает локации." />
       <textarea v-else id="theme" v-model="form.theme" rows="2" aria-describedby="optional"
         placeholder="Например, древние богини. Оставьте пустым, и Codex предложит идею." />
+      <details v-if="!scenery && app.status?.poseControl">
+        <summary>Черновик темы</summary>
+        <div class="row">
+          <button type="button" class="link" @click="saveDraft">Сохранить тему</button>
+          <button v-if="hasDraft" type="button" class="link" @click="restoreDraft">Восстановить тему</button>
+          <small role="status">{{ draftMessage }}</small>
+        </div>
+      </details>
 
       <div class="grid">
         <label>Формат

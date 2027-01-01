@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {ref} from "vue";
-import {app} from "../store";
+import {app,running} from "../store";
 import {preferred} from "../preferred";
 const props=defineProps<{id:string}>();
 const categories={technical:"PNG",background:"Фон",face:"Лица",composition:"Композиция",pose:"Поза",anatomy:"Анатомия",artistic:"Художественная оценка"};
@@ -10,6 +10,22 @@ const rows=ref<{file:string;checks?:Checks;retries?:{n:number;state:string;reaso
 const state=ref("");
 const selectionError=ref("");
 const saving=ref(false);
+const retryProfile=ref<"balanced"|"gentle">("balanced");
+async function improveRetry(file:string,n:number){
+ if(saving.value||running.value)return;
+ const id=props.id;
+ saving.value=true;
+ selectionError.value="";
+ try{
+  const response=await fetch("/api/premium/"+encodeURIComponent(id),{
+   method:"POST",headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({files:[file+".retry-"+n+".png"],profile:retryProfile.value}),
+  });
+  if(!response.ok)throw Error((await response.json().catch(()=>({}))).error??"Не удалось улучшить повтор");
+  if(props.id===id)await loadChecks();
+ }catch(error){selectionError.value=String((error as Error).message);}
+ finally{saving.value=false;}
+}
 async function choose(file:string,choice:string){
  if(saving.value)return;
  saving.value=true;
@@ -27,13 +43,17 @@ async function choose(file:string,choice:string){
 }
 async function check(e:Event){
  if(!(e.target as HTMLDetailsElement).open)return;
+ await loadChecks();
+}
+async function loadChecks(){
+ const id=props.id;
  state.value="Проверяем PNG…";
- rows.value=[];
  try{
-  const r=await fetch("/api/quality/check/"+encodeURIComponent(props.id));
+  const r=await fetch("/api/quality/check/"+encodeURIComponent(id));
   if(!r.ok)throw Error();
-  rows.value=await r.json();state.value="";
- }catch{state.value="Не удалось проверить коллекцию";}
+  const result=await r.json();
+  if(id===props.id){rows.value=result;state.value="";}
+ }catch{if(id===props.id)state.value="Не удалось проверить коллекцию";}
 }
 </script>
 <template>
@@ -59,7 +79,13 @@ async function check(e:Event){
       <img :src="'/api/quality/retry/'+encodeURIComponent(id)+'/'+encodeURIComponent(r.file)+'/'+retry.n" alt="Скачать повтор">Seed {{retry.seed}}
      </a>
      <a v-for="profile of retry.premium" :key="profile" :href="'/api/premium/'+encodeURIComponent(id)+'/'+encodeURIComponent(r.file)+'.retry-'+retry.n+'.png?image=1&profile='+profile" download>Premium {{profile}}</a>
-     <div v-if="app.status?.features?.premium" class="retry-options">
+     <div v-if="app.status?.features?.premium && app.status.features.recovery" class="retry-options">
+      <label v-if="retry.level==='Pass'">Профиль повтора
+       <select v-model="retryProfile" :disabled="saving||running">
+        <option value="balanced">Balanced</option><option value="gentle">Gentle</option>
+       </select>
+      </label>
+      <button v-if="retry.level==='Pass'" :disabled="saving||running||retry.premium?.includes(retryProfile)" @click="improveRetry(r.file,retry.n)">Улучшить повтор {{retry.n}}</button>
       <button :disabled="saving" :aria-pressed="preferred.get(id+'/'+r.file)==='retry-'+retry.n" @click="choose(r.file,'retry-'+retry.n)">Выбрать повтор {{retry.n}}</button>
       <button v-for="profile of retry.premium" :key="profile" :disabled="saving" :aria-pressed="preferred.get(id+'/'+r.file)==='retry-'+retry.n+'-'+profile" @click="choose(r.file,'retry-'+retry.n+'-'+profile)">Выбрать Premium {{profile}}</button>
       <button :disabled="saving" @click="choose(r.file,'original')">Вернуть оригинал</button>
