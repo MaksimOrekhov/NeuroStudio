@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed,ref,watch,nextTick,onBeforeUnmount } from "vue";
 import type { DraftView } from "../../../src/releaseDraft";
-import { choices,effective,origin,releaseFields,workFields,previewEdge,chunkSize,type Point,type Value } from "../../../src/releaseMetadata";
+import { choices,effective,origin,releaseFields,workFields,previewEdge,chunkSize,type Value } from "../../../src/releaseMetadata";
 import ReleaseThemes from "./ReleaseThemes.vue";
 import ReleaseCanvas from "./ReleaseCanvas.vue";
 import {imageUrl} from "../api";

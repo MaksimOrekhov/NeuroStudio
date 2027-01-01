@@ -1,14 +1,29 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from "vue";
-import Studio from "./poses/Studio.vue";
+import { computed, defineAsyncComponent, h, onBeforeUnmount, onMounted, type AsyncComponentLoader } from "vue";
 import PilotTimer from "./components/PilotTimer.vue";
 import { listen, unlisten } from "./pilot";
-import ActivityView from "./components/ActivityView.vue";
-import SettingsView from "./components/SettingsView.vue";
 import CreateView from "./components/CreateView.vue";
-import LibraryView from "./components/LibraryView.vue";
 import { W, nPlural } from "./ru";
 import { app, go, pendingSelection, run, running, startPolling, stopPolling, ui, type View } from "./store";
+
+// Keep navigation available if an open tab references a chunk from an older build.
+// Reload only on request, since the current session may contain unsaved edits.
+function lazyView(loader: AsyncComponentLoader) {
+  return defineAsyncComponent({
+    loader,
+    delay: 150,
+    timeout: 15_000,
+    loadingComponent: () => h("p", { role: "status" }, "Загрузка раздела…"),
+    errorComponent: () => h("div", { role: "alert" }, [
+      h("p", "Не удалось загрузить раздел. Сохраните изменения в других разделах перед обновлением страницы."),
+      h("button", { class: "btn", onClick: () => window.location.reload() }, "Обновить страницу"),
+    ]),
+  });
+}
+const Studio = lazyView(() => import("./poses/Studio.vue"));
+const ActivityView = lazyView(() => import("./components/ActivityView.vue"));
+const SettingsView = lazyView(() => import("./components/SettingsView.vue"));
+const LibraryView = lazyView(() => import("./components/LibraryView.vue"));
 
 const tabs: { id: View; label: string }[] = [
   { id: "create", label: "Создание" },
