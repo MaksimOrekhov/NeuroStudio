@@ -54,7 +54,7 @@ fs.mkdirSync(dir, { recursive: true });
       });
     if (p.startsWith("/poses/")) requests.push(p);
     if (p.endsWith("catalog.json")) {
-      if(synthetic) return r.fulfill({json:{...cat,poses:cat.poses.map(p=>({...p,art:"accepted",
+      if(synthetic) return r.fulfill({json:{...cat,poses:cat.poses.map(p=>synthetic==="single" && p.id!=="side-recline"?p:({...p,art:"accepted",
         views:p.views.map(v=>({...v,art:"accepted",geometry:"Ready",anima:true}))}))}});
       if (fixture === "missing") return r.fulfill({ status: 404 });
       if (fixture === "empty")
@@ -158,7 +158,12 @@ fs.mkdirSync(dir, { recursive: true });
         await click(".ps-auto");
         assert.match(await q(".ps-block [role=status]").innerText(),pattern);
         assert.deepEqual(await storage(),before);
-        assert.equal(await q(".create-button").isDisabled(),prior);
+        // A failed pick cannot silently submit Free until Free is selected again.
+        assert.equal(await q(".create-button").isDisabled(),prior || !before?.manual);
+        if (!before?.manual) {
+          await btn("Free");
+          assert.equal(await q(".create-button").isDisabled(),prior);
+        }
         assert.deepEqual(await q(".ps-block button[aria-pressed=true]").allTextContents(),pressed);
       };
       await open("crimson-oath-v03",1);
@@ -181,8 +186,9 @@ fs.mkdirSync(dir, { recursive: true });
       assert.equal(freeRequests.at(-1).poseControl,undefined);
       await open("duskrose");await failedPick(/Crimson/);await shot("07-incompatible");
       await open();await failedPick(/Доступно 0/);await shot("08-insufficient");
-      await q("#resolution").selectOption("wallpaper");await failedPick(/примерка/);
+      await q("#resolution").selectOption("wallpaper");await failedPick(/Для подбора обоев/);
       await q("#resolution").selectOption("standard");
+      synthetic="single";await open();
       await q('[aria-label="Формат Pose Studio"]').selectOption("landscape");
       await click(".ps-block summary");await click(".ps-block input");await click(".ps-block summary");
       await click(".ps-auto");await shot("03-auto");
