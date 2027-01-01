@@ -174,7 +174,7 @@ const fs=require("node:fs");
 const [root,data]=process.argv.slice(1);
 const prompt=fs.readFileSync(0,"utf8");
 const out=JSON.parse(data);
-if(!prompt.includes("Correct the following plan")) out.collections[0].frames[1].positive+=" , looking away";
+if(!prompt.includes("Correct the following plan")) out.collections[0].frames[1].positive+=" , close-up";
 fs.appendFileSync(root+"/requests",JSON.stringify(prompt)+"\\n");
 fs.writeFileSync(process.argv[process.argv.indexOf("-o")+1],JSON.stringify(out));
 `;
@@ -202,7 +202,7 @@ for (const mode of ["normal","enhanced","custom"]) test("NS-062 one scene plan t
   assert.equal(calls.length,2);
   assert.match(calls[0],/Scene 02:\s*- Shot size: knee-up/);
   assert.ok(calls[1].startsWith(calls[0]));
-  assert.match(calls[1],/frame=2 trait=gaze source=default/);
+  assert.match(calls[1],/frame=2 trait=crop source=scene.brief/);
   assert.equal(e.fake.submits.length,2);
   const batch=JSON.parse(await readFile(join(e.batchesDir,run.runId!,"batch-plan.json"),"utf8"));
   assert.deepEqual(batch.composition,[{},{framing:"knee_up"}]);
@@ -210,4 +210,25 @@ for (const mode of ["normal","enhanced","custom"]) test("NS-062 one scene plan t
   assert.equal(side.artRequirements.sourceFrame,2);
   assert.equal(side.artRequirements.sceneDefault.crop,"knee_up");
   assert.ok(!("decisions" in side.artRequirements));
+});
+
+test("Generation accepts default staging and ambiguous cast through graph validation", async () => {
+  const p = make();
+  for (const f of p.frames) {
+    f.intent!.cast = ["red curls","dark hair"];
+    f.positive += ", holding her skirt, three adult women";
+  }
+  const opts = {models, brief:"", requireIntent:true, generation:true};
+  for (const brief of ["one heroine","single woman","один персонаж","одна модель","одна и та же героиня"]) {
+    assert.throws(()=>validatePlan(p,{...opts,brief}),/trait=cast/,brief);
+  }
+  const [plan] = validateBatch({collections:[p]},1,opts);
+  const snapshot = frameSnapshot(plan,1)!;
+  const {checkArtwork} = await import("../src/collection.ts");
+  const {FIELDS} = await import("../src/comfy.ts");
+  const graph = {[FIELDS.positive.node]:{inputs:{[FIELDS.positive.input]:snapshot.positive},class_type:"CLIPTextEncode"}};
+  checkArtwork(graph,snapshot.scene,snapshot);
+  assert.throws(()=>checkArtwork(graph,snapshot.scene,{positive:"changed"}),/changed after validation/);
+  p.frames[0].positive = p.frames[0].positive.replace("29 years old","17 years old");
+  assert.throws(()=>validatePlan(p,opts),/trait=age/);
 });

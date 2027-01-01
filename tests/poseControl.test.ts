@@ -273,6 +273,21 @@ test("Offline ComfyUI HTTP: full API, all maps before first submit, cancel, rest
   const saved = JSON.parse(await readFile(join(dir, "scene-01-v02.json"), "utf8"));
   assert.equal(saved.poseControl.scene.id, "scene-1");
   assert.deepEqual(saved.graph, sent[1]);
+  const x=saved.poseControl.scene.choice;
+  const examples=(revision:number)=>app.inject({method:"GET",headers:H,
+    url:"/api/quality/examples?"+new URLSearchParams({pose:x.pose,view:x.view,pack:x.pack,revision:String(revision)})});
+  const oldFlag=process.env.NEUROSTUDIO_QUALITY;
+  try {
+    delete process.env.NEUROSTUDIO_QUALITY;
+    assert.equal((await examples(x.revision)).statusCode,404);
+    process.env.NEUROSTUDIO_QUALITY="1";
+    assert.equal((await examples(x.revision)).json().length,2);
+    assert.deepEqual((await examples(999)).json(),[]);
+    assert.equal(sent.length,4);
+  } finally {
+    if(oldFlag===undefined)delete process.env.NEUROSTUDIO_QUALITY;
+    else process.env.NEUROSTUDIO_QUALITY=oldFlag;
+  }
   const count = plans; maps.clear();
   const restart = make(), req = { collectionId: id, frame: 1, sourceVariant: 2 };
   await restart.startRegeneration(req); await until(() => !restart.active);

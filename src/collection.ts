@@ -2,24 +2,26 @@ import { sceneryErrors } from "./scenery.ts";
 import type { FrameRules } from "./sceneRules.ts";
 import { readPositive, type Requirements } from "./sceneLanguage.ts";
 import { checkFrame, diagnostic } from "./sceneValidation.ts";
+import {adaptNegative} from "./poseNegative.ts";
 import { resolveNegative, executablePrompt, type NegativeState } from "./negativePrompt.ts";
 import { randomInt, randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { resolutions, type ResolutionProfile } from "./resolution.ts";
+import { type ResolutionProfile } from "./resolution.ts";
 import { modelIndex, type ImageModelAssignment } from "./imageModels.ts";
 import type { Resolved } from "./composition.ts";
 import { pngSize } from "./depthLibrary.ts";
-import { checkDesktopGraph, ComfyUnavailableError, FIELDS, MODELS, applyDepth, applyParams, type ComfyClient, type DepthParams, type Graph, type ImageRef } from "./comfy.ts";
+import { desktopTarget, checkDesktopGraph, ComfyUnavailableError, FIELDS, MODELS, applyDepth, applyParams, type ComfyClient, type DepthParams, type Graph, type ImageRef } from "./comfy.ts";
 import type { Conditioning } from "./depth.ts";
 import { frameSnapshot, PlanError, type PromptPlan } from "./promptPlan.ts";
 import { writeAtomic } from "./persistence.ts";
 import { framePose, type FramePose } from "./poses.ts";
 
-export function checkDesktopPng(png: Buffer) {
+export function checkDesktopPng(png: Buffer, pose?: Parameters<typeof desktopTarget>[0]) {
+  const target = desktopTarget(pose);
   const [width,height] = pngSize(png) ?? [];
-  if (width !== resolutions.desktop.width || height !== resolutions.desktop.height)
-    throw new PlanError("Desktop: размер PNG не соответствует запрошенному QHD");
+  if (width !== target.width || height !== target.height)
+    throw new PlanError(`Desktop: размер PNG не соответствует ${target.width === 2560 ? "QHD" : "1280×720"}`);
 }
 
 export function checkArtwork(graph: Graph, rules?: Requirements | FrameRules, expected?: {positive:string; frame?:number}) {
@@ -201,6 +203,7 @@ export async function runCollection(opts: {
   log?: (s: string) => void;
   /** Cancellation boundary before changing a pending frame or submitting its graph. */
   beforeSubmit?: () => void;
+  onGenerated?: (file:string,graph:Graph,promptId:string,bytes:Buffer,negative?:string)=>void;
   /** Called after every manifest save (progress for UIs). */
   onProgress?: (m: Manifest) => void;
 }): Promise<Manifest> {
@@ -208,7 +211,7 @@ export async function runCollection(opts: {
   if (opts.generation?.contentMode && opts.generation.contentMode !== (plan.contentMode ?? "character"))
     throw new PlanError("Content mode mismatch");
   const desktop = opts.generation?.resolutionProfile === "desktop" || plan.resolutionProfile === "desktop";
-  if (desktop) for (const job of jobs) checkDesktopGraph(job.graph);
+  if (desktop) for (const job of jobs) checkDesktopGraph(job.graph, job.poseControl);
   const log = opts.log ?? (() => {});
   const frameTimeoutMs = opts.frameTimeoutMs ?? 20 * 60_000;
   await mkdir(dir, { recursive: true });
@@ -261,7 +264,10 @@ export async function runCollection(opts: {
       const name = job.file;
       const tj = Date.now();
       log(`[${i + 1}/${jobs.length}] ${name} ${job.model}: submitting`);
-      const { text: negative, source: negativeSource } = resolveNegative(plan.artRequirements?.negativePolicy, job.negativeOverride,plan.contentMode);
+      const { text: originalNegative, source: negativeSource } = resolveNegative(plan.artRequirements?.negativePolicy, job.negativeOverride,plan.contentMode);
+      const poseNegative = job.poseControl && process.env.NEUROSTUDIO_POSE_NEGATIVE==="1"
+        ? adaptNegative(job.poseControl.scene.choice,originalNegative,negativeSource!=="standard") : undefined;
+      const negative = poseNegative?.applied ?? originalNegative;
       const checkedPrompt = executablePrompt(job.graph, negative);
       if (negative && (!checkedPrompt.state.encoders || checkedPrompt.graph[FIELDS.negative.node]?.inputs.text !== negative))
         throw new PlanError("Negative Prompt mismatch before submission");
@@ -287,13 +293,14 @@ export async function runCollection(opts: {
         throw e;
       }
       const png = await client.download(images[0]);
-      if (desktop) checkDesktopPng(png);
+      if (desktop) checkDesktopPng(png, job.poseControl);
       const seconds = (Date.now() - tj) / 1000;
       await writeAtomic(join(dir, `${name}.png`), png);
       await writeAtomic(
         join(dir, `${name}.json`),
-        JSON.stringify({ contentMode:plan.contentMode, artRequirements, negativeSource, negativeOverride: job.negativeOverride, frame: job.frame, model: job.model, summary: job.summary, variant: job.variant, seed: job.seed, ...(job.poseControl ? {poseControl:job.poseControl} : {}), ...(job.pose ? { pose: job.pose } : {}), ...(job.conditioning ? { conditioning: job.conditioning } : {}), promptId: rec.promptId, seconds, image: images[0], graph: checkedPrompt.graph, negativePrompt: rec.negativePrompt, history }, null, 2),
+        JSON.stringify({ contentMode:plan.contentMode, artRequirements, negativeSource, ...(poseNegative?{poseNegative,negativeInput:negative}:{}), negativeOverride: job.negativeOverride, frame: job.frame, model: job.model, summary: job.summary, variant: job.variant, seed: job.seed, ...(job.poseControl ? {poseControl:job.poseControl} : {}), ...(job.pose ? { pose: job.pose } : {}), ...(job.conditioning ? { conditioning: job.conditioning } : {}), promptId: rec.promptId, seconds, image: images[0], graph: checkedPrompt.graph, negativePrompt: rec.negativePrompt, history }, null, 2),
       );
+      opts.onGenerated?.(name+'.png',checkedPrompt.graph,rec.promptId,png,negative);
       rec.png = `${name}.png`;
       rec.seconds = seconds;
       rec.status = "done";

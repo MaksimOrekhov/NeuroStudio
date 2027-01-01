@@ -373,7 +373,7 @@ export async function runRegeneration(opts: { r: Reservation; client: Client; fr
   };
   try {
     await client.systemStats();
-    if (r.manifest.generation?.resolutionProfile === "desktop") checkDesktopGraph(r.graph);
+    if (r.manifest.generation?.resolutionProfile === "desktop") checkDesktopGraph(r.graph, rec.poseControl);
     const problemsDeps = await client.checkDependencies(r.graph);
     if (problemsDeps.length) throw new Error(`Missing dependencies for ${rec.model}:\n  ${problemsDeps.join("\n  ")}`);
   } catch (e) {
@@ -409,7 +409,7 @@ export async function runRegeneration(opts: { r: Reservation; client: Client; fr
   }
   try {
     const png = await client.download(images[0]);
-    if (r.manifest.generation?.resolutionProfile === "desktop") checkDesktopPng(png);
+    if (r.manifest.generation?.resolutionProfile === "desktop") checkDesktopPng(png, rec.poseControl);
     await io.writeFile(join(cdir, `${r.name}.png`), png, { flag: "wx" }); // never overwrites
   } catch (e) {
     await fail("failed", e as Error); // the job finished in ComfyUI (prompt_id kept) but its image could not be stored

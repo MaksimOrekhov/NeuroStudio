@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {app} from '../store';
 import { computed, ref, onMounted, onBeforeUnmount } from "vue";
 import {
   enabled, fill, notice, available, editorMode, modeLabel,
@@ -55,8 +56,17 @@ function change(n: number) {
   s.active = active.value.id;
 }
 function applyPose(p: Pose) {
-  const c = choose(pack.value, p, target.value, undefined, active.value.choice);
+  const liked=saved.views?.[p.id];
+  const c=liked && liked.profile===target.value && resolve(pack.value,liked)?liked:
+    choose(pack.value, p, target.value, undefined, active.value.choice);
   replace(c);
+}
+function shuffle(scene:Scene){
+  const pool=options.value.filter(p=>p.id!==scene.choice?.pose && p.views.some(v=>
+    v.formats.includes(target.value) && v.geometry!=="Invalid" && !broken.has(url(v,"card"))));
+  if(!pool.length){notice.value="Нет других совместимых поз в фильтре";return;}
+  s.active=scene.id;
+  applyPose(pool[Math.floor(Math.random()*pool.length)]);
 }
 function visit(scene: Scene) {
   s.active = scene.id;
@@ -106,6 +116,7 @@ onBeforeUnmount(() => {
       >
         <header class="ps-row">
           <button @click="s.active = scene.id">Кадр {{ i + 1 }}</button><span class="ps-flex" />
+          <button v-if="app.status?.features?.research && !scene.locked" class="ps-ico" title="Случайная ручная замена из фильтра" @click="shuffle(scene)">⚄</button>
           <button v-if="scene.choice" class="ps-ico" title="Убрать позу" @click="assign(draft, scene.id)">
             <Icon name="close" />
           </button>
@@ -142,7 +153,7 @@ onBeforeUnmount(() => {
           <button class="ps-ico" :disabled="i === scenes.length - 1" title="Сдвинуть вправо" @click="move(i, 1)">
             <Icon name="right" />
           </button>
-          <span class="ps-flex">{{ info(scene) ? title(info(scene)!.p) : "Без позы" }}</span>
+          <span class="ps-flex">{{ info(scene) ? title(info(scene)!.p) : "Без позы" }}<small v-if="pack.archived?.some(p => p.id === scene.choice?.pose)"> · архив</small></span>
           <button
             class="ps-ico"
             title="Заменить"

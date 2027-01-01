@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import QualityStats from "./QualityStats.vue";
 import { isLandscape } from "../../../src/resolution";
 import { computed, watch } from "vue";
 import { badgeOf, filterLibrary, finalOf, hasIssues, needsSelection, scenesOf, titleOf } from "../lib";
@@ -44,6 +45,7 @@ const releases=vueRef<InstanceType<typeof ReleaseDrafts>>()
     <p class="muted">Коллекция загружается или не найдена.</p>
   </div>
   <div v-else class="lib">
+    <QualityStats v-if="app.status?.features?.statistics" />
     <div class="toolbar">
       <h1>Библиотека <small>{{ nPlural(app.collections.length, W.collection) }}</small></h1>
       <ReleaseDrafts ref="releases" />

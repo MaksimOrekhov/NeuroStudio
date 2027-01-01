@@ -33,11 +33,13 @@ def props(p, m, floor):
     return []
 
 
-def specs(mode, material, light):
+def specs(mode, material, light, source=None):
     styles = load(HERE / "studio_styles.json")
     from pilot12 import extended
 
-    if mode == "layers":
+    if source is not None:
+        require(mode == "layers", "external catalog requires layers")
+    elif mode == "layers":
         from art_review import collection
 
         source = collection()
@@ -114,7 +116,7 @@ def batch(args, tmp):
         )
     ]
     for name, p, v, mat, light, profile, frame in specs(
-        args.mode, args.material, args.light
+        args.mode, args.material, args.light, getattr(args, "source", None)
     ):
         if args.only and name not in args.only:
             continue

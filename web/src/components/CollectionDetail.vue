@@ -1,11 +1,15 @@
 <script setup lang="ts">
+import {preferredUnavailable,preferredUrl} from "../preferred";
 import { isLandscape } from "../../../src/resolution";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { imageUrl, type Collection, type Frame } from "../api";
 import { badgeOf, descriptionOf, isRegenerating, pad2, scenesOf, titleOf, unknownFrames, type Scene } from "../lib";
 import { REPAIR_MODELS } from "../models";
 import { BAD_TAGS, GOOD_TAGS, nPlural, W } from "../ru";
-import { bestError, closeRegen, closeRepair, draftOf, go, imageFbError, openRepair, rate, regen, repair, run, running, saveNote, toggleTag } from "../store";
+import QualityCheck from "./QualityCheck.vue";
+import Reuse from "../poses/Reuse.vue";
+import PremiumPanel from "./PremiumPanel.vue";
+import { app, bestError, closeRegen, closeRepair, draftOf, go, imageFbError, openRepair, rate, regen, repair, run, running, saveNote, toggleTag } from "../store";
 import ImageArena from "./ImageArena.vue";
 import ImageRating from "./ImageRating.vue";
 import ImageActions from "./ImageActions.vue";
@@ -100,6 +104,8 @@ onBeforeUnmount(() => {
           <ExportActions :c="c" />
         </div>
       </div>
+      <QualityCheck v-if="app.status?.features?.checks" :key="c.id" :id="c.id"/>
+      <PremiumPanel v-if="app.status?.features?.premium" :key="c.id" :id="c.id" :files="c.frames.flatMap(f=>f.image?[f.image]:[])" />
       <details v-if="c.status === 'failed' || c.status === 'interrupted'" class="note warn">
         <summary>Сохранено {{ c.doneFrames }} из {{ c.frames.length }} · Подробности</summary>
         {{ c.frames.find(f => f.error)?.error }} Недостающие изображения не создаются автоматически.
@@ -116,7 +122,9 @@ onBeforeUnmount(() => {
         <section v-for="s in scenes" :key="s.frame" class="scene">
           <template v-for="f in [current(s)]" :key="f?.variant">
             <button v-if="f?.image" class="img" :aria-label="'Открыть кадр ' + s.frame + ', вариант ' + f.variant" @click="move(s.frame, f.variant)">
-              <Thumb :id="c.id" :file="f.image" :alt="'Кадр ' + s.frame" eager />
+              <span v-if="preferredUnavailable(c.id,f.image)">Проверьте выбор версии</span>
+              <img v-else-if="preferredUrl(c.id,f.image)" :src="preferredUrl(c.id,f.image)" style="width:100%;height:100%;object-fit:contain" alt="Выбранная версия недоступна">
+              <Thumb v-else :id="c.id" :file="f.image" :alt="'Кадр ' + s.frame" eager />
             </button>
             <div v-else class="img ph">
               <span v-if="f && isRegenerating(run, c, f)" class="spinner" />
@@ -127,6 +135,7 @@ onBeforeUnmount(() => {
               <ImageActions v-if="f?.image" :c="c" :f="f" :multiple="s.variants.length > 1" @panel="show" />
               <button v-else-if="f" class="link" @click="show('info', f)">Параметры</button>
             </div>
+            <Reuse v-if="app.status?.features?.reuse && app.status?.poseControl && f?.image && !live" :c="c" :f="f" />
             <div v-if="s.variants.length > 1" class="switcher">
               <div class="vars" role="group" :aria-label="'Варианты кадра ' + s.frame">
                 <button v-for="v in s.variants" :key="v.variant" :aria-pressed="v.variant === f.variant"
@@ -162,6 +171,10 @@ onBeforeUnmount(() => {
     </ReviewPanel>
     <ReviewPanel v-else-if="panel && item" :title="titles[panel] + ' · Кадр ' + item.frame + ' · Вариант ' + item.variant" @close="closePanel">
       <div v-if="panel === 'more'" class="menu">
+        <p v-if="item.image&&preferredUrl(c.id,item.image)" class="note">
+          <a :href="preferredUrl(c.id,item.image)" download>Скачать выбранную версию</a>
+          · Выбранная версия используется в ZIP и мобильном выпуске. Для Desktop нужен нативный QHD. Оценки и ремонт относятся к оригиналу.
+        </p>
         <a v-if="item.image" :href="imageUrl(c.id, item.image, true)" download><ReviewIcon name="download" /> Скачать оригинал PNG</a>
         <button @click="panel = 'prompt'"><ReviewIcon name="text" /> Что применилось · промпты</button>
         <button @click="panel = 'info'"><ReviewIcon name="info" /> Параметры коллекции</button>

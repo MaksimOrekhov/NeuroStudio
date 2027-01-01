@@ -11,6 +11,7 @@ import { FREE_POSE, poseById, readFramePose, loadPoseCatalog } from "../src/pose
 import { readConditioning, type Conditioning } from "../src/depth.ts";
 
 export interface FrameView {
+  seconds?: number;
   poseControl?: import("../src/poseControl.ts").Snapshot;
   heroine?: string;
   frame: number;
@@ -43,6 +44,7 @@ export interface FrameView {
 }
 
 export interface CollectionView {
+  research?:true;
   privateSource?: true;
   collectionFormat?: CollectionFormat;
   shared?: string;
@@ -281,6 +283,7 @@ export async function readCollection(dir: string, id: string, activeId?: string)
         status: f.status,
         seed: f.seed,
         promptId: f.promptId,
+        ...(typeof f.seconds==="number"?{seconds:f.seconds}:{}),
         negativePrompt: f.negativePrompt,
         image: f.status === "done" ? f.png : undefined,
         error: f.error,
@@ -320,6 +323,7 @@ export async function readCollection(dir: string, id: string, activeId?: string)
     const selections = await readSelections(dir, id, m.frameCount ?? 4);
     const imageFb = await loadImageFeedback(dir, id, m.frameCount ?? 4);
     const view: CollectionView = {
+      ...([m,plan,m.generation].some((v:any)=>v?.research||v?.experimental||v?.experiment||v?.testBatch)?{research:true as const}:{}),
       ...(privateSource(m) || privateSource(plan) ? { privateSource: true } : {}),
       id,
       title: m.title,

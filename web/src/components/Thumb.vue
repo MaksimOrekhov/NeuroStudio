@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from "vue";
 import { thumbUrl } from "../api";
+import { premiumImageUrl } from "../preferred";
 import { app } from "../store";
 import { thumbnailRetry } from "../thumbRetry";
 
-const props = defineProps<{ id: string; file: string; alt?: string; eager?: boolean; stamp?: number }>();
+const props = defineProps<{ id: string; file: string; alt?: string; eager?: boolean; stamp?: number; profile?: string; sha256?: string }>();
 const emit = defineEmits<{ ready: [] }>();
 // Strict preview endpoint never falls back to the full PNG.
-const src = computed(() => thumbUrl(props.id, props.file) + "?preview=1" + (props.stamp ? "&v=" + props.stamp : ""));
+const src = computed(() => props.profile
+  ? premiumImageUrl(props.id,props.file,props.profile,true,props.sha256)
+  : thumbUrl(props.id, props.file) + "?preview=1" + (props.stamp ? "&v=" + props.stamp : ""));
 const state = ref<"loading" | "ready" | "waiting" | "failed">("loading");
 const revision = ref(0);
 function reload() {
@@ -42,7 +45,7 @@ onUnmounted(retry.reset);
 <template>
   <img v-if="state === 'loading' || state === 'ready'" :key="revision" :src="src"
     @load="state = 'ready'; emit('ready')" :alt="alt ?? ''" :loading="eager ? 'eager' : 'lazy'" decoding="async" @error="failed" />
-  <span v-else class="missing" @click.stop>
+  <span v-else class="missing">
     <span v-if="state === 'failed'" role="button" tabindex="0" title="Повторить загрузку превью"
       @click.stop="resume" @keydown.enter.stop.prevent="resume" @keydown.space.stop.prevent="resume">Повторить</span>
     <template v-else>…</template>

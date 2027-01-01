@@ -75,7 +75,20 @@ function checkCast(p: Positive, r: Requirements, fail: Report) {
 export function checkFrame(scene: FrameRules, p: Positive): string[] {
   const r = scene.contract;
   const errors: string[] = [];
-  const fail: Report = (...args) => errors.push(diagnostic(scene,...args));
+  const fail: Report = (trait, expected, observed, reason) => {
+    // Default staging and literal cast anchors are guidance for the director.
+    if (r.relaxedDefaults) {
+      if (trait === "intent" && expected === "cast-anchors") return;
+      if (trait === "cast" && !r.castSpecified && !r.together && !r.separate && !r.alternating) return;
+      if (trait === "crop" || trait === "gaze" || trait === "hidden" ||
+          trait === "garment" || trait === "prop" || trait === "wings") {
+        const source = scene.decisions[trait]?.source;
+        const defaults = r.sceneDefault ?? r.defaults?.[0];
+        if (source === "default" || (!source && defaults?.[trait] === undefined)) return;
+      }
+    }
+    errors.push(diagnostic(scene,trait,expected,observed,reason));
+  };
   if (r.conflict) fail(scene.conflict ?? "intent","consistent","conflict","conflicting scene requirements");
   for (const k of r.forbidden ?? []) if (p.present.has(k))
     fail(`cue.${k}`,"absent","present","forbidden shot: " + k);
@@ -96,12 +109,13 @@ export function violations(text: string, contract: Requirements): string[] {
 
 export interface CheckedScene { scene: FrameRules; positive: Positive; intent?: Intent }
 
-function identityErrors(rows: CheckedScene[], r: Requirements): string[] {
+function identityErrors(rows: CheckedScene[], r: Requirements, generation: boolean): string[] {
   if (r.together || r.separate || r.alternating) return [];
   const anchors = new Set<string>();
   for (const {scene,intent} of rows) {
     const override = r.scenes?.[scene.frame];
     if (!intent || override?.together) continue;
+    if (generation && intent.cast.length > 1 && !r.castSpecified && !override?.castSpecified) continue;
     if (intent.cast.length > 1) return [diagnostic(scene,"cast","single","pair","unexpected cast evidence for one heroine")];
     if (override?.separate) continue;
     const key = intent.cast[0].trim().toLowerCase();
@@ -116,9 +130,9 @@ function identityErrors(rows: CheckedScene[], r: Requirements): string[] {
   return [];
 }
 
-export function checkSeries(rows: CheckedScene[], r: Requirements, enforceFormat: boolean) {
+export function checkSeries(rows: CheckedScene[], r: Requirements, enforceFormat: boolean, generation = false) {
   if (!rows.length) return [];
-  const errors = enforceFormat ? identityErrors(rows,r) : [];
+  const errors = enforceFormat ? identityErrors(rows,r,generation) : [];
   const alternate = r.alternating || rows.some(x => x.intent?.alternating);
   const first = rows[0].scene;
   if (alternate && r.separate && !r.alternating)

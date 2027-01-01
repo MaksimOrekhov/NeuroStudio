@@ -34,7 +34,7 @@ export type Pose = {
   views: View[];
   risks: string[];
 };
-export type Catalog = { id: string; version: number; poses: Pose[] };
+export type Catalog = { id: string; version: number; poses: Pose[]; archived?: Pose[] };
 export type Choice = {
   pose: string;
   revision: number;
@@ -53,6 +53,40 @@ export type Scene = { id: string; locked: boolean; origin?: "manual" | "auto"; s
 export type Draft = { seed?:number; scenes: Scene[]; count: number; generation: number };
 export const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 export const names: Record<string, string> = {
+  "elegant-contrapposto": "Элегантный контрапост",
+  "graceful-seat": "Изящная посадка",
+  "quiet-confidence": "Спокойная уверенность",
+  "soft-portrait": "Мягкий портрет",
+  "relaxed-floor-seat": "Свободная посадка на полу",
+  "lounge-elegance": "Отдых на диване",
+  "curtain-call": "Поклон",
+  "morning-stretch": "Утренняя растяжка",
+  "quiet-resolve": "Решимость",
+  "last-light": "Последний луч",
+  "first-snow": "Первый снег",
+  "afterglow": "Послесвечение",
+  "into-the-wind": "Навстречу ветру",
+  "sprinter": "Спринт",
+  "balcony": "На балконе",
+  "invitation": "Приглашение",
+  "windblown": "Жест приветствия",
+  "side-saddle": "Боковая посадка",
+  "rest-stop": "Передышка",
+  "sand-dune": "На склоне дюны",
+  "water-music": "Музыка воды",
+  "watchtower": "На страже",
+  "held-breath": "Затаив дыхание",
+  "reaching-out": "На одном колене",
+  "siesta": "Сиеста",
+  "cloud-study": "Облака",
+  "poolside": "У бассейна",
+  "doorway": "У порога",
+  "rain-check": "Под дождём",
+  "street-light": "Уличный свет",
+  "slow-farewell": "Прощание",
+  "scent-of-spring": "Аромат весны",
+  "silent-wish": "Загадай желание",
+  "under-the-moon": "Под луной",
   "standing-raised": "Рука за головой",
   "seated-cross": "Скрещённые ноги",
   "kneeling-turn": "На коленях с поворотом",
@@ -181,16 +215,21 @@ export function choose(pack: Catalog, p: Pose, profile?: Profile, view?: View, p
   };
   return c;
 }
-// v4 preserves all v3 cameras for unchanged revisions. Other upgrades require review.
+// Never silently substitute a new rig or camera when changing libraries.
 export function upgrade(pack: Catalog, c?: Choice) {
-  if (!c || pack.version !== 4 || c.version !== 3 || pack.id !== "studio-pilot") return false;
+  if (!c || pack.version===c.version || ![4,5,6].includes(pack.version) || ![3,4,5,6].includes(c.version) || pack.id !== "studio-pilot") return false;
   if (!resolve(pack, { ...c, version: pack.version })) return false;
   c.version = pack.version;
   return true;
 }
+// Only a stored choice may refer to a retired ID. Pickers enumerate poses.
+export function lookupPose(pack: Catalog, id: string) {
+  return pack.poses.find(p => p.id === id) ?? pack.archived?.find(p => p.id === id);
+}
 export function resolve(pack: Catalog, c?: Choice) {
   if (!c || pack.id !== c.pack || pack.version !== c.version) return;
-  const p = pack.poses.find((p) => p.id === c.pose && p.revision === c.revision);
+  const p = lookupPose(pack, c.pose);
+  if (p?.revision !== c.revision) return;
   const v = p?.views.find((v) => v.id === c.view);
   if (
     !p ||
@@ -204,7 +243,8 @@ export function resolve(pack: Catalog, c?: Choice) {
 export function validate(data: Catalog) {
   const ids = new Set<string>();
   if (!data.id || !Number.isInteger(data.version) || !Array.isArray(data.poses)) throw Error();
-  for (const p of data.poses) {
+  if (data.archived !== undefined && !Array.isArray(data.archived)) throw Error();
+  for (const p of [...data.poses, ...(data.archived ?? [])]) {
     if (
       !p.id ||
       ids.has(p.id) ||
@@ -269,9 +309,17 @@ export function crop(v: View, c: Choice, zoom: number) {
   const { corners } = layout(v, c);
   c.y = Math.min(1, Math.max(-1, .055 - corners[0][1]));
 }
-export function warnings(v: View, c: Choice, narrow: boolean, clock = true) {
+export function desktopPosition(v: View, c: Choice, x: number) {
+  // Leave room for shoes and hair. Bound the offset for wide reclining shots.
+  c.y = 0;
+  c.zoom = .94;
+  const [a,b] = layout(v,c).corners;
+  const limit = Math.max(0, .45-Math.abs(b[0]-a[0])/2);
+  c.x = Math.min(limit, Math.max(-limit, x));
+}
+export function warnings(v: View, c: Choice, narrow: boolean | number, clock = true) {
   const { corners, point } = layout(v, c);
-  const edge = narrow ? (1 - 1182 / 1440) / 2 : 0;
+  const edge = typeof narrow==="number" ? (1-16/narrow)/2 : narrow ? (1 - 1182 / 1440) / 2 : 0;
   const outside = ([x, y]: number[]) => x < edge || x > 1 - edge || y < 0 || y > 1;
   const list = new Set<string>();
   if (corners.some(outside)) list.add("Силуэт обрезан");

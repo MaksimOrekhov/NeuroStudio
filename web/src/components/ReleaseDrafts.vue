@@ -206,7 +206,8 @@ defineExpose({renew,open:(draftId:string)=>run("open",{draftId})})
         <PublicationStatus @renew="renew" :draft-id="draft.draftId" @open="run('open',{draftId:$event})"/>
         <section><h3>{{draft.picks.length}} работ · Подтверждённая версия</h3>
         <p>Можно закрыть окно. Статус выпуска доступен в Библиотеке.</p>
-        <div class="gallery"><div class="shot" v-for="p in draft.picks" :key="p.frame"><Thumb :id="draft.collectionId" :file="view?.options.find(o=>o.frame===p.frame&&o.variant===p.variant)?.image??''"/></div></div></section>
+        <div class="gallery"><div class="shot" v-for="p in draft.picks" :key="p.frame"><Thumb :id="draft.collectionId"
+          :profile="p.premium?.profile" :sha256="p.sha256" :file="view?.options.find(o=>o.frame===p.frame&&o.variant===p.variant)?.image??''"/></div></div></section>
       </template>
       <template v-else-if="preparing && view && draft.metadata">
         <ReleaseCheck v-if="view.review" :view="view" :inert="busy || conflict" @edit="edit" />
@@ -227,8 +228,8 @@ defineExpose({renew,open:(draftId:string)=>run("open",{draftId})})
               <div class="variants">
                 <button v-for="v in variants" :key="v.variant" class="shot" :aria-pressed="chosen(frame) === v.variant"
                   :aria-label="'Сцена '+frame+', вариант '+v.variant" @click="toggle(frame,v.variant)">
-                  <Thumb :id="draft.collectionId" :file="v.image" :stamp="v.stamp" />
-                  <span>{{ v.variant }}{{ v.best ? " · Best" : "" }}</span>
+                  <Thumb :id="draft.collectionId" :file="v.image" :stamp="v.stamp" :profile="v.profile" />
+                  <span>{{ v.variant }}{{ v.best ? " · Best" : "" }}{{ v.profile==="invalid"?" · Проверьте версию":v.profile?" · "+v.profile:"" }}</span>
                   <i v-if="chosen(frame) === v.variant">{{ view.problems[frame] ? "!" : "✓" }}</i>
                 </button>
               </div>
@@ -246,7 +247,8 @@ defineExpose({renew,open:(draftId:string)=>run("open",{draftId})})
           <p v-if="draft.status === 'empty'" class="empty-state">Нажмите на изображение, чтобы добавить его в выпуск.</p>
           <div v-for="(pick,index) in draft.picks" :key="pick.frame" class="pick">
             <div class="mini">
-              <Thumb v-if="photo(pick.frame) && !view.problems[pick.frame]" :id="draft.collectionId" :file="photo(pick.frame)!.image" :stamp="photo(pick.frame)!.stamp" />
+              <Thumb v-if="photo(pick.frame) && !view.problems[pick.frame]" :id="draft.collectionId" :file="photo(pick.frame)!.image"
+                :stamp="photo(pick.frame)!.stamp" :profile="pick.premium?.profile" :sha256="pick.sha256"/>
               <span v-else>!</span>
             </div>
             <div class="pick-info">

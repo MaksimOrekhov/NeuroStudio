@@ -1,7 +1,21 @@
+/** Private source proof. It must not be copied to the public Mobile request. */
+export interface PremiumSource {
+  profile: "gentle" | "balanced";
+  file: string;
+  sourceSha256: string;
+  sourceWidth: number;
+  sourceHeight: number;
+  width: number;
+  height: number;
+  seed: number;
+  model: "crimson-oath-v03";
+}
+
 export interface DraftPick {
   frame: number;
   variant: number;
   sha256: string;
+  premium?: PremiumSource;
 }
 
 export type Privacy = "public" | "private" | "unknown";
@@ -39,7 +53,7 @@ export interface DraftView {
   changes?: string[];
   review?: import("./releaseReview").Review;
   draft: ReleaseDraft;
-  options: { frame: number; variant: number; image: string; best: boolean; stamp: number }[];
+  options: { frame: number; variant: number; image: string; best: boolean; stamp: number; profile?: PremiumSource["profile"] | "invalid" }[];
   problems: Record<number,string>;
 }
 

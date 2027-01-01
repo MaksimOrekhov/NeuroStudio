@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed,ref,watch,nextTick,onBeforeUnmount } from "vue";
 import type { DraftView } from "../../../src/releaseDraft";
-import { choices,effective,origin,releaseFields,workFields,previewEdge,chunkSize,type Point,type Value } from "../../../src/releaseMetadata";
+import { choices,effective,origin,releaseFields,workFields,previewEdge,chunkSize,type Value } from "../../../src/releaseMetadata";
 import ReleaseThemes from "./ReleaseThemes.vue";
 import ReleaseCanvas from "./ReleaseCanvas.vue";
 import {imageUrl} from "../api";
+import {premiumImageUrl} from "../preferred";
 import {issues} from "../../../src/releaseReview";
 import Thumb from "./Thumb.vue";
 import { confirmedSelection,manualValue,type VisionSelection } from "../releasePreparation";
@@ -17,6 +18,12 @@ const catalog=computed(()=>m.value.contract?.catalog);
 const frame=ref(d.value.picks[0].frame);
 const work=computed(()=>m.value.works[frame.value]);
 const file=(n:number)=>props.view.options.find(o=>o.frame===n && d.value.picks.some(p=>p.frame===n && p.variant===o.variant))!;
+const canvasUrl=computed(()=>{
+  const pick=d.value.picks.find(p=>p.frame===frame.value)!;
+  const option=file(frame.value);
+  return pick.premium?premiumImageUrl(d.value.collectionId,option.image,pick.premium.profile,false,pick.sha256)
+    :imageUrl(d.value.collectionId,option.image)+"?v="+option.stamp;
+});
 const panel=ref(true);
 const rail=ref(true);
 const drag=ref(0);
@@ -107,7 +114,7 @@ const sections=computed(()=>[
       <p v-if="consent.field">Обновить только поле «{{ labels[consent.field] }}». Ручные значения сохранятся.</p>
       <div class="strip">
         <div v-for="p in selected" :key="p.frame" class="thumb">
-          <Thumb :id="d.collectionId" :file="file(p.frame).image" :stamp="file(p.frame).stamp" />
+          <Thumb :id="d.collectionId" :file="file(p.frame).image" :stamp="file(p.frame).stamp" :profile="p.premium?.profile" :sha256="p.sha256"/>
           <span>{{ p.frame }} · В{{ p.variant }}</span>
         </div>
       </div>
@@ -136,12 +143,12 @@ const sections=computed(()=>[
           @dragover="!locked && drag && $event.preventDefault()" @drop="drop($event,p.frame,i)"
           :title="locked?'Только просмотр':'Перетащите или используйте Alt + ↑ / ↓'"
           @keydown.alt.up="sort($event,p.frame,i,-1)" @keydown.alt.down="sort($event,p.frame,i,1)">
-          <Thumb :id="d.collectionId" :file="file(p.frame).image" :stamp="file(p.frame).stamp"/>
+          <Thumb :id="d.collectionId" :file="file(p.frame).image" :stamp="file(p.frame).stamp" :profile="p.premium?.profile" :sha256="p.sha256"/>
           <span>{{i+1}} {{d.cover===p.frame?'★':''}}</span>
           <b v-if="problems.some(e=>e.target===p.frame)">!</b><em v-else-if="m.works[p.frame]?.warnings.length">●</em>
         </button>
       </aside>
-      <ReleaseCanvas :work="work" :src="imageUrl(d.collectionId,file(frame).image)+'?v='+file(frame).stamp" :ratios="catalog?.ratios??[19.5,20,16,18]"
+      <ReleaseCanvas :work="work" :src="canvasUrl" :ratios="catalog?.ratios??[19.5,20,16,18]"
         :title="String(effective(work.fields.title)??'Сцена '+frame)" :disabled="!!editing || !editable" @adjusting="adjusting=$event"
         @save="(key,value)=>change(frame,key,'set',value)"/>
       <div v-show="panel" ref="fieldsPanel" class="fields" :inert="!editable">

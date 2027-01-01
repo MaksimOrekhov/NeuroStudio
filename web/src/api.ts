@@ -9,6 +9,8 @@ import type { Settings } from "../../src/composition";
 // Types mirror server/collections.ts (CollectionView), server/runner.ts (RunState) and server/runs.ts (RunView).
 
 export interface Frame {
+  poseControl?: {scene:import("./poses/core").Scene & {choice:import("./poses/core").Choice};
+    method:"rgb"|"outline";mode:string;size:number[];sourceSha:string;family:string};
   heroine?: string;
   frame: number;
   variant: number;
@@ -119,8 +121,9 @@ export interface Collection {
 }
 
 export interface RunState {
+  passes?:{skipped?:number;standard:number;premium:number;stage:string;file?:string;state?:string};
   collectionFormat?: CollectionFormat;
-  status: "idle" | "planning" | "generating" | "completed" | "failed";
+  status: "idle" | "planning" | "generating" | "completed" | "failed" | "cancelled";
   theme?: string;
   collectionId?: string;
   title?: string;
@@ -154,6 +157,8 @@ export interface RunState {
 }
 
 export interface ApiStatus {
+  quality?:boolean;
+  features?:{refined?:boolean;recovery?:boolean;semantic?:boolean} & Record<"premium"|"catalog"|"wallpapers"|"checks"|"statistics"|"reuse"|"negative"|"research",boolean>;
   poseControl?:boolean;
   director?: "classic" | "freedom";
   comfy: { ok: boolean; version?: string; queueRunning?: number; queuePending?: number; error?: string };

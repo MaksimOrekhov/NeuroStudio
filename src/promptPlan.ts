@@ -54,6 +54,7 @@ export class PlanError extends Error {}
 export class ArtworkError extends PlanError {}
 
 export interface ValidateOptions {
+  generation?: boolean;
   contentMode?: ContentMode;
   scenes?: ScenePlan;
   /** Present only for newly composed plans, including an empty brief. */
@@ -183,7 +184,9 @@ function inspectScenes(p: PromptPlan, opts: ValidateOptions, artRequirements: Re
   p.frames.forEach((f,i) => {
     const intent = validIntent(f.intent) ? f.intent : undefined;
     const frame = scenes?.frames[i] ?? savedFrame(artRequirements,i+1);
-    const scene = bindIntent(frame,intent,p.frames,!!artRequirements.scenes);
+    const bound = bindIntent(frame,intent,p.frames,!!artRequirements.scenes);
+    const scene = artRequirements.relaxedDefaults
+      ? {...bound, contract:{...bound.contract, relaxedDefaults:true}} : bound;
     if (f.negative) artErrors.push(diagnostic(scene,"negative","empty","present","Negative Prompt must be empty"));
     if ((opts.requireIntent && !intent?.expression) || (f.intent !== undefined && !intent))
       artErrors.push(diagnostic(scene,"intent","valid","invalid","missing or malformed scene intent"));
@@ -191,7 +194,7 @@ function inspectScenes(p: PromptPlan, opts: ValidateOptions, artRequirements: Re
     rows.push({ scene, positive, intent });
     for (const reason of checkFrame(scene,positive)) artErrors.push(`frames[${i}] ${reason}`);
   });
-  artErrors.push(...checkSeries(rows,artRequirements,!!scenes && !opts.custom));
+  artErrors.push(...checkSeries(rows,artRequirements,!!scenes && !opts.custom,artRequirements.relaxedDefaults));
   if (artErrors.length) throw new ArtworkError("Invalid artwork:\n  " + artErrors.join("\n  "));
   return rows.map(({scene},i) => ({scene,positive:p.frames[i].positive}));
 }
@@ -212,7 +215,8 @@ export function validatePlan(x: unknown, opts: ValidateOptions = {}): PromptPlan
     return {...p, contentMode:mode, collectionFormat};
   }
   const scenes = requestScenes(opts);
-  const artRequirements = scenes?.contract ?? p.artRequirements;
+  const rules = scenes?.contract ?? p.artRequirements;
+  const artRequirements = rules && opts.generation ? {...rules, relaxedDefaults:true} : rules;
   if (!artRequirements) {
     const errors = p.frames.flatMap((f,i) => unversionedErrors(f.positive,f.negative ?? "",opts)
       .map(reason => `frames[${i}] ${reason}`));

@@ -1,3 +1,14 @@
+import {createHash} from "node:crypto";
+import {recover,recoveryPlan,type Recovery,type Source} from "./recovery.ts";
+import {identityAudit} from "../src/identityAudit.ts";
+import {reconcileStaging} from "../src/stagedPrompt.ts";
+import {features} from "../src/features.ts";
+import {assess,reviewCollection,type Policy} from "./localQuality.ts";
+import {writeAtomic as saveQuality} from "../src/persistence.ts";
+import {join as qcPath} from "node:path";
+import {settings as profileSettings,type Profile} from "./premiumGroups.ts";
+import { improve,qualityEnabled } from "./premium.ts";
+import {readCollection} from "./collections.ts";
 import type { GenerationPreview } from "../src/generationPreview.ts";
 import { describeScene } from "./scenePreview.ts";
 import { resolveNegative } from "../src/negativePrompt.ts";
@@ -10,6 +21,7 @@ import type { CodexSelection } from "../src/codexModels.ts";
 import { catalog, framing, enabled, prepareMaps, restoreMap } from "../src/poseControl.ts";
 import { attach, dependencies, upload, verifyGraph, node, checkJob, poseBase } from "../src/poseWorkflow.ts";
 import { conflict, direction, stagedComposition } from "../src/poseDirection.ts";
+import { lookupPose } from "../web/src/poses/core.ts";
 import { checkControl, atFrame, type Control } from "../web/src/poses/control.ts";
 import { MODELS, applyParams, graphImageSize, withResolution, type ComfyClient, type Graph } from "../src/comfy.ts";
 import { parseContentMode, type ContentMode } from "../src/contentMode.ts";
@@ -41,10 +53,11 @@ import { VIEW_HISTORY_COLLECTIONS, viewHistory, viewNote } from "./poseHistory.t
 /** NS-026: newest collections whose saved poseIds lower a pose's priority in the next sample. */
 export const RECENT_POSE_COLLECTIONS = 12;
 
-export type RunStatus = "idle" | "planning" | "generating" | "completed" | "failed";
+export type RunStatus = "idle" | "planning" | "generating" | "completed" | "failed" | "cancelled";
 
 export interface RunState {
   status: RunStatus;
+  passes?:{skipped?:number;standard:number;premium:number;stage:string;file?:string;state?:string};
   collectionFormat?: CollectionFormat;
   theme?: string;
   /** Collection currently being generated (the one the gallery marks as running). */
@@ -123,6 +136,9 @@ const idle = (): RunState => ({ status: "idle", done: 0, total: MAX_FRAMES, coll
 
 /** Everything a run needs, validated once at start and frozen: later changes to the request or the UI form cannot affect it. */
 export interface RunSettings {
+  recovery?:Recovery;
+  premium?:boolean;
+  enhancement?:{profile:Profile;policy:Policy};
   poseControl?:Control;
   contentMode?: ContentMode;
   enhanced?: boolean;
@@ -179,6 +195,9 @@ function prepareSettings(
   order?: { image?: Buffer },
   contentMode: ContentMode = "character",
   poseControl?:Control,
+  premium=false,
+  enhancement?:{profile:Profile;policy:Policy},
+  recovery?:Recovery,
 ) {
   if (parseContentMode(contentMode) === "scenery") {
     if (order || composition || poseSelection !== "free" || depth !== "off" || promptEvolution)
@@ -189,20 +208,35 @@ function prepareSettings(
   if(poseControl!==undefined) {
     try {
       if(!enabled()) atFrame(0,"Pose Control выключен.");
-      if(order || contentMode!=="character" || resolutionProfile!=="standard" || poseSelection!=="free" || depth!=="off")
-        atFrame(0,"Нужна обычная коллекция X без текстового каталога и Depth.");
-      checkControl(catalog(),poseControl,imageModels.models);
+      const wall=poseControl.profile==="mobile" || poseControl.profile==="desktop";
+      const expected=wall?(poseControl.profile==="mobile"?"wallpaper":"desktop"):"standard";
+      if(order || contentMode!=="character" || resolutionProfile!==expected || poseSelection!=="free" || depth!=="off")
+        atFrame(0,"Уточните профиль коллекции и отключите текстовый каталог и Depth.");
+      if(wall)poseControl={...poseControl,native:!premium};
+      checkControl(catalog(),poseControl,imageModels.models,features().wallpapers,features().research&&features().refined);
       const scenes=compileScenes(theme??"",{count:imageModels.models.length,composition,collectionFormat});
       poseControl.rows.forEach((r,i)=>{
         const c=r.choice!;
-        const p=catalog().poses.find(p=>p.id===c.pose)!;
+        const p=lookupPose(catalog(),c.pose)!;
         conflict(p.category,theme??"",i,framing(c)!=="full_body",scenes.resolved[i]);
       });
       composition=stagedComposition(poseControl,composition,scenes.resolved);
     } catch(e) {throw new RunError("INVALID_GENERATION_SETTINGS",(e as Error).message,400);}
   }
+  if(premium && (!qualityEnabled()||!poseControl))throw new RunError("INVALID_GENERATION_SETTINGS","Premium требует совместимого первого прохода Pose Studio.",400);
+  if(premium&&enhancement){
+    profileSettings(enhancement.profile);
+    if(!["always","skip","defer","warn"].includes(enhancement.policy))throw Error("Проверьте политику Premium");
+  }
+  if(recovery!==undefined){
+    try{
+      recovery=recoveryPlan(recovery,!!poseControl&&features().recovery&&features().checks);
+      if(recovery.afterPass&&(!premium||enhancement?.policy!=="defer"))throw Error("Для Premium после повтора включите строгую проверку.");
+    }
+    catch(e){throw new RunError("INVALID_GENERATION_SETTINGS",(e as Error).message,400)}
+  }
   const settings: RunSettings = deepFreeze(
-    structuredClone({ ...(poseControl?{poseControl}:{}), contentMode, enhanced, requireReference, artDirection, referenceLibrary, creativeMemory: useMemory, collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
+    structuredClone({ ...(recovery?{recovery}:{}), ...(premium?{premium,...(enhancement?{enhancement}:{})}:{}), ...(poseControl?{poseControl}:{}), contentMode, enhanced, requireReference, artDirection, referenceLibrary, creativeMemory: useMemory, collectionFormat, resolutionProfile, theme, collections: count, frames: imageModels.models.length, variations, imageModels, composition, codex, promptEvolution, poseSelection, depth }),
   );
   return {settings,order,total:settings.frames * variations * count};
 }
@@ -218,7 +252,7 @@ function resolveRun(cfg: RunSettings, order: boolean, graph: Graph) {
   const requireReference = enhanced && cfg.requireReference === true;
   const scenes = cfg.contentMode === "scenery" ? undefined : compileScenes(theme ?? "", { count:frames, composition:cfg.composition, collectionFormat:order ? "same-heroine" : collectionFormat });
   const resolved = scenes && (cfg.composition || scenes.resolved.some(s => Object.keys(s).length)) ? scenes.resolved : null;
-  const baseGraph = cfg.poseControl ? poseBase(graph,cfg.poseControl.profile) : withResolution(graph, cfg.resolutionProfile);
+  const baseGraph = cfg.poseControl ? poseBase(graph,cfg.poseControl.profile,cfg.poseControl.native) : withResolution(graph, cfg.resolutionProfile);
   const [width, height] = graphImageSize(baseGraph) ?? [];
   const resolution = { ...(cfg.contentMode === "scenery" ? { contentMode:cfg.contentMode } : {}), resolutionProfile: cfg.resolutionProfile, width, height };
   const libraryEnabled = enhanced && (cfg.referenceLibrary !== false || (!scenes && requireReference));
@@ -250,6 +284,27 @@ export class AutopilotRunner {
     if (this.state.cancelRequested) throw new RunCancelled("Batch cancelled by user");
   }
 
+  private progress(standard:number,base:number,skipped=0){
+    return (file:string,state:string,completed:number)=>{
+      const premium=base+completed;
+      this.state={...this.state,done:standard+premium,passes:{standard,premium:premium-skipped,...(skipped?{skipped}:{}),stage:"Premium ×2",file,state}};
+    };
+  }
+
+  async premium(id:string,files:string[],release?:string,key?:string,profile?:import('./premiumGroups.ts').Profile){
+    if(this.busy)throw Error("Очередь уже занята");
+    this.busy=true;
+    const total=new Set(files).size;
+    this.state={...idle(),runId:"premium-"+Date.now(),startedAt:new Date().toISOString(),collectionId:id,collection:1,frames:total,status:"generating",title:"Premium ×2",total,passes:{standard:0,premium:0,stage:"Premium ×2"}};
+    try {
+      await improve(this.deps.client,this.deps.collectionsDir,id,files,()=>this.checkCancellation(),this.progress(0,0),release,key,profile);
+      this.state={...this.state,status:"completed",done:total,finishedAt:new Date().toISOString()};
+    } catch(e){
+      this.state={...this.state,status:e instanceof RunCancelled?"cancelled":"failed",errorCode:runErrorCode(e),finishedAt:new Date().toISOString(),error:(e as Error).message};
+      throw e;
+    } finally { this.busy=false; }
+  }
+
   /** `images` defaults to 4 frames, assigned by the shared Auto Mix catalog. */
   async start(...args: Parameters<typeof prepareSettings>): Promise<RunState> {
     const {settings,order,total} = prepareSettings(...args);
@@ -275,7 +330,8 @@ export class AutopilotRunner {
       codex: settings.codex,
       collectionFormat,
       theme,
-      total,
+      total:settings.premium?total*2:total,
+      ...(settings.premium?{passes:{stage:"Standard",standard:0,premium:0}}:{}),
       collections: count,
       frames: settings.frames,
       variations,
@@ -286,7 +342,7 @@ export class AutopilotRunner {
     };
     void this.execute(settings, order)
       .catch((e) => {
-        this.state = { ...this.state, status: "failed", error: (e as Error).message, errorCode: runErrorCode(e), finishedAt: new Date().toISOString() };
+        this.state = { ...this.state, status: (settings.premium||settings.recovery) && e instanceof RunCancelled?"cancelled":"failed", error: (e as Error).message, errorCode: runErrorCode(e), finishedAt: new Date().toISOString() };
       })
       .finally(() => {
         this.busy = false;
@@ -563,6 +619,8 @@ export class AutopilotRunner {
   }
 
   private async execute(cfg: RunSettings, order?: { image?: Buffer }) {
+    const budget={remaining:cfg.recovery?.budget??0};
+    let deferred=0;
     const { collectionFormat, theme, collections: count, frames, variations, imageModels, codex: sel, promptEvolution, poseSelection, depth } = cfg;
     const { collectionsDir, batchesDir, log } = this.deps;
     const run = resolveRun(cfg,!!order,this.deps.baseGraph);
@@ -580,6 +638,8 @@ export class AutopilotRunner {
       reasoningEffort: sel.reasoningEffort ?? null,
     };
     const batch = {
+      ...(cfg.recovery?{recovery:cfg.recovery}:{}),
+      ...(cfg.premium?{enhancement:cfg.enhancement??{policy:"warn",profile:"balanced"}}:{}),
       ...(order ? { customCollection: true, hasReference: !!order.image } : {}),
       ...resolution,
       director,
@@ -603,7 +663,7 @@ export class AutopilotRunner {
       imageModels,
       composition: resolved, // what was requested per frame (after inheritance)
       promptEvolution: { enabled: promptEvolution, applied: false },
-      status: "running" as "running" | "done" | "failed",
+      status: "running" as "running" | "done" | "failed" | "cancelled",
       codex: codexMeta,
       collectionIds: [] as string[],
       error: undefined as string | undefined,
@@ -737,16 +797,28 @@ export class AutopilotRunner {
         plan.resolutionProfile = cfg.resolutionProfile;
       }
       if(control && r.plans.length!==count) atFrame(0,"Неверное число коллекций.");
+      const stagingAudit:unknown[]=[];
       const prepared = maps && control && r.plans.map(plan=>{
         if(plan.frames.length!==frames) atFrame(0,"Неверное число сцен или коллекций.");
         plan.frames.forEach((f,i)=>{
           const s=maps[i].snapshot;
           if(f.frame!==i+1 || f.sceneId!==s.scene.id || f.model!==imageModels.models[i])
             atFrame(i,"План изменил порядок сцен или модель.");
+          const cleaned=reconcileStaging(f.positive,control.profile,s.scene.choice?.x);
+          if(cleaned.changes.length){
+            if(!cleaned.positive)atFrame(i,"Не осталось художественного описания");
+            stagingAudit.push({title:plan.concept.title,frame:f.frame,changes:cleaned.changes});
+            f.positive=cleaned.positive;
+          }
           conflict(s.family,f.positive,i,s.framing!=="full_body");
         });
         return buildJobs(plan,baseGraph,slugify(plan.concept.title),variations,undefined,undefined,this.deps.replaySeeds);
       });
+      if(features().checks && collectionFormat==="same-heroine" && cfg.contentMode!=="scenery"){
+        const audits=r.plans.map(plan=>({title:plan.concept.title,...identityAudit(plan.frames)}));
+        await writeAtomic(join(batchDir,"identity-audit.json"),JSON.stringify(audits,null,2));
+      }
+      if(stagingAudit.length)await writeAtomic(join(batchDir,"staging-audit.json"),JSON.stringify(stagingAudit,null,2));
       if(maps && prepared) {
         const uploaded=new Map<string,string>();
         for(const [i,item] of maps.entries()) {
@@ -787,7 +859,9 @@ export class AutopilotRunner {
           (batch.depth as { collections: unknown[] }).collections.push({ collectionId: id, frames: [...frameDepth].map(([frame, d]) => ({ frame, ...d.conditioning })) });
           await saveBatch(); // the decisions are on disk before the first job of this collection is submitted
         }
+        const sources=new Map<string,Source>();
         await runCollection({
+          onGenerated:cfg.recovery?(file,graph,promptId,bytes,negative)=>sources.set(file,{graph,promptId,negative,sha:createHash("sha256").update(bytes).digest("hex")}):undefined,
           beforeSubmit: () => this.checkCancellation(),
           plan,
           jobs: prepared?.[i] ?? buildJobs(plan, baseGraph, slug, variations, poses?.catalogVersion, frameDepth, this.deps.replaySeeds),
@@ -798,17 +872,51 @@ export class AutopilotRunner {
           log,
           onProgress: (m: Manifest) => {
             const cur = m.frames.find((f) => f.status === "submitted");
-            this.state = { ...this.state, manifestReady: true, done: base + m.frames.filter((f) => f.status === "done").length, currentFrame: cur?.frame };
+            const standard=base + m.frames.filter(f=>f.status==="done").length;
+            this.state = { ...this.state, manifestReady: true, done: standard+(cfg.premium?base:0), ...(cfg.premium?{passes:{stage:"Standard",standard,premium:base-deferred,skipped:deferred}}:{}), currentFrame: cur?.frame };
           },
         });
-        this.state = { ...this.state, finished: [...this.state.finished, id] };
+        if(cfg.premium||cfg.recovery){
+          const c=await readCollection(collectionsDir,id);
+          if(!c||!c.frames.every(f=>f.image))throw Error("Не все исходники готовы");
+          this.state={...this.state,title:"Проверка качества",currentFrame:undefined,
+            passes:{standard:base+frames*variations,premium:cfg.premium?base-deferred:0,skipped:deferred,stage:"Проверка качества"}};
+          const {policy,profile}=cfg.enhancement??{policy:"warn",profile:"balanced"};
+          const rows=(await reviewCollection(collectionsDir,c,!!cfg.premium)).map(row=>({...row,...assess(row.flags,policy)}));
+          await saveQuality(qcPath(collectionsDir,id,"premium-check.json"),JSON.stringify({version:2,policy,profile,rows},null,2));
+          let recovered=new Map<string,string>();
+          if(cfg.recovery){
+            if(cfg.recovery.mode!=="review")this.state={...this.state,title:"Восстановление",passes:{...this.state.passes!,stage:"Восстановление"}};
+            const replacements=new Map<string,Buffer>();
+            recovered=await recover(this.deps.client,join(collectionsDir,id),sources,cfg.recovery,budget,rows,cfg.resolutionProfile,()=>this.checkCancellation(),async(file,bytes)=>{
+              replacements.set(file,bytes);
+              const checks=await reviewCollection(collectionsDir,c,!!cfg.premium,replacements);
+              const checked=checks.find(r=>r.file===file);
+              if(!checked)throw Error("Нет отчёта повтора");
+              if(checked.flags.length)replacements.delete(file);
+              return checked;
+            });
+          }
+          if(cfg.premium){
+          this.state={...this.state,title:"Premium ×2"};
+          const ready=rows.flatMap(row=>!row.skip?[row.file]:
+            cfg.recovery?.afterPass && recovered.has(row.file)?[recovered.get(row.file)!]:[]);
+          const skipped=rows.length-ready.length;
+          deferred+=skipped;
+          const report=this.progress(base+frames*variations,base+skipped,deferred);
+          if(skipped)report(rows.find(row=>row.skip)!.file,"skipped",0);
+          if(ready.length)await improve(this.deps.client,collectionsDir,id,ready,()=>this.checkCancellation(),report,undefined,undefined,profile);
+          }
+        }
+        this.state = { ...this.state, finished: [...this.state.finished, id],
+          ...(this.state.passes?{passes:{...this.state.passes,stage:deferred?"Отложено для проверки":"Обработка завершена",state:undefined,file:undefined}}:{}) };
       }
       batch.status = "done";
       batch.finishedAt = new Date().toISOString();
       await saveBatch();
-      this.state = { ...this.state, status: "completed", currentFrame: undefined, done: frames * variations * count, finishedAt: batch.finishedAt };
+      this.state = { ...this.state, status: "completed", currentFrame: undefined, done: this.state.total, finishedAt: batch.finishedAt };
     } catch (e) {
-      batch.status = "failed";
+      batch.status = (cfg.premium||cfg.recovery) && e instanceof RunCancelled?"cancelled":"failed";
       batch.finishedAt = new Date().toISOString();
       batch.error = (e as Error).message;
       batch.errorCode = runErrorCode(e);

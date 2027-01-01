@@ -103,12 +103,12 @@ test("both planning modes correct once, preserve manual exceptions through the f
     plan.frames[0].positive = solo.replace("head to mid-thigh","waist-up portrait");
     plan.frames[1].positive = solo;
     const good = JSON.stringify({collections:[plan]});
-    plan.frames[1].positive += ", looking away";
+    plan.frames[1].positive += ", 17 years old";
     const bad = JSON.stringify({collections:[plan]});
     const script = [
       "const fs=require('fs'), a=process.argv, prompt=fs.readFileSync(0,'utf8')",
       "const retry=prompt.includes('Correct the following')",
-      "if(!prompt.includes('lower abdomen') || !prompt.includes('direct eye contact') || !prompt.includes('Shot size: waist-up') || (retry && !prompt.includes('contradictory gaze')))process.exit(2)",
+      "if(!prompt.includes('lower abdomen') || !prompt.includes('direct eye contact') || !prompt.includes('Shot size: waist-up') || (retry && !prompt.includes('trait=age')))process.exit(2)",
       "fs.writeFileSync(a[a.indexOf('-o')+1],retry?a[2]:a[1])",
     ].join("\n");
     const run = (reply:string) => generateBatch({models,count:1,director:"freedom",enhanced,theme:"На террасе",
@@ -123,9 +123,9 @@ test("both planning modes correct once, preserve manual exceptions through the f
       assert.equal(job.graph["90:75"].inputs.text,ANIMA_NEGATIVE);
       assert.equal(job.graph["90:77"].inputs.text,loaded.frames[job.frame-1].positive);
       job.graph["90:77"].inputs.text += ", pulling her dress";
-      assert.throws(() => checkArtwork(job.graph,rules),/clothing/);
+      assert.throws(() => checkArtwork(job.graph,rules,{positive:loaded.frames[job.frame-1].positive}),/changed after validation/);
     }
-    await assert.rejects(run(bad),/contradictory gaze/);
+    await assert.rejects(run(bad),/trait=age/);
     assert.equal(e.fake.submits.length,0);
   }
 });

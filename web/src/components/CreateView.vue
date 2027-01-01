@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { resolutions } from "../../../src/resolution";
+import { isCollectionFormat } from "../../../src/collectionFormat";
 import { computed, ref } from "vue";
 import { CUSTOM_FRAMES, REFERENCE_BYTES } from "../../../src/custom";
 import { AUTO_MIX_MODELS } from "../../../src/imageModels";
 import { modelName } from "../models";
-import { order } from "../store";
+import { order, quality } from "../store";
 import { describeRunError } from "../errors";
 import { formats } from "../formats";
 import GenerationSummary from "./GenerationSummary.vue";
@@ -29,6 +30,38 @@ const scenery = computed(()=>form.contentMode === "scenery");
 const posePreview = computed(() => !!launch.value.error);
 const classic = computed(() => !scenery.value && app.status?.director === "classic");
 const picker = ref<HTMLInputElement>();
+const draftKey = "neurostudio.creation-draft.v1";
+const draftMessage = ref("");
+const hasDraft = ref(false);
+try { hasDraft.value = localStorage.getItem(draftKey) !== null; } catch {}
+
+function saveDraft() {
+  try {
+    localStorage.setItem(draftKey, JSON.stringify({
+      theme: form.theme, format: form.collectionFormat, collections: form.collections,
+    }));
+    hasDraft.value = true;
+    draftMessage.value = "Черновик темы сохранён в этом браузере.";
+  } catch {
+    draftMessage.value = "Не удалось сохранить черновик темы.";
+  }
+}
+
+function restoreDraft() {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(draftKey) ?? "null");
+    if (!saved || typeof saved !== "object" || !("theme" in saved) || typeof saved.theme !== "string" ||
+        !("format" in saved) || !isCollectionFormat(saved.format) || !("collections" in saved) ||
+        typeof saved.collections !== "number" || !COLLECTION_CHOICES.includes(saved.collections as typeof COLLECTION_CHOICES[number]))
+      throw new Error();
+    form.theme = saved.theme;
+    form.collectionFormat = classic.value ? "same-heroine" : saved.format;
+    form.collections = saved.collections;
+    draftMessage.value = "Тема и формат восстановлены.";
+  } catch {
+    draftMessage.value = "Не удалось восстановить черновик темы.";
+  }
+}
 async function attach() {
   const input = picker.value!;
   const file = input.files?.[0];
@@ -107,6 +140,14 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
         placeholder="Например, замок у ледяного озера под северным сиянием. Без темы Codex придумает локации." />
       <textarea v-else id="theme" v-model="form.theme" rows="2" aria-describedby="optional"
         placeholder="Например, древние богини. Оставьте пустым, и Codex предложит идею." />
+      <details v-if="!scenery && app.status?.poseControl">
+        <summary>Черновик темы</summary>
+        <div class="row">
+          <button type="button" class="link" @click="saveDraft">Сохранить тему</button>
+          <button v-if="hasDraft" type="button" class="link" @click="restoreDraft">Восстановить тему</button>
+          <small role="status">{{ draftMessage }}</small>
+        </div>
+      </details>
 
       <div class="grid">
         <label>Формат
@@ -151,6 +192,30 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
       </div>
       <small>{{ order.active ? "Кадры и модель относятся к черновику заказа. Размер и варианты сохраняются и для Autopilot." : "Размер, кадры и варианты сохраняются. Тема, формат и число коллекций — до перезагрузки." }}</small>
       <PoseBlock v-if="!order.active && !scenery" />
+      <label v-if="app.status?.features?.premium && launch.control && !order.active && !scenery">
+        <select v-model="quality.premium"><option :value="false">Standard</option><option :value="true">Premium ×2 · Lanczos + Anima</option></select>
+        <details v-if="quality.premium"><summary>Профиль и проверка качества</summary>
+          <select v-model="quality.profile" aria-label="Профиль"><option value="balanced">Balanced · 0,22</option><option value="gentle">Gentle · 0,14 для портретов</option></select>
+          <select v-model="quality.policy" aria-label="Контроль качества"><option value="skip">Пропускать серьёзные дефекты</option><option value="defer">Отложить при предупреждении</option><option value="warn">Только предупреждать</option><option value="always">Все исправные PNG</option></select>
+          Отложенные кадры можно улучшить вручную в Library.
+        </details>
+        {{ poseProfiles[launch.control.profile][quality.premium || form.resolutionProfile!=="standard"?'output':'control'].join(' × ') }} · {{ quality.premium ? "производная для локального использования" : "оригинал · перед выпуском нужна проверка" }}
+      </label>
+      <details v-if="launch.control && app.status?.features?.recovery && app.status.features.checks">
+        <summary>Проверка и восстановление</summary>
+        <select v-model="quality.recovery" aria-label="Восстановление">
+          <option value="off">Без повторов</option><option value="review">Только проверка</option>
+          <option value="failed">Повтор повреждённых PNG</option><option value="auto">Автоматическое восстановление</option>
+        </select>
+        <template v-if="['auto','failed'].includes(quality.recovery)">
+          <label>На кадр <select v-model.number="quality.attempts"><option>1</option><option>2</option></select></label>
+          <label>Лимит на запуск <input type="number" min="1" max="8" v-model.number="quality.budget"></label>
+          <label v-if="quality.premium && quality.policy==='defer' && app.status?.features?.premium">
+            <input type="checkbox" v-model="quality.afterPass"> Premium для повтора без замечаний вместо пропущенного оригинала
+          </label>
+          <small>До {{quality.budget}} дополнительных генераций. Повторы сохраняются отдельно. Для улучшения удачных повторов выберите «Отложить при предупреждении» и включите опцию выше.</small>
+        </template>
+      </details>
       <GenerationSummary />
       <button class="create-button" type="submit" :disabled="!canStart || posePreview">
         <span v-if="app.starting || running" class="spinner" />

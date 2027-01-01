@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import {app,quality,form} from "../store";
 import { computed, ref } from "vue";
 import { enabled, studio as s, editing, apply, back, target, pack, broken, url } from "./state";
-import { profiles, matches, preferred, setView, crop, choose, title, warnings, type Profile, type Pose } from "./core";
+import { profiles, matches, preferred, setView, crop, choose, title, warnings, supports, viewTitle, type Profile, type Pose } from "./core";
+import { fitWallpaper, measureWallpaper, type Screen } from "./wallpaper";
+import ScreenGuides from "./ScreenGuides.vue";
+import MapMeasurements from "./MapMeasurements.vue";
 import Icon from "./Icon.vue";
 import Print from "./Print.vue";
 import Angles from "./Angles.vue";
@@ -9,8 +13,9 @@ const c = computed(() => s.edit!);
 const view = computed(() => editing.value!.v);
 const query = ref(""),
   zoom = ref(100),
+  home = ref(false),
   clock = ref(true),
-  narrow = ref(false),
+  screenRatio = ref<16 | 19.5 | 20>(16),
   guides = ref(true),
   kind = ref("full"),
   notice = ref("");
@@ -21,7 +26,39 @@ const poses = computed(() =>
   ),
 );
 const mobile = computed(() => c.value.profile === "mobile");
-const alert = computed(() => warnings(view.value, c.value, mobile.value && narrow.value, clock.value));
+const wallpaper = computed(() => app.status?.features?.wallpapers && (mobile.value || c.value.profile === "desktop"));
+const iconsSide=ref<"left"|"right"|"auto">("auto");
+const clockStyle = ref<"center" | "large" | "left">("center");
+const ink=ref<"white"|"dark">("white");
+const widgets = ref(false), dock = ref(false), bottom = ref(8), side = ref(4);
+const pins = ref({ x: false, y: false, zoom: false });
+const showMeasurements = ref(false);
+const screen = computed<Screen>(() => ({
+  ratio: screenRatio.value, clock: clock.value ? clockStyle.value : "none", ink:ink.value,
+  widgets: widgets.value, dock: dock.value, bottom: bottom.value / 100, side: side.value / 100,
+  extraBottom: wallpaper.value && view.value.default === "portrait" ? .05 : 0,
+  icons: iconsSide.value, pinned: pins.value,
+}));
+function fit(placement: Screen["placement"] = "auto") {
+  s.edit = fitWallpaper(view.value, c.value, { ...screen.value, placement });
+  notice.value = "";
+}
+const topHint=computed(()=>{
+ const marks=view.value.projection.landmarks;
+ const head=marks.head[1];
+ const raised=Object.entries(marks).some(([key,p])=>key.startsWith("wrist")&&p[1]<=head);
+ const highHair=/корон|шляп|высок[а-яё]* прич|головной убор|\bcrown\b|\bhat\b/i.test(form.theme);
+ const large = screen.value.clock === "large";
+ if (c.value.zoom >= 2 || highHair || (large && widgets.value)) return .35;
+ if (c.value.zoom > 1.2 || raised || large || (clock.value && widgets.value)) return .30;
+ return .25;
+});
+const alert = computed(() => wallpaper.value
+  ? measureWallpaper(view.value, c.value, screen.value).warnings.join(" · ")
+  : warnings(view.value, c.value, mobile.value && screenRatio.value, clock.value));
+const alternate = computed(() => wallpaper.value && alert.value && editing.value?.p.views.find(v =>
+  v.id !== view.value.id && v.geometry === "Ready" && supports(v, c.value.profile, c.value.mirror)
+  && !measureWallpaper(v, c.value, screen.value).warnings.length));
 const mismatch = computed(() => !!s.work && c.value.profile !== target.value);
 function change(id: Profile) {
   if (!view.value.formats.includes(id)) {
@@ -119,15 +156,11 @@ function move(e: PointerEvent) {
           @lostpointercapture="drag = null"
         >
           <Print :view="view" :choice="c" :kind="kind" />
-          <div v-if="mobile && guides" class="safe" :class="{ narrow }"></div>
-          <div v-if="mobile && narrow && !guides" class="safe narrow"></div>
-          <div v-if="mobile && clock" class="clock">09:41</div>
-          <div v-if="mobile && guides" class="guide" :style="{ top: c.top * 100 + '%' }"></div>
-          <div v-if="c.profile === 'desktop' && guides" class="icons" :class="{ right: c.x < 0 }">Значки</div>
+          <ScreenGuides v-if="mobile || c.profile === 'desktop'" :choice="c" :screen="screen" :guides="guides" :home="home" />
         </div>
       </div>
       <div class="ps-row">
-        <span>{{ (enabled && (c.profile==="portrait" || c.profile==="landscape") ? profile.control : profile.output).join(" × ") }}</span><span class="ps-flex" /><button
+        <span>{{ (enabled && !quality.premium && (c.profile==="portrait" || c.profile==="landscape") ? profile.control : profile.output).join(" × ") }}</span><span class="ps-flex" /><button
           class="btn"
           aria-label="Уменьшить просмотр"
           @click="zoom = Math.max(50, zoom - 10)"
@@ -171,19 +204,42 @@ function move(e: PointerEvent) {
           <button @click="crop(view, c, 3)">Портрет</button>
           <button v-if="mobile" title="Рекомендуемая композиция Mobile" @click="c.top = .25; crop(view, c, 1.52)">Mobile · 25%</button>
         </div>
+        <template v-if="c.profile==='desktop' && app.status?.features?.wallpapers">
+          <div class="segments presets" aria-label="Расположение на рабочем столе">
+            <button v-for="(place,i) in ['left','center','right'] as const" :key="place" :disabled="pins.x"
+              @click="fit(place)">{{['Слева','Центр','Справа'][i]}}</button>
+          </div>
+          <label v-if="guides">Значки <select v-model="iconsSide"><option value="auto">Авто</option><option value="left">Слева</option><option value="right">Справа</option></select></label>
+          <small v-if="c.pose==='doorway' && Math.abs(c.x)>.1">Для «У порога» попробуйте центр. При боковом смещении в двух пробах появилась вторая фигура.</small>
+          <small v-else-if="Math.abs(c.x)>.15">Проверьте свободную сторону и нижний край. При боковой композиции в нативном QHD возможны лишние конечности.</small>
+        </template>
         <template v-if="mobile">
+          <div class="segments" v-if="app.status?.features?.wallpapers">
+            <button v-for="preset in ['Clean','Lock','Home']" :key="preset" :aria-pressed="preset===(home?'Home':clock?'Lock':'Clean')" @click="home=preset==='Home';clock=preset==='Lock';guides=false">{{preset}}</button>
+          </div>
+          <small v-if="c.zoom>1.8 && clock">Для портрета проверьте волосы и глаза под часами. Примерьте отступ 30%.</small>
           <label class="ps-row"
-            >Зона часов<span class="ps-flex" /><input type="checkbox" class="switch" v-model="clock"
+            >Зона часов<span class="ps-flex" /><input type="checkbox" class="switch" v-model="clock" @change="home=false"
           /></label>
+          <div v-if="wallpaper && clock" class="ps-row">
+            <select aria-label="Вариант часов" v-model="clockStyle">
+              <option value="center">iOS · центр</option>
+              <option value="left">Android · слева</option>
+              <option value="large">Крупные</option>
+            </select>
+            <label><input type="checkbox" v-model="widgets" /> Виджеты</label>
+          </div>
+          <label v-if="wallpaper && clock">Цвет часов <select v-model="ink"><option value="white">Белый</option><option value="dark">Тёмный</option></select></label>
           <div class="segments">
-            <button :aria-pressed="!narrow" @click="narrow = false">9:16</button
-            ><button :aria-pressed="narrow" @click="narrow = true">9:19.5</button>
+            <button v-for="ratio in [16,19.5,20] as const" :key="ratio" :aria-pressed="screenRatio===ratio" @click="screenRatio=ratio">9:{{ratio}}</button>
           </div>
           <div class="segments presets" aria-label="Свободное пространство сверху">
             <button v-for="(label, i) in ['Компактный', 'Стандартный', 'Свободный', 'Увеличенный']"
               :key="label" :title="label" :aria-pressed="c.top === (20 + 5 * i) / 100"
               @click="c.top = (20 + 5 * i) / 100">{{ 20 + i * 5 }}%</button>
           </div>
+          <button v-if="wallpaper" class="btn" @click="c.top=topHint">Рекомендуемый верх · {{Math.round(topHint*100)}}%</button>
+          <small v-if="clock">Сверьте волосы и глаза с часами на готовом кадре. Модель может изменить отступ.</small>
           <label class="ps-row"
             >Верх<input
               type="range"
@@ -196,11 +252,16 @@ function move(e: PointerEvent) {
             />{{ Math.round(c.top * 100) }}%</label
           >
         </template>
-        <div v-if="c.profile === 'desktop'" class="segments">
+        <div v-if="c.profile === 'desktop' && !app.status?.features?.wallpapers" class="segments">
           <button v-for="(label, i) in ['Слева', 'Центр', 'Справа']" :key="label"
             :aria-pressed="c.x === (i - 1) * .23" @click="center((i - 1) * .23)">{{ label }}</button>
         </div>
-        <details>
+        <button v-if="wallpaper" class="btn" :disabled="pins.x && pins.y && pins.zoom" @click="fit()">Авто · вписать целиком</button>
+        <p role="status" v-if="notice || alert || mismatch">
+          {{ notice || alert }} {{ mismatch ? "Для серии верните " + profiles[target].name : "" }}
+          <template v-if="alternate">Попробуйте ракурс «{{ viewTitle(alternate) }}».</template>
+        </p>
+        <details @toggle="showMeasurements = ($event.target as HTMLDetailsElement).open">
           <summary>Смещение и направляющие</summary>
           <label v-for="axis in ['x', 'y'] as const" :key="axis"
             >{{ axis.toUpperCase() }}
@@ -210,6 +271,22 @@ function move(e: PointerEvent) {
             %</label
           >
           <label><input type="checkbox" v-model="guides" /> Направляющие</label>
+          <template v-if="wallpaper">
+            <div class="settings">
+              <template v-if="!mobile">
+                <label><input type="checkbox" v-model="dock" /> Dock вместо панели</label>
+                <label>Снизу <input type="range" min="5" max="8" v-model.number="bottom" /> {{ bottom }}%</label>
+                <label>Сбоку <input type="range" min="3" max="5" v-model.number="side" /> {{ side }}%</label>
+              </template>
+              <small>При подгонке оставить без изменений</small>
+              <div class="ps-row">
+                <label v-for="axis in ['x','y','zoom'] as const" :key="axis">
+                  <input type="checkbox" v-model="pins[axis]" /> {{ axis === 'zoom' ? 'Масштаб' : axis.toUpperCase() }}
+                </label>
+              </div>
+              <MapMeasurements v-if="showMeasurements" :choice="c" :view="view" :screen="screen" :rgb="url(view,'rgb')" />
+            </div>
+          </template>
           <select aria-label="Слой" v-model="kind">
             <option value="full">Манекен</option>
             <option value="rgb">RGB</option>
@@ -217,11 +294,8 @@ function move(e: PointerEvent) {
           </select>
         </details>
         <small
-          >Первый проход {{ profile.control.join(" × ") }} · карта {{ profiles[view.default].control.join(" × ") }} <template v-if="!enabled || c.profile==='mobile' || c.profile==='desktop'">· целевой размер {{ profile.output.join(" × ") }} · только примерка</template></small
+          >Первый проход {{ (app.status?.features?.wallpapers && !(app.status.features.premium && quality.premium) && (mobile || c.profile==="desktop")?profile.output:profile.control).join(" × ") }} · карта {{ profiles[view.default].control.join(" × ") }} <template v-if="!enabled || (!app.status?.features?.wallpapers && (mobile || c.profile==='mobile' || c.profile==='desktop'))">· целевой размер {{ profile.output.join(" × ") }} · только примерка</template></small
         >
-        <p role="status" v-if="notice || alert || mismatch">
-          {{ notice || alert }} {{ mismatch ? "Для серии верните " + profiles[target].name : "" }}
-        </p>
       </div>
       <div class="ps-row">
         <button class="btn" @click="reset" title="Сбросить композицию"><Icon name="reset" /></button
@@ -290,11 +364,14 @@ h3 {
 .ps-mini {
   overflow: auto;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  grid-auto-rows: max-content;
   gap: 0.6em;
   align-content: start;
 }
 .ps-mini button {
+  width: 100%;
+  min-height: 84px;
   aspect-ratio: 0.86;
 }
 .ps-viewport {
@@ -331,44 +408,8 @@ h3 {
   pointer-events: none;
   user-select: none;
 }
-.clock {
-  position: absolute;
-  top: 11%;
-  width: 100%;
-  text-align: center;
-  font:
-    200 19cqw/1 "Segoe UI Light",
-    "Segoe UI",
-    sans-serif;
-  color: white;
-}
-.safe {
-  position: absolute;
-  inset: 0 8.96%;
-  border-inline: 2px dashed #c5a4ff;
-}
-.narrow {
-  box-shadow: 0 0 0 100vw #060610ae;
-}
-.guide {
-  position: absolute;
-  width: 100%;
-  border-top: 1px dashed #c5a4ff80;
-}
-.icons {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 20%;
-  background: repeating-linear-gradient(135deg, #a99bff0a 0 8px, #a99bff18 8px 9px), #a99bff0d;
-  border-right: 1px dashed var(--accent-2);
-  padding: 1em;
-  font-size: 2cqw;
-}
-.icons.right {
-  inset: 0 0 0 auto;
-  border-left: 1px dashed var(--accent-2);
-  border-right: none;
-}
+.settings { display: grid; gap: .6em; margin: .6em 0; }
+.settings label { display: flex; align-items: center; gap: .4em; }
 .segments {
   display: flex;
   border: 1px solid var(--line-2);

@@ -326,10 +326,11 @@ def geometry(p):
             gaps[tag + side] = float(mesh[mask, 1].min() - plane)
         if p["category"] == "standing" and abs(gaps["foot" + side]) > 0.12:
             warnings.append("foot gap " + side)
-        if p["category"] == "floor" and abs(gaps["hand" + side]) > 0.12:
-            warnings.append("palm gap " + side)
-        if p["category"] == "kneeling" and abs(gaps["knee" + side]) > 0.15:
-            warnings.append("knee gap " + side)
+        from contacts import plane_warning
+        loads = support.get("loads", ("hand.L","hand.R","knee.L","knee.R"))
+        warning = plane_warning(p["category"], side, gaps, loads)
+        if warning:
+            warnings.append(warning)
     pelvis = abs(world["upperleg01.L"][1] - world["upperleg01.R"][1])
     if pelvis > 0.6 and not cfg["roll"]:
         warnings.append("pelvic tilt")
@@ -339,7 +340,7 @@ def geometry(p):
             > 0.25
         )
         ground = mesh[pelvis_mask & (mesh[:, 2] < 2.1), 1].min()
-        if abs(gaps["hand.L"]) > 0.14:
+        if "hand.L" in support.get("loads", ("hand.L",)) and abs(gaps["hand.L"]) > 0.14:
             warnings.append("seat hand gap")
     else:
         ground = mesh[:, 1].min()
@@ -355,7 +356,17 @@ def geometry(p):
         if abs(gaps["wall"]) > 0.1:
             warnings.append("wall gap")
     margin = support_margin(mesh, cfg)
-    if margin < 0.05:
+    reaction = None
+    if support.get("wallLoad") and abs(gaps["wall"]) <= 0.1 and margin < 0.05:
+        from contacts import wall_balance
+        from rig import f
+        triangles = mesh[f]
+        volume = (triangles[:,0] * np.cross(triangles[:,1], triangles[:,2])).sum(1)
+        center = (volume[:,None] * triangles.sum(1)).sum(0) / (4 * volume.sum())
+        floor = mesh[mesh[:,1] < plane + .13]
+        back = mesh[(mesh[:,1] > 2) & (abs(mesh[:,2]-support["wallZ"]) <= .1)]
+        reaction = wall_balance(floor, back - [0,plane,0], center)
+    if margin < 0.05 and not reaction:
         warnings.append(
             "small support margin"
             if margin >= 0
@@ -375,6 +386,7 @@ def geometry(p):
             twist=twist,
             pelvis=pelvis,
             margin=margin,
+            **({"wallReaction":reaction} if reaction else {}),
             gaps=gaps,
             warnings=warnings,
         ),

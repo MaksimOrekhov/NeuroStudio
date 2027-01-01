@@ -34,10 +34,12 @@ function confirm() {
       <p>{{ release.swatches.join(" · ") }}</p>
       <section v-for="(w, i) in report.entry.works" :key="w.id">
         <div class="cover">
-          <Thumb :id="view.draft.collectionId" :file="file(i).image" :stamp="file(i).stamp" />
+          <Thumb :id="view.draft.collectionId" :file="file(i).image" :stamp="file(i).stamp"
+            :profile="view.draft.picks[i].premium?.profile" :sha256="view.draft.picks[i].sha256" />
         </div>
         <div>
           <h3>{{ i + 1 }}. {{ w.title }} {{ release.cover === w.id ? "· Обложка" : "" }}</h3>
+          <small v-if="view.draft.picks[i].premium">Premium · {{ view.draft.picks[i].premium?.profile }}</small>
           <p>{{ w.alt }}</p>
           <p>{{ w.tags.join(", ") }}</p>
           <p>{{ w.palette.join(" · ") }} · {{ w.hair }} · {{ w.light }}</p>

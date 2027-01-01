@@ -190,3 +190,93 @@ test("paths outside the collection directory are never read; unknown or maliciou
   assert.equal((await app.inject({ method: "GET", url: "/api/collections/..%2F/export", headers: H })).statusCode, 404);
   assert.equal((await app.inject({ method: "GET", url: "/api/collections/evil/export", headers: { host: "evil.example" } })).statusCode, 403);
 });
+
+import {createHash} from "node:crypto";
+import {MODELS,type Graph} from "../src/comfy.ts";
+import {premiumGraph,prefer} from "../server/premium.ts";
+import {draftSources} from "../server/draftSources.ts";
+import {DesktopStore} from "../server/desktopExport.ts";
+import {desktopSource} from "../server/desktopEdition.ts";
+import {newChoice} from "../src/desktopEdition.ts";
+
+test("Mobile ZIP, thumbnail, draft and cropping pin the chosen profile. Desktop v1 refuses Premium",async t=>{
+ const root=await mkdtemp(join(tmpdir(),"ns-selected-")),dir=join(root,"collections"),batches=join(root,"batches");
+ const id="studio",folder=join(dir,id),file="scene-01.png",src=join(folder,file);
+ const old=process.env.NEUROSTUDIO_PREMIUM;
+ process.env.NEUROSTUDIO_PREMIUM="1";
+ const runner=new AutopilotRunner({client:{} as never,plan:(async()=>({})) as never,baseGraph:{},collectionsDir:dir,batchesDir:batches});
+ const app=buildApp({runner,collectionsDir:dir,comfyUrl:"http://x",port:8787});
+ t.after(async()=>{
+  if(old===undefined)delete process.env.NEUROSTUDIO_PREMIUM;else process.env.NEUROSTUDIO_PREMIUM=old;
+  await app.close();await rm(root,{recursive:true});
+ });
+ await mkdir(folder,{recursive:true});
+ const frame={frame:1,variant:1,model:"crimson-oath-v03",seed:11,status:"done",png:file};
+ const manifest={frames:[frame],frameCount:1,status:"done",releasePrivacy:"public"};
+ await writeFile(join(folder,"collection.json"),JSON.stringify(manifest));
+ await writeFile(join(folder,"selections.json"),JSON.stringify({1:1}));
+ const graph:Graph={
+  "90:74":{class_type:"EmptyLatentImage",inputs:{width:720,height:1280,batch_size:1}},
+  "90:76":{class_type:"KSampler",inputs:{seed:11,latent_image:["90:74",0]}},
+  "90:78":{class_type:"UNETLoader",inputs:{unet_name:MODELS["crimson-oath-v03"]}},
+  "90:71":{class_type:"CLIPLoader",inputs:{clip_name:"animij_s1_txt.safetensors",type:"stable_diffusion"}},
+  "90:72":{class_type:"VAELoader",inputs:{vae_name:"qwen_image_vae.safetensors"}},
+  "90:75":{class_type:"CLIPTextEncode",inputs:{text:""}},
+  "90:77":{class_type:"CLIPTextEncode",inputs:{text:"studio"}},
+ };
+ await writeFile(join(folder,"scene-01.json"),JSON.stringify({...frame,graph}));
+ const image=(background:string,n:number)=>sharp({create:{width:n*720,height:n*1280,background,channels:3}}).png().toBuffer();
+ const original=await image("gold",1),gentle=await image("green",2),balanced=await image("blue",2);
+ await writeFile(src,original);
+ const digest=(data:Buffer)=>createHash("sha256").update(data).digest("hex");
+ for(const profile of ["gentle","balanced"] as const){
+  const prefix=src+(profile==="gentle"?".gentle":"")+".premium",data=profile==="gentle"?gentle:balanced;
+  const sha=digest(original);
+  await writeFile(prefix+".png",data);
+  await writeFile(prefix+".json",JSON.stringify({source:file,sha,status:"done",result:digest(data),
+   graph:premiumGraph(graph,720,1280,sha+".png",profile)}));
+ }
+ await prefer(dir,id,file,"premium","gentle");
+ const zip=await exportReq(app,id);
+ assert.equal(zip.statusCode,200);
+ assert.deepEqual(readZip(zip.rawPayload),[{name:file,data:gentle,method:0}]);
+ const url="/api/premium/"+id+"/"+file+"?profile=gentle";
+ const thumb=await app.inject({url:url+"&thumbnail=1",headers:H});
+ assert.equal(thumb.headers["content-type"],"image/webp");
+ assert.equal((await sharp(thumb.rawPayload).metadata()).width,320);
+ const pin=await app.inject({url:url+"&image=1&sha256="+digest(gentle),headers:H});
+ assert.deepEqual(pin.rawPayload,gentle);
+ assert.equal((await app.inject({url:url+"&image=1&sha256="+digest(balanced),headers:H})).statusCode,409);
+ const post=(payload:object)=>app.inject({method:"POST",url:"/api/drafts",headers:{...H,origin:"http://"+H.host},payload});
+ const view=(await post({action:"create",collectionId:id})).json();
+ assert.equal(view.options[0].profile,"gentle");
+ const pick=view.draft.picks[0];
+ assert.equal(pick.sha256,digest(gentle));
+ assert.deepEqual(pick.premium,{profile:"gentle",file,sourceSha256:digest(original),sourceWidth:720,sourceHeight:1280,
+  width:1440,height:2560,seed:11,model:"crimson-oath-v03"});
+ const sources=await draftSources(dir,batches,id);
+ assert.deepEqual(await sources.selectedBytes(pick),gentle);
+ await prefer(dir,id,file,"premium","balanced");
+ await assert.rejects(sources.selectedBytes(pick),/версии/);
+ const reopened=(await post({action:"open",draftId:view.draft.draftId})).json();
+ assert.match(reopened.problems[1],/Premium/);
+ assert.deepEqual(readZip((await exportReq(app,id)).rawPayload)[0].data,balanced);
+ const choice=src+".preferred.json",saved=await readFile(choice);
+ await rm(choice);
+ assert.equal((await exportReq(app,id)).statusCode,409);
+ await writeFile(choice,"null");
+ assert.equal((await exportReq(app,id)).statusCode,409);
+ await writeFile(choice,saved);
+ process.env.NEUROSTUDIO_PREMIUM="0";
+ assert.equal((await exportReq(app,id)).statusCode,409);
+ process.env.NEUROSTUDIO_PREMIUM="1";
+ await writeFile(src+".premium.png",original);
+ assert.equal((await exportReq(app,id)).statusCode,409);
+ await writeFile(join(folder,"collection.json"),JSON.stringify({...manifest,generation:{resolutionProfile:"desktop"}}));
+ const store=new DesktopStore(dir);
+ await assert.rejects(store.load(id,file,"qhd",new AbortController().signal),/Premium Balanced/);
+ await assert.rejects(desktopSource(dir,batches,newChoice(id,1)),/Premium Balanced/);
+ await prefer(dir,id,file,"original");
+ await writeFile(join(folder,"collection.json"),JSON.stringify({...manifest,generation:{resolutionProfile:"desktop",width:1280,height:720}}));
+ await assert.rejects(desktopSource(dir,batches,newChoice(id,1)),/первого прохода/);
+});

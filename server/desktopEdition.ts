@@ -15,7 +15,7 @@ import {
 import type { DesktopFile, Format } from "../src/desktopExport.ts";
 import { isLandscape } from "../src/resolution.ts";
 import { loadSelections, readCollection, safeImagePath } from "./collections.ts";
-import { DesktopError, type DesktopStore } from "./desktopExport.ts";
+import { DesktopError, requireDesktopOriginal, type DesktopStore } from "./desktopExport.ts";
 import { validId, positive, privacyOf } from "./draftSources.ts";
 
 export const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
@@ -123,6 +123,7 @@ export async function desktopSource(dir: string, batches: string, w: DesktopChoi
   const file = selected?.image;
   ensure(file && safeImagePath(dir, w.collection, file), "Вариант недоступен. Перевыберите работу.");
   ensure((await lstat(join(folder, file))).isFile(), invalid);
+  await requireDesktopOriginal(dir, w.collection, file, c.generation);
   const match = /^scene-(\d+)(?:-v(\d+))?\.png$/.exec(file);
   ensure(match && +match[1] === w.frame && Number(match[2] ?? 1) === selected.variant, invalid);
   const content = c.generation?.contentMode === "scenery" ? "scenery" : "character";

@@ -28,7 +28,7 @@ for (const collectionFormat of COLLECTION_FORMATS) {
     });
     const single = planV3("Solo", autoMix(1));
     const one = await generatePlan({ collectionFormat, models: autoMix(1), launcher: launcher(single) });
-    assert.deepEqual(one.plan, { ...single, artRequirements: { ...requirements(""), version: 4, defaults: [{}] }, collectionFormat, planningStyle: "light-freedom" });
+    assert.deepEqual(one.plan, { ...single, artRequirements: { ...requirements(""), version: 4, relaxedDefaults: true, defaults: [{}] }, collectionFormat, planningStyle: "light-freedom" });
     const collections = [planV3("First"), planV3("Second")];
     collections[0].frames[2].heroine = "Индивидуальный образ";
     if (collectionFormat === "thematic") {
@@ -42,7 +42,7 @@ for (const collectionFormat of COLLECTION_FORMATS) {
       });
     }
     const batch = await generateBatch({ collectionFormat, count: 2, launcher: launcher({ collections }) });
-    assert.deepEqual(batch.plans, collections.map(p => ({ ...p, artRequirements: { ...requirements(""), version: 4, defaults: [{},{},{},{}] }, collectionFormat, planningStyle: "light-freedom" })));
+    assert.deepEqual(batch.plans, collections.map(p => ({ ...p, artRequirements: { ...requirements(""), version: 4, relaxedDefaults: true, defaults: [{},{},{},{}] }, collectionFormat, planningStyle: "light-freedom" })));
   });
 
   test(`format ${collectionFormat}: request, history, gallery, graph and regeneration`, async t => {
@@ -108,6 +108,6 @@ test("unknown formats fail before planning, old and Classic plans retain their p
       "--", JSON.stringify(plan),
     ] },
   });
-  assert.deepEqual(classic.plan, { ...plan, artRequirements: { ...requirements(""), version: 4, defaults: [{},{},{},{}] }, collectionFormat: "same-heroine" });
+  assert.deepEqual(classic.plan, { ...plan, artRequirements: { ...requirements(""), version: 4, relaxedDefaults: true, defaults: [{},{},{},{}] }, collectionFormat: "same-heroine" });
   assert.throws(() => validatePlan(plan, { models: autoMix(4), requireFrameProfiles: true }), /shared missing/);
 });

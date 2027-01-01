@@ -244,7 +244,7 @@ async function prepareArt(opts: CodexOptions, director: Director, enhanced: bool
     base += "\nDesktop composition. " + placement + " " + desktopComposition;
   }
   if (opts.resolutionProfile === "wallpaper") base += `
-Wallpaper composition for a phone lock screen. Date and centered clock occupy the upper center (clock height band 11% to 21.45%, date above). Reserve the upper quarter for atmospheric light, sky, architecture, magic or flowing hair. Compose all faces clearly BELOW the clock, with space above the eyes. Keep defining details visible through a narrow central crop. At 1x the full height is fixed. Translate this into visible spatial relationships in each positive, e.g. a luminous canopy above the head and eyes near the middle third. Keep the requested cast visually dominant. Vary headroom, scale, viewpoint, diagonal framing, profile and gestures freely, within the requested or default crop and gaze. Describe the artwork itself, without interface elements or text.`;
+Wallpaper composition for a phone lock screen. Date and centered clock occupy the upper center (clock height band 11% to 21.45%, date above). Reserve the upper quarter for atmospheric light, sky, architecture, magic or flowing hair. Compose all faces clearly BELOW the clock, with space above the eyes. Keep defining details visible through a narrow central crop. At 1x the full height is fixed. Translate this into visible spatial relationships in each positive, ${'staging' in opts && opts.staging ? 'For a staged figure, describe the surrounding light, canopy or wall above the head. Keep eye placement in the plan and express the gaze with the subject. Repeating eye coordinates as another subject in the scene can draw a second portrait.' : 'e.g. a luminous canopy above the head and eyes near the middle third.'} Keep the requested cast visually dominant. Vary headroom, scale, viewpoint, diagonal framing, profile and gestures freely, within the requested or default crop and gaze. Describe the artwork itself, without interface elements or text.`;
   let library = null;
   if (enhanced && opts.referenceLibrary !== false) {
     try { library = await sampleLibrary(); }
@@ -464,7 +464,7 @@ export async function generatePlan(opts: CodexOptions = {}): Promise<CodexResult
     await planSchema(models, SCHEMA, undefined, director),
     timeout(opts, 1), opts.launcher, selection(opts), { enhanced, resolutionProfile:opts.resolutionProfile },
   ], json => validatePlan(json, {
-    scenes, requireIntent: true, lightFreedom: director === "freedom" && !enhanced,
+    scenes, generation: true, requireIntent: true, lightFreedom: director === "freedom" && !enhanced,
     models, requireFrameProfiles: director === "freedom", requireAge: director === "classic",
   }));
   return {
@@ -555,7 +555,7 @@ Customer message (JSON): ${JSON.stringify(opts.theme ?? "")}`;
       throw new CodexError("Missing order analysis", "CODEX_INVALID_JSON");
     if (data.requestedFrames !== null && data.requestedFrames !== models.length)
       throw new CodexError("Requested count differs from selected frames", "CODEX_COUNT_CONFLICT");
-    const plans = validateBatch(json, 1, { scenes, requireIntent: true, models, custom: true, collectionFormat: "same-heroine", requireFrameProfiles: true });
+    const plans = validateBatch(json, 1, { scenes, generation: true, requireIntent: true, models, custom: true, collectionFormat: "same-heroine", requireFrameProfiles: true });
     validateOutfits(plans[0]);
     return plans;
   });
@@ -623,7 +623,7 @@ export async function generateBatch(opts: BatchOptions): Promise<BatchResult> {
     schema,
     timeout(opts, opts.count), opts.launcher, selection(opts), { enhanced, resolutionProfile:opts.resolutionProfile, signal: opts.signal, onAttempt: opts.onAttempt },
   ], json => validateBatch(json, opts.count, {
-    scenes, requireIntent: true, lightFreedom: director === "freedom" && !enhanced,
+    scenes, generation: true, requireIntent: true, lightFreedom: director === "freedom" && !enhanced,
     models, requireFrameProfiles: director === "freedom", requireAge: director === "classic",
     ...(offer ? { poseIds:offer.ids, framePoseIds:offer.frames } : {}),
   }));

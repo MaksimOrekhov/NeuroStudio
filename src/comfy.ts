@@ -77,9 +77,18 @@ export function withResolution(graph: Graph, profile: ResolutionProfile): Graph 
   return copy;
 }
 
-export function checkDesktopGraph(graph: Graph) {
+type DesktopPose = Pick<import("./poseControl.ts").Snapshot, "profile" | "size" | "native">;
+export function desktopTarget(pose?: DesktopPose) {
+  const size = pose && pose.profile === "desktop" && !pose.native
+    ? {width:1280, height:720} : resolutions.desktop;
+  if (pose && (pose.profile !== "desktop" || pose.size[0] !== size.width || pose.size[1] !== size.height))
+    throw new WorkflowError("Desktop pose snapshot size mismatch");
+  return size;
+}
+
+export function checkDesktopGraph(graph: Graph, pose?: DesktopPose) {
   const latent = emptyLatent(graph)?.inputs;
-  const target = resolutions.desktop;
+  const target = desktopTarget(pose);
   const output = graph[FIELDS.filenamePrefix.node];
   const decode = linkOf(output?.inputs.images);
   const decoder = decode && graph[decode[0]];
@@ -89,7 +98,7 @@ export function checkDesktopGraph(graph: Graph) {
       latent?.width !== target.width || latent.height !== target.height ||
       linkOf(graph[FIELDS.seed.node].inputs.latent_image)?.[1] !== 0 ||
       decoder?.class_type !== "VAEDecode" || samples?.[0] !== FIELDS.seed.node || samples[1] !== 0)
-    throw new WorkflowError("Desktop requires a native QHD latent and direct VAE decode");
+    throw new WorkflowError("Desktop requires a matching native latent and direct VAE decode");
 }
 
 /** True only when the graph has the Smooth Booster switch and it is off. */
@@ -283,6 +292,14 @@ export class ComfyClient {
 
   systemStats() {
     return this.json<{ system: { comfyui_version: string }; devices: unknown[] }>("/system_stats");
+  }
+
+  promptHistory(id: string) {
+    return this.json<Record<string,{prompt:unknown[]}>>("/history/"+encodeURIComponent(id));
+  }
+
+  recentHistory() {
+    return this.json<Record<string,{prompt:unknown[]}>>("/history?max_items=512");
   }
 
   queue() {

@@ -398,6 +398,10 @@ const store = {
   },
 };
 
+export const quality = reactive({afterPass:false,recovery:"off",attempts:1,budget:2,profile:store.get('premium-profile')||'balanced',policy:store.get('premium-policy')||'skip',premium:store.get("premium-v1")==="1"});
+watch(()=>quality.profile,v=>store.set('premium-profile',v));
+watch(()=>quality.policy,v=>store.set('premium-policy',v));
+watch(()=>quality.premium,on=>store.set("premium-v1",on?"1":"0"));
 export const form = reactive({ ...defaultForm(), ...restoreGeneration(store.get(SETTINGS_KEY)) });
 // Separate in-memory draft, never persisted to browser settings.
 export const order = reactive({
@@ -656,11 +660,11 @@ export async function startGeneration(poseControl?:import("./poses/control").Con
   if (app.starting || running.value) return false; // double click / second tab state: no second request
   app.starting = true;
   app.startError = null;
-  const req = {...generationRequest(),...(poseControl?{poseControl}:{})};
+  const req = {...generationRequest(),...(poseControl?{poseControl,...(app.status?.features?.recovery && app.status.features.checks && quality.recovery!=="off"?{recovery:{...(quality.afterPass&&app.status.features.premium&&quality.premium&&quality.policy==="defer"&&quality.recovery!=="review"?{afterPass:true}:{}),mode:quality.recovery,attempts:quality.attempts,budget:quality.budget}}:{}),...(app.status?.features?.premium && quality.premium?{premium:true,enhancement:{profile:quality.profile,policy:quality.policy}}:{})}:{})};
   try {
     const state = await startRun(req);
     statusSeq++; // any status request that was in flight before the 202 is now stale
-    app.status = { poseControl:app.status?.poseControl, director: app.status?.director, comfy: app.status?.comfy ?? { ok: true }, run: state };
+    app.status = { features:app.status?.features,quality:app.status?.quality, poseControl:app.status?.poseControl, director: app.status?.director, comfy: app.status?.comfy ?? { ok: true }, run: state };
     app.connection = "ok";
     schedule();
     app.resultsError = null;
@@ -753,7 +757,7 @@ export async function submitRegen(): Promise<boolean> {
     const depth = regen.depth ? (regen.keepDepth ? ("keep" as const) : ("drop" as const)) : undefined;
     const state = await startRegeneration(t.id, t.frame, { sourceVariant: t.variant, ...(changed ? { positive: regen.text } : {}), ...(depth ? { depth } : {}) });
     statusSeq++; // a status request sent before the 202 is stale now
-    app.status = { poseControl:app.status?.poseControl, director: app.status?.director, comfy: app.status?.comfy ?? { ok: true }, run: state };
+    app.status = { features:app.status?.features,quality:app.status?.quality, poseControl:app.status?.poseControl, director: app.status?.director, comfy: app.status?.comfy ?? { ok: true }, run: state };
     app.connection = "ok";
     void loadCollections(); // the new slot is already in collection.json
     if (regen.target?.id === t.id && regen.target.frame === t.frame && regen.target.variant === t.variant) regen.target = null;
@@ -836,7 +840,7 @@ export async function submitRepair(mask: string): Promise<boolean> {
   try {
     const state = await startRepair(t.id, t.frame, { sourceVariant: t.variant, mask, text, denoise: repair.denoise, region: repair.region, preset: repair.preset });
     statusSeq++; // a status request sent before the 202 is stale now
-    app.status = { poseControl:app.status?.poseControl, director: app.status?.director, comfy: app.status?.comfy ?? { ok: true }, run: state };
+    app.status = { features:app.status?.features,quality:app.status?.quality, poseControl:app.status?.poseControl, director: app.status?.director, comfy: app.status?.comfy ?? { ok: true }, run: state };
     app.connection = "ok";
     void loadCollections(); // the new slot is already in collection.json
     if (repair.target?.id === t.id && repair.target.frame === t.frame && repair.target.variant === t.variant) repair.target = null;
