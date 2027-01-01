@@ -1,5 +1,5 @@
 import {randomUUID,createHash,randomInt} from "node:crypto";
-import {writeFile} from "node:fs/promises";
+import {link,unlink,writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 import type {Graph,ComfyClient} from "../src/comfy.ts";
@@ -53,7 +53,8 @@ export async function recover(client:Client,dir:string,sources:Map<string,Source
    if(reason==="panel")graph["90:77"].inputs.text+=" Continuous surroundings with consistent perspective and light.";
    const name=row.file+".retry-"+n;
    const journal=join(dir,name+".json");
-   const meta={source:row.file,sourceSHA:source.sha,originalId:source.promptId,reason,n,seed,graph,started:Date.now()};
+   const operation=randomUUID();
+   const meta={source:row.file,sourceSHA:source.sha,originalId:source.promptId,reason,n,seed,graph,operation,started:Date.now()};
    check();
    await writeFile(journal,JSON.stringify({...meta,state:"sending"}),{flag:"wx"});
    try{check()}catch(e){
@@ -61,7 +62,7 @@ export async function recover(client:Client,dir:string,sources:Map<string,Source
     throw e;
    }
    budget.remaining--;
-   const promptId=await client.submit(graph,randomUUID(),source.negative);
+   const promptId=await client.submit(graph,operation,source.negative);
    await writeAtomic(journal,JSON.stringify({...meta,promptId,state:"submitted"}));
    const {images,history}=await client.waitForImages(promptId,600000);
    const prompt=(history as {prompt?:unknown[]})?.prompt;
@@ -70,13 +71,20 @@ export async function recover(client:Client,dir:string,sources:Map<string,Source
    if(prompt?.[1]!==promptId||!isDeepStrictEqual(graph,executed)||images.length!==1)
     throw Error("Не удалось подтвердить историю восстановления");
    const bytes=await client.download(images[0]);
-   await writeFile(join(dir,name+".png"),bytes,{flag:"wx"});
    const size=graph["90:74"].inputs;
    if(review)current=await review(row.file,bytes);
    else [current]=await scan([{file:name,width:Number(size.width),height:Number(size.height),profile}],async()=>bytes);
    current.flags=current.flags.filter(f=>f.code!=="format");
    const result=createHash("sha256").update(bytes).digest("hex");
-   await writeAtomic(journal,JSON.stringify({...meta,state:"done",finished:Date.now(),promptId,result,history,report:current,...assess(current.flags,"defer")}));
+   const verified={...meta,promptId,result,history,report:current,...assess(current.flags,"defer")};
+   await writeAtomic(journal,JSON.stringify({...verified,state:"verified"}));
+   const output=join(dir,name+".png");
+   const temp=output+"."+operation+".tmp";
+   try{
+    await writeFile(temp,bytes,{flag:"wx"});
+    await link(temp,output);
+   }finally{await unlink(temp).catch(()=>{});}
+   await writeAtomic(journal,JSON.stringify({...verified,state:"done",finished:Date.now()}));
    check();
    if(!current.flags.length){passed.set(row.file,name+".png");break;}
   }

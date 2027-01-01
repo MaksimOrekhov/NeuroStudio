@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,ref,watch} from "vue";
-import {preferred,premiumImageUrl} from "../preferred";
+import {isRetryVersion,preferred,premiumImageUrl} from "../preferred";
 import {imageUrl} from "../api";
 import {running,run,cancelGeneration} from "../store";
 const props=defineProps<{id:string;files:string[]}>();
@@ -19,7 +19,7 @@ async function refresh(){
  if(token!==request)return;
  for(const file of props.files){
   const key=props.id+"/"+file,choice=list.choices?.[file];
-  if(["balanced","gentle"].includes(choice))preferred.set(key,choice);
+  if(["balanced","gentle","invalid"].includes(choice)||isRetryVersion(choice))preferred.set(key,choice);
   else preferred.delete(key);
   if(choice==="invalid")message.value="Проверьте сохранённый выбор версии";
  }
@@ -122,6 +122,7 @@ const labels:Record<string,string>={running:"Выполняется",recover:"П
    <button :disabled="busy||running||!b.items.some(i=>info[i.file]?.status)" @click="selected=b.items.filter(i=>info[i.file]?.status).map(i=>i.file);start(undefined,b.group)">Продолжить доступные</button>
   </div>
   <div v-for="file in files" :key="file">
+   <button v-if="preferred.get(id+'/'+file)==='invalid'" :disabled="busy||running" @click="choose(file,'original')">Явно выбрать оригинал</button>
    <template v-for="r in [info[file]]">
     <span v-if="r?.error">{{file}} · {{r.error}}</span>
     <template v-else-if="r">

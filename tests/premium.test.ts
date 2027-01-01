@@ -102,7 +102,7 @@ test("lost submit, recovery after restart and retrying download keep a single op
   download=true;await again();await again();assert.equal(calls,1);
   for(const choice of ["premium","original","reset"]){
    await prefer(root,id,file,choice);
-   assert.equal((await inspect(root,id,file)).old?.preferred,choice==="reset"?undefined:choice);
+   assert.equal(await selection(root,id,file),choice==="premium"?"balanced":choice);
   }
   const record=join(folder,file+".premium.json");
   const original=await readFile(record);

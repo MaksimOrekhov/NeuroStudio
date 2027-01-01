@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import {preferredUrl} from "../preferred";
+import {preferredUnavailable,preferredUrl} from "../preferred";
 import { imageUrl, type Collection, type Frame } from "../api";
 import { titleOf } from "../lib";
 import { bestError, chooseBest, imageFbError, regen, repair, toggleVerdict } from "../store";
 import { fit, gesture, transform, type Point } from "../zoom";
 import ImageActions from "./ImageActions.vue";
 import ReviewIcon from "./ReviewIcon.vue";
+import ScreenGuides from "../poses/ScreenGuides.vue";
+import {clockAdvice,screenZones,type Screen} from "../poses/wallpaper";
+import {app} from "../store";
 
 const props = defineProps<{ c: Collection; frame: number; variant: number; blocked: boolean }>();
 const emit = defineEmits<{ close: []; move: [frame: number, variant: number]; panel: [section: "more" | "feedback" | "prompt", f: Frame] }>();
@@ -14,7 +17,8 @@ const images = computed(() => props.c.frames.filter(f => f.image).sort((a,b) => 
 const idx = computed(() => images.value.findIndex(f => f.frame === props.frame && f.variant === props.variant));
 const f = computed(() => images.value[idx.value]);
 const multiple = computed(() => props.c.frames.filter(x => x.frame === props.frame).length > 1);
-const url = computed(() => f.value?.image ? preferredUrl(props.c.id,f.value.image)||imageUrl(props.c.id, f.value.image) : "");
+const unavailable = computed(() => !!f.value?.image&&preferredUnavailable(props.c.id,f.value.image));
+const url = computed(() => f.value?.image&&!unavailable.value ? preferredUrl(props.c.id,f.value.image)||imageUrl(props.c.id, f.value.image) : "");
 const neighbour = (d: number) => images.value[(idx.value + d + images.value.length) % images.value.length];
 function step(d: number) {
   const n = neighbour(d);
@@ -29,6 +33,27 @@ const zoom = ref({ scale: 1, x: 0, y: 0 });
 const minimum = computed(() => fit(view, image));
 const fitted = computed(() => zoom.value.scale <= minimum.value + 0.00001);
 const ready = ref(false);
+const original=ref<HTMLImageElement>();
+const screen=reactive<Screen>({clock:"center",ink:"white",ratio:20,icons:"auto"});
+const overlay=ref(false);
+const choice=computed(()=>f.value?.poseControl?.scene.choice);
+const showScreen=computed(()=>app.status?.features?.wallpapers && ready.value &&
+  (choice.value?.profile==="mobile" || choice.value?.profile==="desktop"));
+const contrast=computed(()=>{
+  const img=original.value, c=choice.value;
+  if(!overlay.value || !ready.value || !img || !c || c.profile!=="mobile")return "";
+  const {left,right,top,bottom}=screenZones(c,screen).clockBox;
+  const sample=document.createElement("canvas");
+  sample.width=96;sample.height=40;
+  try{
+    const ctx=sample.getContext("2d");
+    if(ctx) {
+      ctx.drawImage(img,left*image.width,top*image.height,(right-left)*image.width,(bottom-top)*image.height,0,0,96,40);
+      return clockAdvice(ctx.getImageData(0,0,96,40).data);
+    }
+  }catch{ /* Image no longer available or origin is not readable. */ }
+  return "Недостаточно данных";
+});
 const failed = ref(false);
 const centre = { x: 0, y: 0 };
 const pointers = new Map<number, Point>();
@@ -149,14 +174,30 @@ onBeforeUnmount(() => {
     <div ref="stage" class="stage" :class="{ enlarged: !fitted }"
       @wheel.prevent="wheel" @dblclick="fitted ? scaleTo(Math.max(1, minimum * 2), point($event)) : reset()"
       @pointerdown="down" @pointermove="drag" @pointerup="up" @pointercancel="up" @lostpointercapture="up">
-      <img v-if="url && !failed" :key="url" :src="url" :alt="'Кадр ' + frame + ', вариант ' + variant" draggable="false"
+      <img ref="original" v-if="url && !failed" :key="url" :src="url" :alt="'Кадр ' + frame + ', вариант ' + variant" draggable="false"
         :style="{ visibility: ready ? 'visible' : 'hidden', transform: 'translate(-50%, -50%) translate(' + zoom.x + 'px,' + zoom.y + 'px) scale(' + zoom.scale + ')' }"
         @load="loaded" @error="failed = true" />
+      <div v-if="showScreen && overlay && choice" class="screen-preview"
+        :style="{width:image.width*zoom.scale+'px',height:image.height*zoom.scale+'px',transform:'translate(-50%,-50%) translate('+zoom.x+'px,'+zoom.y+'px)'}">
+        <ScreenGuides :choice="choice" :screen="screen" :guides="choice.profile==='desktop'" :home="false"/>
+      </div>
       <span v-if="failed">Выбранная версия недоступна</span>
       <span v-else-if="!ready" class="spinner" />
     </div>
 
     <header>
+      <div v-if="showScreen" class="screen-options">
+        <button :aria-pressed="overlay" @click="overlay=!overlay">Примерка</button>
+        <template v-if="overlay && choice?.profile==='mobile'">
+          <select aria-label="Экран" v-model="screen.ratio"><option v-for="ratio in [16,19.5,20]" :key="ratio" :value="ratio">9:{{ratio}}</option></select>
+          <select aria-label="Часы" v-model="screen.clock"><option value="center">iOS</option><option value="left">Android</option><option value="large">Крупные</option></select>
+          <button @click="screen.ink=screen.ink==='dark'?'white':'dark'">{{screen.ink==='dark'?'Тёмные':'Белые'}}</button>
+          <small>{{contrast}}</small>
+        </template>
+        <select v-if="overlay && choice?.profile==='desktop'" aria-label="Значки" v-model="screen.icons">
+          <option value="auto">Авто</option><option value="left">Слева</option><option value="right">Справа</option>
+        </select>
+      </div>
       <span aria-live="polite">{{ idx + 1 }} / {{ images.length }} · Кадр {{ frame }}<template v-if="multiple"> · Вар. {{ variant }}</template></span>
       <button aria-label="Закрыть просмотр" title="Закрыть (Esc)" @click="emit('close')"><ReviewIcon name="close" /></button>
     </header>
@@ -171,14 +212,23 @@ onBeforeUnmount(() => {
         <button aria-label="Увеличить" @click="scaleTo(zoom.scale * 1.3)"><ReviewIcon name="plus" /></button>
         <button title="Сбросить масштаб" aria-label="Вписать" @click="reset"><ReviewIcon name="fit" /></button>
       </div>
-      <a v-if="f?.image&&preferredUrl(c.id,f.image)" :href="url" download>Premium ↓ · оценки у оригинала</a>
+      <a v-if="f?.image&&preferredUrl(c.id,f.image)" :href="url" download>Скачать выбранную версию</a>
       <ImageActions v-if="f" :c="c" :f="f" :multiple="multiple" viewer @panel="(section, frame) => emit('panel', section, frame)" />
     </footer>
-    <p v-if="imageFbError[c.id] || bestError[c.id]" role="alert" class="note bad">{{ imageFbError[c.id] || bestError[c.id] }}</p>
+    <p v-if="unavailable" role="alert" class="note bad">Выбранная версия недоступна. Выберите её заново в Library.</p>
+    <p v-else-if="imageFbError[c.id] || bestError[c.id]" role="alert" class="note bad">{{ imageFbError[c.id] || bestError[c.id] }}</p>
   </div>
 </template>
 
 <style scoped>
+.screen-preview {position:absolute;top:50%;left:50%;overflow:hidden;container-type:inline-size;pointer-events:none}
+.screen-options {display:flex;align-items:center;gap:6px;max-width:min(270px,27vw);flex-wrap:wrap;background:#18191ee6;pointer-events:auto;border-radius:12px;padding:5px 8px}
+.screen-options small {padding:2px 5px}
+header:has(.screen-options) {align-items:flex-start}
+header:has(.screen-options) span {margin-left:auto;margin-right:8px}
+.screen-options button {width:auto;padding-inline:8px;font-size:13px}
+.screen-options select {width:auto;font-size:13px}
+.screen-options [aria-pressed=true] {color:var(--accent-2)}
 .viewer { position: fixed; inset: 0; z-index: 40; background: #090a0d; box-shadow: none; user-select: none; }
 .stage { position: absolute; inset: 0 0 58px; display: grid; place-items: center; overflow: hidden; touch-action: none; cursor: zoom-in; }
 .stage.enlarged { cursor: grab; }

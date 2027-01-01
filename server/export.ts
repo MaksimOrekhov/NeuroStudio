@@ -1,7 +1,7 @@
 import { lstat, readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import type { PremiumSource } from "../src/releaseDraft.ts";
-import { inspect, qualityEnabled, selection } from "./premium.ts";
+import { inspect, qualityEnabled, retryChoice, selection, verifiedRetryChoice } from "./premium.ts";
 import { Readable } from "node:stream";
 import yazl from "yazl";
 import { chooseScenes, exportStatus, safeImagePath, type CollectionView } from "./collections.ts";
@@ -20,6 +20,7 @@ export class ExportError extends Error {
 export async function selectedProfile(dir: string, id: string, file: string): Promise<PremiumSource["profile"] | undefined> {
   const choice = await selection(dir, id, file).catch(() => "invalid");
   if (choice === undefined || choice === "original" || choice === "reset") return;
+  if (retryChoice(choice)) throw new ExportError("Публикация выбранного повтора недоступна. Скачайте его в Library.", 409);
   if (choice !== "gentle" && choice !== "balanced")
     throw new ExportError("Проверьте сохранённый выбор версии Premium.", 409);
   if (!qualityEnabled())
@@ -56,10 +57,23 @@ export async function planExport(dir: string, c: CollectionView): Promise<Export
       throw new ExportError(`scene ${choice.frame}: image file ${choice.image} is missing on disk`, 409);
     }
     const name = `scene-${String(choice.frame).padStart(2, "0")}.png`;
+    const selected = await selection(dir, c.id, choice.image!).catch(e => { throw new ExportError(e.message, 409); });
+    if (selected && retryChoice(selected)) {
+      if (!qualityEnabled()) throw new ExportError("Включите просмотр выбранной версии в Library.",409);
+      const version = await verifiedRetryChoice(dir, c.id, choice.image!, selected)
+        .catch(e => { throw new ExportError(e.message, 409); });
+      files.push({ name, path: version.path, sha256: version.sha256 });
+      continue;
+    }
     const profile = await selectedProfile(dir, c.id, choice.image!);
     if (profile) {
       const version = await verifiedPremium(dir, c.id, choice.image!, profile);
       files.push({ name, path: version.path, sha256: version.sha256 });
+    } else if (selected === "original" || selected === "reset") {
+      const file = await readFile(path);
+      if (await selection(dir, c.id, choice.image!) !== selected)
+        throw new ExportError("Выбранная версия изменилась во время экспорта.", 409);
+      files.push({ name, path, sha256:createHash("sha256").update(file).digest("hex") });
     } else files.push({ name, path });
   }
   return files;

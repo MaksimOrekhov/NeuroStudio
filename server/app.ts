@@ -23,7 +23,7 @@ import { loadPoseCatalog } from "../src/poses.ts";
 import {readFile as readPremium} from "node:fs/promises";
 import {features} from "../src/features.ts";
 import {pending,type Profile} from "./premiumGroups.ts";
-import {inspect,qualityEnabled,prefer,selection} from "./premium.ts";
+import {inspect,qualityEnabled,prefer,selection,verifiedRetryChoice,retryChoice} from "./premium.ts";
 import { enabled as poseEnabled } from "../src/poseControl.ts";
 import { planningHistory, type CollectionView, FeedbackError, ImageFeedbackError, ImageFeedbackFileError, SelectionError, setImageFeedback, listCollections, readCollection, safeImagePath, setFeedback, setSelection } from "./collections.ts";
 import { ExportError, planExport, zipStream } from "./export.ts";
@@ -141,6 +141,16 @@ export function buildApp(d: AppDeps) {
     try{await prefer(d.collectionsDir,req.params.id,req.body.file,req.body.choice,req.body.profile);return {done:true};}
     catch(e){return reply.code(409).send({error:(e as Error).message});}
   });
+  app.get<{Params:{id:string;file:string}}>("/api/quality/selected/:id/:file",async(req,reply)=>{
+    if(!qualityEnabled())return reply.code(404).send();
+    const {id,file}=req.params;
+    try{
+      const choice=await selection(d.collectionsDir,id,file);
+      if(!choice||!retryChoice(choice))return reply.code(404).send();
+      const {bytes}=await verifiedRetryChoice(d.collectionsDir,id,file,choice);
+      return reply.header("Cache-Control","no-store").type("image/png").send(bytes);
+    }catch(e){return reply.code(409).send({error:(e as Error).message});}
+  });
   app.post<{Params:{id:string};Body:{files:string[];release?:string;key?:string;profile?:Profile}}>("/api/premium/:id",async(req,reply)=>{
     if(!qualityEnabled())return reply.code(404).send();
     if(!Array.isArray(req.body?.files))return reply.code(400).send();
@@ -205,6 +215,7 @@ export function buildApp(d: AppDeps) {
     return reply.header("Cache-Control","no-store").send(collections.flatMap(c=>c.frames.slice().reverse()
       .filter(f=>f.status==="done" && f.poseControl)
       .map(f=>({pose:f.poseControl!.scene.choice.pose,family:f.poseControl!.family,
+        profile:f.poseControl!.profile,series:c.id,position:f.frame,
         rating:c.imageFeedback[f.frame+"-"+f.variant]?.rating ?? c.feedback?.rating ?? undefined}))).slice(0,16));
   });
   app.get("/api/status", async () => {

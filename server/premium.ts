@@ -175,10 +175,14 @@ export async function selection(root:string,id:string,file:string){
  const src=safeImagePath(root,id,file);
  if(!src)throw Error("Недопустимый исходник");
  const current=await optionalFile(src+".preferred.json");
+ const guard=await optionalFile(src+".preference-guard.json");
+ if(guard&&!current?.equals(guard))throw Error("Сохранённый выбор расходится с журналом. Выберите версию заново.");
  if(current){
-  const choice=JSON.parse(current.toString())?.choice;
-  if(!["balanced","gentle","original","reset"].includes(choice))throw Error("Повреждён выбор версии");
-  return choice;
+  const saved=JSON.parse(current.toString());
+  if(!["balanced","gentle","original","reset"].includes(saved?.choice)&&!retryChoice(saved?.choice))throw Error("Повреждён выбор версии");
+  if(saved.revision&&!guard)throw Error("Отсутствует журнал выбора. Выберите версию заново.");
+  if(saved.revision&&hash(await readFile(src))!==saved.sha)throw Error("Изменился исходник выбранной версии");
+  return saved.choice as string;
  }
  // Legacy choices live on the derivative. Never guess which of two conflicting choices was last.
  const choices=new Set<string>();
@@ -225,19 +229,59 @@ async function acquire(root:string,id:string,file:string){
  }
 }
 
+export function retryChoice(choice:unknown){
+ const match=typeof choice==="string" && /^retry-([12])(?:-(gentle|balanced))?$/.exec(choice);
+ if(!match)return;
+ return {number:Number(match[1]),profile:match[2] as Profile|undefined};
+}
+
 export async function prefer(root:string,id:string,file:string,value:unknown,profile:Profile="balanced"){
- if(!safeImagePath(root,id,file)||!qualityEnabled()||!["original","premium","reset"].includes(String(value))||typeof value!=="string")throw Error("Недоступная версия");
+ const src=safeImagePath(root,id,file);
+ const retry=retryChoice(value);
+ if(!src||!qualityEnabled()||typeof value!=="string"||
+    (!["original","premium","reset"].includes(value)&&!retry))throw Error("Недоступная версия");
  const lock=await acquire(root,id,file);
  try{
-  const {path,old}=await inspect(root,id,file,profile);
-  if(old?.status!=="done")throw Error("Premium ещё не готов");
-  await writeAtomic(safeImagePath(root,id,file)!+".preferred.json",JSON.stringify({
-   choice:value==="premium"?profile:value,sha:old.sha,result:old.result
-  }));
-  if(value==="reset")delete old.preferred;
-  else old.preferred=value==="premium"?"premium":"original";
-  await writeAtomic(path,JSON.stringify(old));
+  const c=await readCollection(root,id);
+  if(!c?.frames.some(frame=>frame.image===file&&frame.status==="done"))throw Error("Исходник не готов");
+  const sourceSHA=hash(await readFile(src));
+  let result=sourceSHA;
+  if(retry){
+   result=hash((await retryAsset(root,id,file,retry)).bytes);
+  }else if(value==="premium"){
+   const variant=await inspect(root,id,file,profile);
+   if(!variant.verifiedOutput)throw Error("Premium ещё не готов");
+   result=hash(variant.verifiedOutput);
+  }
+  if(sourceSHA!==hash(await readFile(src)))throw Error("Исходник изменился");
+  const data=JSON.stringify({choice:value==="premium"?profile:value,sha:sourceSHA,result,revision:randomUUID()});
+  // A partial write blocks use of the choice until the owner selects again.
+  await writeAtomic(src+".preference-guard.json",data);
+  await writeAtomic(src+".preferred.json",data);
  }finally{lock.close()}
+}
+
+async function retryAsset(root:string,id:string,file:string,retry:NonNullable<ReturnType<typeof retryChoice>>){
+ const src=safeImagePath(root,id,file);
+ if(!src||!features().checks||!features().recovery)throw Error("Для выбранного повтора включите проверку и восстановление.");
+ const result=await retryReview(root,id,file,retry.number,true);
+ if(!result?.bytes)throw Error("Повтор недоступен.");
+ const suffix=".retry-"+retry.number+".png";
+ if(!retry.profile)return {path:src+suffix,bytes:result.bytes};
+ const premium=await inspect(root,id,file+suffix,retry.profile);
+ if(!premium.verifiedOutput)throw Error("Premium повтора недоступен.");
+ return {path:premium.output,bytes:premium.verifiedOutput};
+}
+
+export async function verifiedRetryChoice(root:string,id:string,file:string,choice:string){
+ const src=safeImagePath(root,id,file);
+ const retry=retryChoice(choice);
+ if(!src||!retry||await selection(root,id,file)!==choice)throw Error("Выбранная версия изменилась.");
+ const saved=JSON.parse(await readFile(src+".preferred.json","utf8"));
+ const result=await retryAsset(root,id,file,retry);
+ const sha256=hash(result.bytes);
+ if(saved.choice!==choice||saved.result!==sha256)throw Error("Изменилась выбранная версия. Проверьте контрольные суммы.");
+ return {...result,sha256};
 }
 
 // A restored sidecar may predate an accepted submission. Check all groups, even when

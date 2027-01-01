@@ -276,7 +276,7 @@ test("Mobile ZIP, thumbnail, draft and cropping pin the chosen profile. Desktop 
  const store=new DesktopStore(dir);
  await assert.rejects(store.load(id,file,"qhd",new AbortController().signal),/Premium Balanced/);
  await assert.rejects(desktopSource(dir,batches,newChoice(id,1)),/Premium Balanced/);
- await writeFile(choice,JSON.stringify({choice:"original"}));
+ await prefer(dir,id,file,"original");
  await writeFile(join(folder,"collection.json"),JSON.stringify({...manifest,generation:{resolutionProfile:"desktop",width:1280,height:720}}));
  await assert.rejects(desktopSource(dir,batches,newChoice(id,1)),/первого прохода/);
 });

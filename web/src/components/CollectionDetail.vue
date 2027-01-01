@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {preferredUrl} from "../preferred";
+import {preferredUnavailable,preferredUrl} from "../preferred";
 import { isLandscape } from "../../../src/resolution";
 import { computed, onBeforeUnmount, reactive, ref, watch } from "vue";
 import { imageUrl, type Collection, type Frame } from "../api";
@@ -122,7 +122,8 @@ onBeforeUnmount(() => {
         <section v-for="s in scenes" :key="s.frame" class="scene">
           <template v-for="f in [current(s)]" :key="f?.variant">
             <button v-if="f?.image" class="img" :aria-label="'Открыть кадр ' + s.frame + ', вариант ' + f.variant" @click="move(s.frame, f.variant)">
-              <img v-if="preferredUrl(c.id,f.image)" :src="preferredUrl(c.id,f.image)" style="width:100%;height:100%;object-fit:contain" alt="Выбранный Premium недоступен">
+              <span v-if="preferredUnavailable(c.id,f.image)">Проверьте выбор версии</span>
+              <img v-else-if="preferredUrl(c.id,f.image)" :src="preferredUrl(c.id,f.image)" style="width:100%;height:100%;object-fit:contain" alt="Выбранная версия недоступна">
               <Thumb v-else :id="c.id" :file="f.image" :alt="'Кадр ' + s.frame" eager />
             </button>
             <div v-else class="img ph">
@@ -171,7 +172,7 @@ onBeforeUnmount(() => {
     <ReviewPanel v-else-if="panel && item" :title="titles[panel] + ' · Кадр ' + item.frame + ' · Вариант ' + item.variant" @close="closePanel">
       <div v-if="panel === 'more'" class="menu">
         <p v-if="item.image&&preferredUrl(c.id,item.image)" class="note">
-          <a :href="preferredUrl(c.id,item.image)" download>Скачать выбранный Premium</a>
+          <a :href="preferredUrl(c.id,item.image)" download>Скачать выбранную версию</a>
           · Выбранная версия используется в ZIP и мобильном выпуске. Для Desktop нужен нативный QHD. Оценки и ремонт относятся к оригиналу.
         </p>
         <a v-if="item.image" :href="imageUrl(c.id, item.image, true)" download><ReviewIcon name="download" /> Скачать оригинал PNG</a>
