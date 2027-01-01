@@ -1,6 +1,7 @@
-import {faces,concerns} from "./semanticQuality.ts";
+import {faces,concerns,type Face} from "./semanticQuality.ts";
 import sharp from "sharp";
 import {readFile} from "node:fs/promises";
+import {crc32} from "node:zlib";
 import {safeImagePath, type CollectionView} from "./collections.ts";
 import {catalog} from "../src/poseControl.ts";
 import {layout,resolve,upgrade} from "../web/src/poses/core.ts";
@@ -8,6 +9,30 @@ import {layout,resolve,upgrade} from "../web/src/poses/core.ts";
 interface Sample {
  file:string; width?:number; height?:number; profile?:string;
  crown?:number; lateral?:boolean; head?:number[]; pose?:string; clipped?:boolean;
+ screen?:string[];
+ scenery?:boolean;
+}
+// libvips can decode a truncated PNG if the compressed pixels are still present.
+function completePng(bytes:Buffer){
+ if(bytes.subarray(0,8).toString("hex")!=="89504e470d0a1a0a")return false;
+ for(let i=8;i+12<=bytes.length;){
+  const end=i+12+bytes.readUInt32BE(i);
+  if(end>bytes.length || crc32(bytes.subarray(i+4,end-4))!==bytes.readUInt32BE(end-4))return false;
+  if(bytes.toString("latin1",i+4,i+8)==="IEND")return end===bytes.length && end===i+12;
+  i=end;
+ }
+ return false;
+}
+export function qualityChecks(flags:{code:string}[],detected?:Face[]|null,composition=false){
+ const has=(...codes:string[])=>flags.some(f=>codes.includes(f.code));
+ const decoded=!has("decode");
+ return {
+  technical:!decoded||has("dimensions")?"Failed":has("format","alpha")?"Warning":"Pass",
+  background:!decoded?"Not Checked":has("panel","edge","blank","exposure","high","low","blur")?"Warning":"Partial",
+  face:detected===undefined?"Not Checked":has("faces")?"Warning":!detected?.length||has("unknown")?"Unknown":"Partial",
+  composition:!decoded?"Not Checked":has("crop","screen","lateral","head","clock","clock-light","clock-detail","face-clock","head-shift","face-edge","clone","composition")?"Warning":composition?"Partial":"Not Checked",
+  pose:"Not Checked",anatomy:"Not Checked",artistic:"Not Checked",
+ } as const;
 }
 type Confidence="высокая"|"средняя"|"низкая";
 type Flag={code:string; confidence:Confidence; message:string};
@@ -46,6 +71,7 @@ export async function scan(items:Sample[],load:(i:number)=>Promise<Buffer>){
   const flag=(code:string,confidence:Confidence,message:string)=>flags.push({code,confidence,message});
   try {
    const bytes=await load(i);
+   if(!completePng(bytes))throw Error();
    const img=sharp(bytes,{limitInputPixels:32_000_000,failOn:"warning"});
    const {format,width,height}=await img.metadata();
    if(format!=="png")throw Error();
@@ -107,6 +133,7 @@ export async function scan(items:Sample[],load:(i:number)=>Promise<Buffer>){
     if(risk.busy>.18)flag("clock-detail","низкая","Много резких деталей под часами по центру");
    }
    if(item.clipped)flag("crop","средняя","Карта обрезана. Сверьте кадрирование с замыслом");
+   for(const risk of item.screen??[])flag("screen","низкая","По карте манекена · "+risk);
    if(item.lateral)flag("lateral","низкая","Проверьте свободную сторону широкого кадра на дублирование деталей");
    if(item.head){
     const [x,y]=item.head;
@@ -126,14 +153,16 @@ export async function scan(items:Sample[],load:(i:number)=>Promise<Buffer>){
    if(item.pose && prior.some(p=>p.item.pose===item.pose))
      flag("silhouette","низкая","Повтор постановки и ракурса по данным карты");
    prior.push({item,pixels});
-   if(process.env.NEUROSTUDIO_SEMANTIC_QC==="1"){
+   if(!item.scenery && process.env.NEUROSTUDIO_SEMANTIC_QC==="1"){
     const detected=await faces(bytes);
     for(const f of concerns(detected,item.profile,item.head))flag(f.code,f.code==="unknown"?"низкая":"средняя",f.message);
     reports.push({file:item.file,width,height,flags,faces:detected});
    }else reports.push({file:item.file,width,height,flags});
   }catch{reports.push({file:item.file,flags:[{code:"decode",confidence:"высокая",message:"Не удалось прочитать PNG целиком"}]});}
  }
- return reports;
+ return reports.map((row,i)=>({...row,checks:qualityChecks(row.flags,row.faces,
+  !!items[i].head || (items[i].profile==="wallpaper" && process.env.NEUROSTUDIO_SEMANTIC_QC==="1") ||
+  (items[i].profile==="desktop" && !!row.faces?.length))}));
 }
 export type Policy="always"|"skip"|"defer"|"warn";
 export function assess(flags:{code:string}[],policy:Policy){
@@ -146,7 +175,7 @@ export async function reviewCollection(root:string,c:CollectionView,base=false,r
  const items:Sample[]=[];
  for(const f of c.frames){
   if(!f.image||!safeImagePath(root,c.id,f.image))continue;
-  const item:Sample={file:f.image,width:c.generation?.width,height:c.generation?.height,profile:c.generation?.resolutionProfile};
+  const item:Sample={file:f.image,width:c.generation?.width,height:c.generation?.height,profile:c.generation?.resolutionProfile,scenery:c.generation?.contentMode==="scenery"};
   const s=f.poseControl;
   if(s?.scene?.choice){
    const x={...s.scene.choice};
@@ -163,6 +192,25 @@ export async function reviewCollection(root:string,c:CollectionView,base=false,r
     // A portrait is expected to omit the lower body. Warn only about
     // unexpected truncation or a missing head in that composition.
     const planned = s.framing && s.framing !== "full_body";
+    if(x.profile==="desktop"||x.profile==="mobile"){
+     const mobile=x.profile==="mobile";
+     const bottom=mobile ? .94 : .92;
+     const edge=mobile ? .10 : 0;
+     const risks=new Set<string>();
+     if(!planned && corners[1][1]>bottom)
+      risks.add(mobile?"силуэт у нижней панели":"силуэт у панели задач");
+     for(const [key,[a,b]] of Object.entries(match.v.projection.landmarks)){
+      const [u,v]=point(a,b);
+      if(!planned && /^(foot|wrist|finger)/.test(key) && (v>bottom||u<edge||u>1-edge))
+       risks.add((key.startsWith("foot")?"стопы":"кисти")+" вне безопасной зоны "+(mobile?"20:9":"Desktop"));
+      if(mobile && /^(wrist|finger)/.test(key) && u>.19 && u<.81 && v>.055 && v<.215)
+       risks.add("кисть в зоне центральных часов");
+      if(!mobile && v>0 && v<bottom && (x.x<0 ? u>.8 : u<.2) &&
+         (key==="head" || (!planned && /^(wrist|finger|foot)/.test(key))))
+       risks.add("проверьте зону значков "+(x.x<0?"справа":"слева"));
+     }
+     item.screen=[...risks];
+    }
     item.clipped=planned ? corners[0][1]<0 || item.head[0]<0 || item.head[0]>1
       : corners.flat().some(v=>v<0||v>1);
    }
@@ -174,6 +222,9 @@ export async function reviewCollection(root:string,c:CollectionView,base=false,r
   if(item.profile==="wallpaper"){item.width=720;item.height=1280}
  }
  const result=await scan(items,async i=>replacements?.get(items[i].file)??readFile(safeImagePath(root,c.id,items[i].file)!));
- if(base)for(const row of result)row.flags=row.flags.filter(f=>f.code!=='format');
+ if(base)for(const row of result){
+  row.flags=row.flags.filter(f=>f.code!=='format');
+  row.checks={...row.checks,technical:qualityChecks(row.flags).technical};
+ }
  return result;
 }
