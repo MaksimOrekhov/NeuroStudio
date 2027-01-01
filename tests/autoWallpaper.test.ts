@@ -5,7 +5,7 @@ import sharp from "sharp";
 import { digest, prepareMaps } from "../src/poseControl.ts";
 import { blank, choose, profiles, resolve, type Catalog } from "../web/src/poses/core.ts";
 import { algorithm, candidates, checkControl, model, projectionSimilarity, selectSeries, simulateSeries, type Control } from "../web/src/poses/control.ts";
-import { trials } from "../web/src/poses/research.ts";
+import { trials, trialMethod } from "../web/src/poses/research.ts";
 import { measureWallpaper } from "../web/src/poses/wallpaper.ts";
 
 const pack: Catalog=JSON.parse(readFileSync("web/public/poses/refined.json","utf8"));
@@ -39,18 +39,28 @@ for(const profile of ["desktop","mobile"] as const) {
     moved.rows[2].choice!.x+=.001;
     assert.throws(()=>checkControl(pack,moved,models,true,true));
     const changed=structuredClone(pack);
-    resolve(changed,rows[0].choice)!.v.files.outline="0".repeat(64)+".png";
+    const first=resolve(changed,rows[0].choice)!.v;
+    const choice=rows[0].choice!;
+    first.files[trialMethod(choice.pose,choice.revision,first,profile)!]="0".repeat(64)+".png";
     assert.throws(()=>checkControl(changed,s,models,true,true));
-    assert.equal(candidates(changed,s).length,3);
+    assert.equal(candidates(changed,s).length,candidates(pack,s).length-1);
     await assert.rejects(prepareMaps(s,undefined,async()=>Buffer.from("broken")),/Ошибка управляющей карты/);
     const prepared=await prepareMaps(s);
+    if(profile==="mobile"){
+      const request=settings("mobile",1);
+      const rows=selectSeries(pack,request,[model],"",[],[{pose:"kneeling"}]);
+      const [{snapshot}]=await prepareMaps({...request,rows});
+      assert.equal(snapshot.scene.choice.pose,"reaching-out");
+      assert.equal(snapshot.method,"rgb");
+      assert.equal(snapshot.sha,"78044e31e6996216fb1be3b5af146ae726dadc02a6eb0f54dba6eb91bcab3174");
+    }
     for(const {png,snapshot} of prepared) {
       const c=snapshot.scene.choice, {v}=resolve(pack,c)!;
       const {width,height}=await sharp(png).metadata();
       assert.deepEqual([width,height],profiles[profile].control);
-      assert.equal(snapshot.method,"outline");
+      assert.equal(snapshot.method,c.pose==="reaching-out"?"rgb":"outline");
       assert.equal(snapshot.sha,digest(png));
-      assert.equal(snapshot.sourceSha+".png",v.files.outline);
+      assert.equal(snapshot.sourceSha+".png",v.files[snapshot.method]);
       assert.equal(snapshot.framing,"full_body");
       const {box,warnings}=measureWallpaper(v,c);
       assert.deepEqual(warnings,[]);

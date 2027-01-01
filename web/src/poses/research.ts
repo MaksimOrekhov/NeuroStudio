@@ -20,6 +20,7 @@ export const trials=[
   ["seated-cross/main",3,"mobile","outline","e38da1e6e96a9202217a8a454869d185facf629c17b47146a30eedaf2cc6deb1.png"],
   ["wall-rest/main",3,"mobile","outline","da45d3ecacf256621be8bf87d91ee4d1e7836eecfd816df9d5701c3242d9e78c.png"],
   ["invitation/main",2,"mobile","outline","9e451fdf1ffe90db8c39fd084fb586b2acb76abb23383fcf2e5e0f6db568360f.png"],
+  ["reaching-out/main",2,"mobile","rgb","f6a829278f687cf6d96c104f20d36f98c9cc1bd4c0c030d63cdbd24b8ac26d15.png"],
   ["standing-raised/main",2,"desktop","outline","dc84459e8dc489ab77e56b31d8b6be6efb0551e5c5b47e7e55ceb3557c845030.png"],
   ["side-recline/main",1,"desktop","outline","b039828d0543056e561a43e111b56a556ecb0030289b661f6a96665a476ee6bd.png"],
   ["wall-rest/main",3,"desktop","outline","da45d3ecacf256621be8bf87d91ee4d1e7836eecfd816df9d5701c3242d9e78c.png"],
