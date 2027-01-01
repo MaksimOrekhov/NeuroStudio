@@ -18,6 +18,32 @@ import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {statistics} from "../server/qualityStats.ts";
 import {batch,persist} from "../server/premiumGroups.ts";
+import {retryStatsFixture} from "./fixtures/retryStats.ts";
+
+test("archived Library counts Retry, partial groups and preferences once across independent reads",async t=>{
+ const root=await mkdtemp(join(tmpdir(),"ns-retry-stats-"));
+ t.after(()=>rm(root,{recursive:true}));
+ const {dir,one,passed,choose}=await retryStatsFixture(root);
+ const stats=()=>statistics(root,join(root,"batches"));
+ const first=await stats(),a=first.all;
+ assert.deepEqual(await stats(),first);
+ assert.deepEqual([a.originals,a.first,a.total,a.retry1,a.retry2,a.additionalGenerations],[5,5,5,2,1,3]);
+ assert.deepEqual([a.recovered,a.recoveryFailed,a.recoveryPending,a.recoveryCancelled,a.recoveryUnavailable],[1,1,1,1,0]);
+ assert.deepEqual([a.premium,a.premiumSources,a.premiumPasses,a.premiumGentle,a.premiumBalanced,a.premiumPending],[1,2,4,2,2,1]);
+ assert.deepEqual([a.recoverySeconds,a.premiumSeconds,a.totalSeconds,a.average,a.median],[10,20,80,10,10]);
+ assert.deepEqual([a.preferredRetryBalanced,a.preferredBalanced,a.preferredRetry],[1,0,0]);
+ assert.equal(first.groups["Модель"][0].totalSeconds,80);
+ await choose("retry-2",passed);
+ assert.equal((await stats()).all.preferredRetry,1);
+ await choose("retry-2-gentle",passed+".gentle.premium.png");
+ assert.equal((await stats()).all.preferredRetryGentle,1);
+ await writeFile(join(dir,one+".preference-guard.json"),"{}");
+ const invalid=(await stats()).all;
+ assert.deepEqual([invalid.preferenceUnavailable,invalid.preferredRetryGentle,invalid.preferredOriginal],[1,0,0]);
+ await writeFile(join(dir,passed),"replaced");
+ const corrupt=(await stats()).all;
+ assert.deepEqual([corrupt.premiumPasses,corrupt.recovered,corrupt.recoveryUnavailable,corrupt.recoveryFailed],[2,0,1,1]);
+});
 
 test("Gentle and Balanced count once per original, preserve per-profile time and deduplicate recovery",async t=>{
  const root=await mkdtemp(join(tmpdir(),"ns-quality-stats-")),id="sample",file="scene-01.png";
