@@ -34,7 +34,7 @@ export type Pose = {
   views: View[];
   risks: string[];
 };
-export type Catalog = { id: string; version: number; poses: Pose[] };
+export type Catalog = { id: string; version: number; poses: Pose[]; archived?: Pose[] };
 export type Choice = {
   pose: string;
   revision: number;
@@ -53,6 +53,12 @@ export type Scene = { id: string; locked: boolean; origin?: "manual" | "auto"; s
 export type Draft = { seed?:number; scenes: Scene[]; count: number; generation: number };
 export const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 export const names: Record<string, string> = {
+  "elegant-contrapposto": "Элегантный контрапост",
+  "graceful-seat": "Изящная посадка",
+  "quiet-confidence": "Спокойная уверенность",
+  "soft-portrait": "Мягкий портрет",
+  "relaxed-floor-seat": "Свободная посадка на полу",
+  "lounge-elegance": "Отдых на диване",
   "curtain-call": "Поклон",
   "morning-stretch": "Утренняя растяжка",
   "quiet-resolve": "Решимость",
@@ -216,9 +222,14 @@ export function upgrade(pack: Catalog, c?: Choice) {
   c.version = pack.version;
   return true;
 }
+// Only a stored choice may refer to a retired ID. Pickers enumerate poses.
+export function lookupPose(pack: Catalog, id: string) {
+  return pack.poses.find(p => p.id === id) ?? pack.archived?.find(p => p.id === id);
+}
 export function resolve(pack: Catalog, c?: Choice) {
   if (!c || pack.id !== c.pack || pack.version !== c.version) return;
-  const p = pack.poses.find((p) => p.id === c.pose && p.revision === c.revision);
+  const p = lookupPose(pack, c.pose);
+  if (p?.revision !== c.revision) return;
   const v = p?.views.find((v) => v.id === c.view);
   if (
     !p ||
@@ -232,7 +243,8 @@ export function resolve(pack: Catalog, c?: Choice) {
 export function validate(data: Catalog) {
   const ids = new Set<string>();
   if (!data.id || !Number.isInteger(data.version) || !Array.isArray(data.poses)) throw Error();
-  for (const p of data.poses) {
+  if (data.archived !== undefined && !Array.isArray(data.archived)) throw Error();
+  for (const p of [...data.poses, ...(data.archived ?? [])]) {
     if (
       !p.id ||
       ids.has(p.id) ||

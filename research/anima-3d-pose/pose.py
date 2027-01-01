@@ -106,7 +106,10 @@ def fit_mesh(p, cfg):
                 for k in names
             ],
         ].sum(1)
-        m[:, 1] += 0.20 * hand
+        # The historical seat correction lifts the supporting palm onto the
+        # bench. A hand already placed on the thigh needs no bench offset.
+        if "hand.L" in cfg["support"].get("loads", ("hand.L",)):
+            m[:, 1] += 0.20 * hand
     elif mode == "knees":
         m[:, 1] = compress(m[:, 1], plane)
     elif mode == "side":

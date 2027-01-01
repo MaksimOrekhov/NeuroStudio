@@ -175,7 +175,7 @@ export async function fetchPack() {
   if (studio.gallery && !studio.selection && pack.value.poses.length) {
     const p =
       pack.value.poses.find((p) => p.id === saved.selection?.pose) ?? pack.value.poses[1] ?? pack.value.poses[0];
-    studio.selection = resolve(pack.value, saved.selection) ? copy(saved.selection!) : choose(pack.value, p);
+    studio.selection = saved.selection?.pose === p.id && resolve(pack.value, saved.selection) ? copy(saved.selection!) : choose(pack.value, p);
   }
 }
 // Keep unconfirmed work local to this tab across a reload. Never replay it

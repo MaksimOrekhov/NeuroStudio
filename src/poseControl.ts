@@ -80,7 +80,7 @@ export async function prepareMaps(s: Control, check = () => { }, read = (name: s
     check();
     try {
       const c = row.choice!, { v, p } = resolve(catalog(), c)!;
-      const method = s.trial&&row.origin==="auto"?trialMethod(p.id,p.revision,v,s.profile):methodOf(s);
+      const method = s.trial&&row.origin==="auto"?trialMethod(p.id,p.revision,v,s.profile,row.locked):methodOf(s);
       if(!method)throw Error("Ракурс не допущен к исследованию");
       const file = v.files[method], sourceSha = file.slice(0, 64);
       const source = profiles[v.default].control, size = profiles[s.profile][s.native?"output":"control"];

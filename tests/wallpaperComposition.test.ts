@@ -25,7 +25,7 @@ function assertFits(profile: "mobile" | "desktop", screen: Screen) {
     }
     count++;
   }
-  assert.equal(count, profile === "desktop" ? 120 : 98);
+  assert.equal(count, profile === "desktop" ? 120 : 94);
 }
 
 test("v6 Mobile fits the visible crop below clock and widgets in each phone preview", () => {

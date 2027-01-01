@@ -60,11 +60,11 @@ export function direction(s: Control) {
       "side-saddle": "Both palms support weight behind hips. Separate raised knee from long leg.",
       "rain-check": "Both palms touch the glass, empty hands, soft elbows.",
       "reaching-out": "One knee down, opposite sole planted.",
-      "sand-dune": "One arm reaches freely, the other palm supports the body."
+      "sand-dune": "One palm supports the body, the other stays open."
     } as Record<string,string>)[p.id];
     return JSON.stringify({
       contact: c.version===6 && handsVisible && legsVisible ? contact : undefined,
-      frame: i + 1, sceneId: row.id, body: p.name, family: p.category, head: swap(p.head), arms: handsVisible ? swap(p.hands) : undefined,
+      frame: i + 1, sceneId: row.id, body: p.name, family: p.category, head: swap(p.head).replace(/\bcamera\b/gi, "viewer"), arms: handsVisible ? swap(p.hands) : undefined,
       legs: legsVisible ? swap(p.legs) : undefined, support: legsVisible || p.category !== "portrait" ? swap(p.support) : undefined, mood: p.mood, orientation: s.profile,
       yaw: v.angles[0] * (c.mirror ? -1 : 1), elevation: v.angles[1], mirrored: c.mirror,
       shot: framing(c) ?? "partial crop",
@@ -77,7 +77,7 @@ export function direction(s: Control) {
   return {
     ids: s.rows.map(r => r.id), text: `Fixed staging for every collection. Echo each sceneId on its frame only, never in the positive.
 The map already sets scale, placement, head position and limb coordinates. Keep these out of the positive. Describe the surrounding materials and illumination continuously. For a recurring heroine repeat the same compact identity description verbatim in every frame, including adult age, hair color and style, eyes, facial features, build and signature accessories. Separate lighting tint from hair pigment. Keep fabric away from open hands while preserving the pose.
-Use a brief pose cue for visible geometry. Keep load-bearing or gesturing hands available for their intended contact. Fabric may follow the gesture but avoid replacing it with a prop or a grasp. Show distinct knee positions through the drape when relevant. Treat occlusions as such, do not invent extra visible limbs.
+Use a brief pose cue for visible geometry. Preserve each visible resting hand or actual point of support. Do not invent reaching toward the viewer, invitations, palm displays, lifted arms, grasped clothing or unseen objects. Omit the words brushing and camera from the positive. Keep load-bearing or gesturing hands available for their intended contact. Fabric may follow the gesture but avoid replacing it with a prop or a grasp. Show distinct knee positions through the drape when relevant. Treat occlusions as such, do not invent extra visible limbs.
 Use the geometry as physical context. Describe visible details naturally, omit invisible body parts, numbers and technical labels.
 Respect compatible brief, gaze and expression. Avoid invented props, habitual fabric grabs, awkward fingers and face markings.
 Respect occupied hands, bench height, dress length, footwear and hair around the fingers. Keep simple backgrounds simple. Design believable contact, cloth tension, hair and shadow. Styling notes are possibilities, not wardrobe assignments.

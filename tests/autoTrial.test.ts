@@ -5,7 +5,7 @@ import {blank} from "../web/src/poses/core.ts";
 import {algorithm,checkControl,model,selectSeries,type Control} from "../web/src/poses/control.ts";
 import {prepareMaps} from "../src/poseControl.ts";
 import {trials} from "../web/src/poses/research.ts";
-test("trial allocation uses only R1 views and cannot run as production",async()=>{
+test("trial allocation uses only tested views and cannot run as production",async()=>{
  const p=JSON.parse(readFileSync("web/public/poses/refined.json","utf8"));
  const models=Array(4).fill(model);
  const old=process.env.NEUROSTUDIO_POSE_CATALOG;
@@ -20,7 +20,7 @@ test("trial allocation uses only R1 views and cannot run as production",async()=
   assert.equal(new Set(c.rows.map(r=>r.choice?.pose)).size,4);
   if(!seed)for(const {snapshot:s} of await prepareMaps(c)){
    const x=s.scene.choice;
-   assert.equal(s.method,trials.find(t=>t[0]===x.pose+"/"+x.view)?.[3]);
+   assert.equal(s.method,trials.find(t=>t[0]===x.pose+"/"+x.view && t[2]===x.profile)?.[3]);
   }
  }
  }finally{if(old===undefined)delete process.env.NEUROSTUDIO_POSE_CATALOG;else process.env.NEUROSTUDIO_POSE_CATALOG=old}

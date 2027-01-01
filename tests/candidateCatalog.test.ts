@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { catalog, digest } from "../src/poseControl.ts";
-import { choose, upgrade } from "../web/src/poses/core.ts";
+import { choose, lookupPose, upgrade } from "../web/src/poses/core.ts";
 
 test("opt-in catalog keeps the pilot, binds each asset and never self-accepts a view", async () => {
   const prior = process.env.NEUROSTUDIO_QUALITY;
@@ -41,10 +41,14 @@ test("v6 is separate, covers every ID, never promotes art or migrates changed ge
   process.env.NEUROSTUDIO_POSE_CATALOG="6";
   const pack=catalog();
   assert.equal(pack.version,6);
-  assert.deepEqual(pack.poses.map(p=>p.id),old.poses.map(p=>p.id));
+  assert.equal(pack.poses.length,40);
+  assert.equal(pack.archived?.length,6);
+  // Full R4 records, including the original SHA-named assets and projection data.
+  assert.equal(digest(Buffer.from(JSON.stringify(old.poses.map(p=>lookupPose(pack,p.id))))),
+    "d42e3120857880803962d2a68a0cf940621e1fcbdce4ec2ee794646a364f02d0");
   let revisions=0,ready=0;
-  for(const [i,p] of pack.poses.entries()){
-   const prev=old.poses[i],changed=p.revision!==prev.revision;
+  for(const prev of old.poses){
+   const p=lookupPose(pack,prev.id)!,changed=p.revision!==prev.revision;
    const c=choose(old,prev);
    assert.equal(upgrade(pack,c),!changed);
    if(changed){

@@ -153,7 +153,7 @@ onBeforeUnmount(() => {
           <button class="ps-ico" :disabled="i === scenes.length - 1" title="Сдвинуть вправо" @click="move(i, 1)">
             <Icon name="right" />
           </button>
-          <span class="ps-flex">{{ info(scene) ? title(info(scene)!.p) : "Без позы" }}</span>
+          <span class="ps-flex">{{ info(scene) ? title(info(scene)!.p) : "Без позы" }}<small v-if="pack.archived?.some(p => p.id === scene.choice?.pose)"> · архив</small></span>
           <button
             class="ps-ico"
             title="Заменить"

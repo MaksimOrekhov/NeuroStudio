@@ -21,6 +21,7 @@ import type { CodexSelection } from "../src/codexModels.ts";
 import { catalog, framing, enabled, prepareMaps, restoreMap } from "../src/poseControl.ts";
 import { attach, dependencies, upload, verifyGraph, node, checkJob, poseBase } from "../src/poseWorkflow.ts";
 import { conflict, direction, stagedComposition } from "../src/poseDirection.ts";
+import { lookupPose } from "../web/src/poses/core.ts";
 import { checkControl, atFrame, type Control } from "../web/src/poses/control.ts";
 import { MODELS, applyParams, graphImageSize, withResolution, type ComfyClient, type Graph } from "../src/comfy.ts";
 import { parseContentMode, type ContentMode } from "../src/contentMode.ts";
@@ -216,7 +217,7 @@ function prepareSettings(
       const scenes=compileScenes(theme??"",{count:imageModels.models.length,composition,collectionFormat});
       poseControl.rows.forEach((r,i)=>{
         const c=r.choice!;
-        const p=catalog().poses.find(p=>p.id===c.pose)!;
+        const p=lookupPose(catalog(),c.pose)!;
         conflict(p.category,theme??"",i,framing(c)!=="full_body",scenes.resolved[i]);
       });
       composition=stagedComposition(poseControl,composition,scenes.resolved);

@@ -1,5 +1,5 @@
 import type { ResolvedSettings } from "../../../src/composition";
-import { choose, layout, profiles, resolve, supports, type Catalog, type Choice, type Pose, type Scene, type View } from "./core";
+import { choose, lookupPose, layout, profiles, resolve, supports, type Catalog, type Choice, type Pose, type Scene, type View } from "./core";
 import { fitWallpaper } from "./wallpaper";
 
 import {trialMethod} from "./research";
@@ -72,7 +72,7 @@ export function checkControl(pack: Catalog, s: Control, models: readonly string[
     const c = row.choice;
     if (!c) return atFrame(i, "Назначьте позу.");
     if (c.profile !== s.profile) atFrame(i, "Ориентация назначения не совпадает с форматом серии.");
-    const pose = pack.poses.find(p=>p.id===c.pose);
+    const pose = lookupPose(pack,c.pose);
     if (!pose || pose.revision!==c.revision || c.pack!==pack.id || c.version!==pack.version)
       return atFrame(i, "Не найдена ревизия позы или версия каталога.");
     const view = pose.views.find(v=>v.id===c.view);
@@ -80,7 +80,7 @@ export function checkControl(pack: Catalog, s: Control, models: readonly string[
     if (!view.formats.includes(s.profile)) return atFrame(i, "Ракурс не поддерживает выбранный формат.");
     if (c.mirror && !view.mirror) return atFrame(i, "Ракурс нельзя отражать.");
     const item = resolve(pack, c);
-    const adapter = s.trial && row.origin==="auto" ? trialMethod(pose.id,pose.revision,view,s.profile) : methodOf(s);
+    const adapter = s.trial && row.origin==="auto" ? trialMethod(pose.id,pose.revision,view,s.profile,row.locked) : methodOf(s);
     if (!item || typeof c.profile !== "string" || (c.profile!=="mobile" && c.top !== 0) || !adapter || !/^[a-f0-9]{64}\.png$/.test(item.v.files[adapter]))
       return atFrame(i, "Проверьте ревизию, ракурс, карту, формат, зеркало и кадрирование.");
     const { p, v } = item;
@@ -133,10 +133,11 @@ export function fitsFamily(family: string, pose = "") {
 // Soft preferences only. Manual locks and brief constraints take precedence.
 const clusters = [
   ["standing-raised","morning-stretch","afterglow"],
-  ["weight-shift","quiet-resolve","last-light"],
-  ["graceful-gesture","scent-of-spring","silent-wish","under-the-moon"],
-  ["balcony","invitation","side-seat"], ["windblown","side-saddle","rest-stop"],
-  ["doorway","street-light","slow-farewell"], ["prone-rest","poolside"]
+  ["elegant-contrapposto","weight-shift","quiet-resolve","last-light"],
+  ["soft-portrait","graceful-gesture","scent-of-spring","silent-wish","under-the-moon"],
+  ["graceful-seat","balcony","invitation","side-seat"], ["windblown","side-saddle","rest-stop"],
+  ["lounge-elegance","side-recline","dreaming"], ["relaxed-floor-seat","floor-recline"],
+  ["quiet-confidence","doorway","street-light","slow-farewell"], ["prone-rest","poolside"]
 ];
 export function relatedPose(a: string, b?: string) {
   return !!b && (a===b || clusters.some(group=>group.includes(a) && group.includes(b)));
@@ -148,9 +149,7 @@ function automaticChoice(pack: Catalog, p: Pose, v: View, profile: Control["prof
     return {...fit,zoom:Math.min(.88,fit.zoom)};
   }
   if (profile!=="desktop") return c;
-  if (p.category==="lying") return fitWallpaper(v,c,{placement:"center"});
-  // At x=-.17 two independent doorway scenes doubled the subject.
-  // Both same-seed controls at x=0 retained one figure. Feet still need review.
+  if (p.category==="lying" || v.default==="landscape") return fitWallpaper(v,c,{placement:"center"});
   c.x=p.id==="wall-rest" ? .15 : 0;
   c.zoom=.94;
   return fitWallpaper(v,c,{pinned:{x:true,zoom:true}});
@@ -269,7 +268,10 @@ function allocate(pack: Catalog,s: Control,models:readonly string[],theme:string
     const alternatives=permitted.filter(p=>p.id!==previous[i]);
     let options=alternatives.length ? alternatives : permitted;
     // Break short cycles even when every pose from a small pool must be used.
-    for (const order of recentOrders) {
+    // With four candidates and four slots, excluding three previous orders
+    // forces the same fourth permutation on every cycle. Keep the last
+    // collection distinct and let the seed vary older placements instead.
+    for (const order of (pool.length <= rows.length ? [] : recentOrders)) {
       const novel=options.filter(p=>p.id!==order[i]);
       if(novel.length)options=novel;
     }
@@ -283,7 +285,7 @@ function allocate(pack: Catalog,s: Control,models:readonly string[],theme:string
     };
     const score = (p: typeof pool[number], v: View) => {
       const recent = history.slice(0, 16).filter(h => h.pose === p.id);
-      const confirmed=s.profile==="portrait" && ["standing-raised","seated-cross","wall-rest","rest-stop"].includes(p.id);
+      const confirmed=s.profile==="portrait" && ["standing-raised","seated-cross","wall-rest"].includes(p.id);
       const soft=s.trial ? contextScore(p,theme)+Number(favorites.includes(p.id))*.3 + Number(confirmed)*.45
         + rank(p,v)*.5 - picked.filter(item=>item.p.id===p.id).length*2
         - Number(picked.at(-1)?.p.id===p.id)*3 : 0;
@@ -311,7 +313,7 @@ function allocate(pack: Catalog,s: Control,models:readonly string[],theme:string
     !angles.has(v.angles[0]) ? "новый угол" : "совместимый угол",
     themes[p.category]?.test(theme) ? "по теме" : "",
     s.trial && s.profile==="desktop" && p.category!=="lying"
-      ? "Экспериментально. Проверьте обувь у панели задач" + (p.id==="doorway" ? " и повтор фигуры" : "") : "",
+      ? "Экспериментально. Проверьте обувь у панели задач" : "",
     s.trial&&favorites.includes(p.id)?"из избранного":"",
     history.slice(0, 16).some(h => h.pose === p.id) ? "уже использована недавно" : ""].filter(Boolean).join(" · ");
     rows[i] = { id: rows[i].id, locked: false, origin: "auto", selectionSeed: s.seed, choice: automaticChoice(pack,p,v,s.profile), reason };

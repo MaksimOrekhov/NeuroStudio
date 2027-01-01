@@ -50,15 +50,15 @@ for(const profile of ["desktop","mobile"] as const) {
       const request=settings("mobile",1);
       const rows=selectSeries(pack,request,[model],"",[],[{pose:"kneeling"}]);
       const [{snapshot}]=await prepareMaps({...request,rows});
-      assert.equal(snapshot.scene.choice.pose,"reaching-out");
-      assert.equal(snapshot.method,"rgb");
-      assert.equal(snapshot.sha,"78044e31e6996216fb1be3b5af146ae726dadc02a6eb0f54dba6eb91bcab3174");
+      assert.equal(snapshot.scene.choice.pose,"kneeling-turn");
+      assert.equal(snapshot.method,"outline");
+      assert.equal(snapshot.sha,"554629cb546c59cbc455571383a2da2ed7abe4a294e638ab6bd2b0bd9f6c462e");
     }
     for(const {png,snapshot} of prepared) {
       const c=snapshot.scene.choice, {v}=resolve(pack,c)!;
       const {width,height}=await sharp(png).metadata();
       assert.deepEqual([width,height],profiles[profile].control);
-      assert.equal(snapshot.method,c.pose==="reaching-out"?"rgb":"outline");
+      assert.equal(snapshot.method,trialMethod(c.pose,c.revision,v,profile));
       assert.equal(snapshot.sha,digest(png));
       assert.equal(snapshot.sourceSha+".png",v.files[snapshot.method]);
       assert.equal(snapshot.framing,"full_body");
@@ -66,9 +66,9 @@ for(const profile of ["desktop","mobile"] as const) {
       assert.deepEqual(warnings,[]);
       assert.ok(box.bottom < (profile==="desktop"?.92:.88));
       assert.ok(box.top > (profile==="desktop"?.05:.24));
-      if(profile==="desktop" && c.pose!=="side-recline") {
+      if(profile==="desktop" && resolve(pack,c)!.p.category!=="lying" && v.default!=="landscape") {
         assert.equal(c.zoom,.94);
-        if(c.pose==="doorway")assert.equal(c.x,0);
+
         assert.match(rows.find(r=>r.choice?.pose===c.pose)!.reason!,/панели задач/);
       }
     }

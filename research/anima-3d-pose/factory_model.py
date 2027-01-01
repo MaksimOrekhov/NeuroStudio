@@ -340,7 +340,7 @@ def geometry(p):
             > 0.25
         )
         ground = mesh[pelvis_mask & (mesh[:, 2] < 2.1), 1].min()
-        if abs(gaps["hand.L"]) > 0.14:
+        if "hand.L" in support.get("loads", ("hand.L",)) and abs(gaps["hand.L"]) > 0.14:
             warnings.append("seat hand gap")
     else:
         ground = mesh[:, 1].min()
