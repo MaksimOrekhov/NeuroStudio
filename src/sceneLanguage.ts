@@ -91,6 +91,7 @@ export function excludedEndpoints(key: Ban): Crop[] {
 const cropCue = (crop: Crop) => crop === "full_body" ? "full" : crop === "waist_up" ? "waist" : crop;
 export type Role = ReturnType<typeof assignments>[number];
 export interface Requirements {
+  relaxedDefaults?: boolean;
   version: 1 | 2 | 3 | 4;
   defaults?: SceneDefaults[];
   sceneDefault?: SceneDefaults;

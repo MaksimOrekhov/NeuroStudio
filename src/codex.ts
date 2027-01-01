@@ -464,7 +464,7 @@ export async function generatePlan(opts: CodexOptions = {}): Promise<CodexResult
     await planSchema(models, SCHEMA, undefined, director),
     timeout(opts, 1), opts.launcher, selection(opts), { enhanced, resolutionProfile:opts.resolutionProfile },
   ], json => validatePlan(json, {
-    scenes, requireIntent: true, lightFreedom: director === "freedom" && !enhanced,
+    scenes, generation: true, requireIntent: true, lightFreedom: director === "freedom" && !enhanced,
     models, requireFrameProfiles: director === "freedom", requireAge: director === "classic",
   }));
   return {
@@ -555,7 +555,7 @@ Customer message (JSON): ${JSON.stringify(opts.theme ?? "")}`;
       throw new CodexError("Missing order analysis", "CODEX_INVALID_JSON");
     if (data.requestedFrames !== null && data.requestedFrames !== models.length)
       throw new CodexError("Requested count differs from selected frames", "CODEX_COUNT_CONFLICT");
-    const plans = validateBatch(json, 1, { scenes, requireIntent: true, models, custom: true, collectionFormat: "same-heroine", requireFrameProfiles: true });
+    const plans = validateBatch(json, 1, { scenes, generation: true, requireIntent: true, models, custom: true, collectionFormat: "same-heroine", requireFrameProfiles: true });
     validateOutfits(plans[0]);
     return plans;
   });
@@ -623,7 +623,7 @@ export async function generateBatch(opts: BatchOptions): Promise<BatchResult> {
     schema,
     timeout(opts, opts.count), opts.launcher, selection(opts), { enhanced, resolutionProfile:opts.resolutionProfile, signal: opts.signal, onAttempt: opts.onAttempt },
   ], json => validateBatch(json, opts.count, {
-    scenes, requireIntent: true, lightFreedom: director === "freedom" && !enhanced,
+    scenes, generation: true, requireIntent: true, lightFreedom: director === "freedom" && !enhanced,
     models, requireFrameProfiles: director === "freedom", requireAge: director === "classic",
     ...(offer ? { poseIds:offer.ids, framePoseIds:offer.frames } : {}),
   }));

@@ -21,7 +21,7 @@ const prompt = fs.readFileSync(0,"utf8");
 fs.appendFileSync(root+"/stdin", JSON.stringify(prompt)+"\\n");
 const plan = JSON.parse(reply);
 if (!prompt.includes("Correct the following plan")) {
-  plan.collections[0].frames[0].positive += ", looking away";
+  plan.collections[0].frames[0].positive += ", 17 years old";
 }
 function finish() {
   fs.writeFileSync(process.argv[process.argv.indexOf("-o")+1],JSON.stringify(plan));

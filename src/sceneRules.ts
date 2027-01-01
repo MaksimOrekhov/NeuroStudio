@@ -235,6 +235,7 @@ function project(rule: Requirements, frame: number, version: Requirements["versi
 
 export function savedFrame(r: Requirements, frame: number): FrameRules {
   const contract = project(r.scenes?.[frame] ?? r,frame,r.version,r.defaults?.[frame-1] ?? r.sceneDefault);
+  if (r.relaxedDefaults) contract.relaxedDefaults = true;
   return { frame, composition:{}, decisions:{}, contract, origin:"saved" };
 }
 
