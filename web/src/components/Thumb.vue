@@ -45,7 +45,7 @@ onUnmounted(retry.reset);
 <template>
   <img v-if="state === 'loading' || state === 'ready'" :key="revision" :src="src"
     @load="state = 'ready'; emit('ready')" :alt="alt ?? ''" :loading="eager ? 'eager' : 'lazy'" decoding="async" @error="failed" />
-  <span v-else class="missing" @click.stop>
+  <span v-else class="missing">
     <span v-if="state === 'failed'" role="button" tabindex="0" title="Повторить загрузку превью"
       @click.stop="resume" @keydown.enter.stop.prevent="resume" @keydown.space.stop.prevent="resume">Повторить</span>
     <template v-else>…</template>
