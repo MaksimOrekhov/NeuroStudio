@@ -8,9 +8,10 @@ if (!["stable", "preview", "research"].includes(profile)) {
 }
 
 const env = { ...process.env };
-for (const key of ["QUALITY", "POSE_CONTROL", "POSE_CATALOG", "PREMIUM", "WALLPAPERS",
+const keys = ["QUALITY", "POSE_CONTROL", "POSE_CATALOG", "PREMIUM", "WALLPAPERS",
   "LOCAL_QUALITY", "SEMANTIC_QC", "RECOVERY", "RESEARCH", "QUALITY_STATS",
-  "POSE_REUSE", "POSE_NEGATIVE"]) {
+  "POSE_REUSE", "POSE_NEGATIVE"];
+for (const key of keys) {
   env["NEUROSTUDIO_" + key] = "0";
 }
 if (profile !== "stable") Object.assign(env, {
@@ -37,8 +38,9 @@ await new Promise((resolve, reject) => {
 });
 
 console.log(`NeuroStudio · ${profile} · http://127.0.0.1:${port}`);
-for (const [name,value] of Object.entries(env).filter(([name])=>name.startsWith("NEUROSTUDIO_")&&!name.startsWith("NEUROSTUDIO_QC_"))) {
-  console.log(`${name}=${value}`);
+for (const key of keys) {
+  const name = "NEUROSTUDIO_" + key;
+  console.log(`${name}=${env[name]}`);
 }
 if (env.NEUROSTUDIO_SEMANTIC_QC === "1" &&
     ![env.NEUROSTUDIO_QC_PYTHON,env.NEUROSTUDIO_QC_YUNET].every(path=>path&&existsSync(path))) {
