@@ -11,7 +11,7 @@ function place(box: typeof zones.value.safe) {
 }
 </script>
 <template>
-  <div class="overlay" aria-hidden="true">
+  <div class="overlay" :class="{dark: screen.ink==='dark'}" aria-hidden="true">
     <template v-if="choice.profile === 'mobile'">
       <div v-if="zones.edge" class="cut" :style="{ insetInline: pct(zones.edge) }"></div>
       <template v-if="screen.clock !== 'none' || home">
@@ -55,7 +55,8 @@ function place(box: typeof zones.value.safe) {
 .status { top: 1%; font-size: 3cqw; }
 .controls { bottom: 1.5%; }
 .controls i { border-radius: 50%; width: 7cqw; height: 7cqw; }
-.controls b { background: white; height: 1cqw; width: 35%; border-radius: 2cqw; align-self: end; }
+.overlay.dark {color:#101014; text-shadow:0 1px 5px #fff6;}
+.controls b { background: currentColor; height: 1cqw; width: 35%; border-radius: 2cqw; align-self: end; }
 .widgets i { width: 30%; height: 100%; border-radius: 3cqw; }
 i { background: #d3ddf04f; border: 1px solid #fff9; }
 .apps { bottom: 10%; display: grid; grid-template-columns: repeat(4,1fr); gap: 7%; }

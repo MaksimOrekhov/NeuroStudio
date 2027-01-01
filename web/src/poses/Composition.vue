@@ -29,11 +29,12 @@ const mobile = computed(() => c.value.profile === "mobile");
 const wallpaper = computed(() => app.status?.features?.wallpapers && (mobile.value || c.value.profile === "desktop"));
 const iconsSide=ref<"left"|"right"|"auto">("auto");
 const clockStyle = ref<"center" | "large" | "left">("center");
+const ink=ref<"white"|"dark">("white");
 const widgets = ref(false), dock = ref(false), bottom = ref(8), side = ref(4);
 const pins = ref({ x: false, y: false, zoom: false });
 const showMeasurements = ref(false);
 const screen = computed<Screen>(() => ({
-  ratio: screenRatio.value, clock: clock.value ? clockStyle.value : "none",
+  ratio: screenRatio.value, clock: clock.value ? clockStyle.value : "none", ink:ink.value,
   widgets: widgets.value, dock: dock.value, bottom: bottom.value / 100, side: side.value / 100,
   extraBottom: wallpaper.value && view.value.default === "portrait" ? .05 : 0,
   icons: iconsSide.value, pinned: pins.value,
@@ -209,7 +210,8 @@ function move(e: PointerEvent) {
               @click="fit(place)">{{['Слева','Центр','Справа'][i]}}</button>
           </div>
           <label v-if="guides">Значки <select v-model="iconsSide"><option value="auto">Авто</option><option value="left">Слева</option><option value="right">Справа</option></select></label>
-          <small v-if="Math.abs(c.x)>.15">Проверьте свободную сторону и нижний край. При боковой композиции в нативном QHD возможны лишние конечности.</small>
+          <small v-if="c.pose==='doorway' && Math.abs(c.x)>.1">Для «У порога» попробуйте центр. При боковом смещении в двух пробах появилась вторая фигура.</small>
+          <small v-else-if="Math.abs(c.x)>.15">Проверьте свободную сторону и нижний край. При боковой композиции в нативном QHD возможны лишние конечности.</small>
         </template>
         <template v-if="mobile">
           <div class="segments" v-if="app.status?.features?.wallpapers">
@@ -221,12 +223,13 @@ function move(e: PointerEvent) {
           /></label>
           <div v-if="wallpaper && clock" class="ps-row">
             <select aria-label="Вариант часов" v-model="clockStyle">
-              <option value="center">По центру</option>
-              <option value="left">Слева</option>
+              <option value="center">iOS · центр</option>
+              <option value="left">Android · слева</option>
               <option value="large">Крупные</option>
             </select>
             <label><input type="checkbox" v-model="widgets" /> Виджеты</label>
           </div>
+          <label v-if="wallpaper && clock">Цвет часов <select v-model="ink"><option value="white">Белый</option><option value="dark">Тёмный</option></select></label>
           <div class="segments">
             <button v-for="ratio in [16,19.5,20] as const" :key="ratio" :aria-pressed="screenRatio===ratio" @click="screenRatio=ratio">9:{{ratio}}</button>
           </div>

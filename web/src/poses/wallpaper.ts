@@ -4,6 +4,8 @@ type Side = "left" | "right" | "auto";
 export type Screen = {
   ratio?: 16 | 19.5 | 20;
   clock?: "center" | "left" | "large" | "none";
+  ink?: "white" | "dark";
+  legacyMobile?: boolean;
   widgets?: boolean;
   icons?: Side;
   placement?: Side | "center";
@@ -35,8 +37,8 @@ export function screenZones(c: Choice, screen: Screen = {}) {
   const widgetsBox: Rect = {
     left: edge + width * .10, right: edge + width * .90, top: clockBottom + .01, bottom: clockBottom + .064,
   };
-  const bottom = mobile ? .06 : clamp(screen.bottom ?? .08, .05, .08);
-  const side = mobile ? .015 : clamp(screen.side ?? .04, .03, .05);
+  const bottom = mobile ? screen.legacyMobile ? .06 : .085 : clamp(screen.bottom ?? .08, .05, .08);
+  const side = mobile ? screen.legacyMobile ? .015 : .05*width : clamp(screen.side ?? .04, .03, .05);
   const iconsBox: Rect = { left: iconsRight ? .80 : 0, right: iconsRight ? 1 : .20, top: 0, bottom: 1 - bottom };
   const reserve = clock === "none" ? .05 : (screen.widgets ? widgetsBox : clockBox).bottom + .02;
   const safe = {
@@ -94,8 +96,10 @@ export function measureWallpaper(v: View, c: Choice, screen: Screen = {}) {
   const half = .40 * size * h / w;
   const head = { left: x - half, right: x + half, top: y - size, bottom: y + size * .20 };
   const warnings: string[] = [];
-  if (box.left < edge || box.right > 1 - edge || box.top < 0 || box.bottom > 1) warnings.push("Силуэт обрезан");
-  if (feet.some(({ pos: [x,y] }) => x < edge || x > 1 - edge || y > 1)) warnings.push("Стопы вне экрана");
+  const closeup = c.profile==="mobile" && c.zoom>=1.45 && box.bottom>1 && head.bottom<1;
+  if ((!closeup && (box.left < edge || box.right > 1 - edge || box.bottom > 1)) ||
+      box.top < 0 || (closeup && (head.left<edge || head.right>1-edge))) warnings.push("Силуэт обрезан");
+  if (!closeup && feet.some(({ pos: [x,y] }) => x < edge || x > 1 - edge || y > 1)) warnings.push("Стопы вне экрана");
   if (c.profile === "mobile") {
     if (screen.clock !== "none") {
       if (intersects(head, clockBox)) warnings.push("Голова в зоне часов");
@@ -104,17 +108,37 @@ export function measureWallpaper(v: View, c: Choice, screen: Screen = {}) {
       if (screen.widgets && intersects(box, widgetsBox)) warnings.push("Проверьте виджеты");
     }
     if (box.top < .05) warnings.push("Верхние индикаторы");
-    if (box.bottom > 1 - bottom) warnings.push("Нижние элементы");
+    if (!closeup && box.bottom > 1 - bottom) warnings.push("Нижние элементы");
+    if (!closeup && (box.left < edge+side-1e-8 || box.right > 1-edge-side+1e-8)) warnings.push("Малый боковой отступ");
   } else {
     if (intersects(box, iconsBox)) warnings.push("Силуэт в зоне значков");
     if (box.left < side - 1e-8 || box.right > 1 - side + 1e-8) warnings.push("Малый боковой отступ");
     if (box.bottom > 1 - bottom) warnings.push(screen.dock ? "Проверьте Dock" : "Силуэт у панели задач");
   }
   return {
-    box, head, warnings,
+    box, head, warnings, closeup,
     handTop: hands.length ? Math.min(...hands.map(p => p.pos[1])) : null,
     footBottom: feet.length ? Math.max(...feet.map(p => p.pos[1])) : null,
   };
+}
+
+// Fraction of samples meeting 3:1 contrast for large white or black digits.
+// This only advises on the selected clock area and never rejects the image.
+export function clockAdvice(rgba: Uint8ClampedArray) {
+  const linear=(v:number)=>v<=10?v/3294.6:((v/255+.055)/1.055)**2.4;
+  let light=0,dark=0,total=0;
+  for(let i=0;i+3<rgba.length;i+=4) {
+    if(rgba[i+3]<240) continue;
+    const luminance=.2126*linear(rgba[i])+.7152*linear(rgba[i+1])+.0722*linear(rgba[i+2]);
+    if(1.05/(luminance+.05)>=3) light++;
+    if((luminance+.05)/.05>=3) dark++;
+    total++;
+  }
+  if(total<64) return "Недостаточно данных";
+  if(light/total>=.85 && dark/total>=.85) return "Подходят оба цвета часов";
+  if(light/total>=.85) return "Подходит для белых часов";
+  if(dark/total>=.85) return "Подходит для тёмных часов";
+  return "Измените положение часов или фон";
 }
 
 // Fraction of visible screen occupied by the RGB control mask. Includes any rendered supports.

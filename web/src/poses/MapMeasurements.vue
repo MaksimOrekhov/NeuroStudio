@@ -46,6 +46,7 @@ watch([image, measure], ([img], _, onCleanup) => {
     Маска с опорой занимает {{ coverage || "—" }} экрана.
     Голова ≈ {{ percent(measure.head.top) }}–{{ percent(measure.head.bottom) }} высоты.
     <template v-if="measure.handTop != null">Верх кистей {{ percent(measure.handTop) }}.</template>
-    <template v-if="measure.footBottom != null">Стопы до {{ percent(measure.footBottom) }}.</template>
+    <template v-if="measure.closeup">Укрупнение. Нижняя граница ног не оценивается.</template>
+    <template v-else-if="measure.footBottom != null">Стопы до {{ percent(measure.footBottom) }}.</template>
   </small>
 </template>

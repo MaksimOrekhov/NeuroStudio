@@ -16,7 +16,7 @@ export type Control = {
   repeats?: boolean;
   rows: Scene[];
 };
-export type RecentPose = { pose: string; family: string; rating?: number };
+export type RecentPose = { pose: string; family: string; rating?: number; profile?:Control["profile"]; series?:string; position?:number };
 export const methodOf = (s: Control) => s.method === "outline" ? "outline" : "rgb";
 export const atFrame = (i: number, message: string): never => { throw Error("Кадр " + (i + 1) + ". " + message); };
 export function eligible(v: View, s: Control) {
@@ -96,9 +96,11 @@ export function checkControl(pack: Catalog, s: Control, models: readonly string[
     if (automatic) {
       const wallpaper = s.profile==="mobile" || s.profile==="desktop";
       const expected = automaticChoice(pack,p,v,s.profile);
+      const matches=(e:Choice)=>c.zoom===e.zoom && c.x===e.x && c.y===e.y && c.top===e.top;
+      const legacyFit=s.profile==="mobile" && !matches(expected) && matches(automaticChoice(pack,p,v,s.profile,true));
       if ((wallpaper && (!s.trial || s.native)) || (!s.trial && (p.art !== "accepted" || !eligible(v,s))) ||
           layout(v,c).corners.some(pair=>pair.some(x=>x<0 || x>1)) ||
-          c.zoom!==expected.zoom || c.x!==expected.x || c.y!==expected.y || c.top!==expected.top || c.mirror)
+          (!matches(expected) && !legacyFit) || c.mirror)
         atFrame(i, "Нет допуска Auto для этой позы, композиции или ракурса.");
       if (!row.locked && used.has(p.id) && !s.repeats) atFrame(i, "Разрешите повторы или выберите другую позу.");
       used.add(p.id);
@@ -139,10 +141,10 @@ const clusters = [
 export function relatedPose(a: string, b?: string) {
   return !!b && (a===b || clusters.some(group=>group.includes(a) && group.includes(b)));
 }
-function automaticChoice(pack: Catalog, p: Pose, v: View, profile: Control["profile"]) {
+function automaticChoice(pack: Catalog, p: Pose, v: View, profile: Control["profile"],legacyMobile=false) {
   const c = choose(pack,p,profile,v);
   if (profile==="mobile") {
-    const fit=fitWallpaper(v,c);
+    const fit=fitWallpaper(v,c,{legacyMobile});
     return {...fit,zoom:Math.min(.88,fit.zoom)};
   }
   if (profile!=="desktop") return c;
@@ -197,6 +199,31 @@ function contextScore(p: Pose, theme: string) {
     - Number(shoes && ["kneeling","lying"].includes(p.category))*.5
     + Number(portrait && p.category==="portrait")*.4;
 }
+function compatiblePose(p:Pose,req?:ResolvedSettings) {
+  return fitsFamily(p.category,req?.pose) &&
+    (!req?.framing || ["full_body","wide_environmental_composition"].includes(req.framing)) &&
+    !req?.excludedCrops?.includes("full_body");
+}
+export function selectionReport(pack:Catalog,s:Control,requirements:ResolvedSettings[]=[],history:RecentPose[]=[]) {
+  const views=pack.poses.flatMap(p=>p.views);
+  const supported=views.filter(v=>supports(v,s.profile));
+  const pool=candidates(pack,s);
+  const locked=new Set(s.rows.filter(r=>r.locked).map(r=>r.choice?.pose));
+  const open=s.rows.flatMap((r,i)=>r.locked ? [] : [pool.filter(p=>compatiblePose(p,requirements[i]) && !locked.has(p.id))]);
+  const unused=new Set(open.flat().map(p=>p.id));
+  return {total:views.length,supported:supported.length,ready:supported.filter(v=>v.geometry==="Ready").length,
+    pool:pool.length,unique:unused.size,counts:open.map(row=>row.length),limited:open.length>0 && unused.size<=open.length,
+    previous:previousSequence(history,s.profile)};
+}
+function previousSequence(history:RecentPose[],profile:Control["profile"]) {
+  const series=history.find(h=>h.profile===profile && h.series)?.series;
+  const order=new Map<number,string>();
+  if(series) for (const h of history) {
+    if(h.series===series && h.profile===profile && h.position!==undefined && !order.has(h.position))
+      order.set(h.position,h.pose);
+  }
+  return [...order].sort(([a],[b])=>a-b).map(([,id])=>id);
+}
 export function selectSeries(pack: Catalog, s: Control, models: readonly string[], theme = "", history: RecentPose[] = [], requirements: ResolvedSettings[] = [], favorites:readonly string[] = []) {
   const rows = allocate(pack,s,models,theme,history,requirements,candidates(pack,s),v=>!!s.trial||eligible(v,s),favorites);
   // The trusted backend separately checks the actual feature flags.
@@ -217,6 +244,9 @@ export function simulateSeries(pack: Catalog, s: Control, models: readonly strin
 function allocate(pack: Catalog,s: Control,models:readonly string[],theme:string,history:RecentPose[],
  requirements:ResolvedSettings[],pool:Catalog["poses"],allowed:(v:View)=>boolean,favorites:readonly string[]=[]){
   const rows = s.rows.slice();
+  const previous=previousSequence(history,s.profile);
+  const recentOrders=[...new Set(history.filter(h=>h.profile===s.profile && h.series).map(h=>h.series))]
+    .slice(1,4).map(series=>previousSequence(history.filter(h=>h.series===series),s.profile));
   const fixed = rows.filter(r => r.locked);
   const used = new Set(fixed.map(r => r.choice?.pose));
   const angles = new Set(fixed.map(r => resolve(pack, r.choice)?.v.angles[0]));
@@ -228,15 +258,21 @@ function allocate(pack: Catalog,s: Control,models:readonly string[],theme:string
   // Allocate scarce positions first, ranking only views that survived the hard filters.
   const open = rows.flatMap((r, i) => {
     const req = requirements[i];
-    const compatible = pool.filter(p => fitsFamily(p.category, req?.pose) &&
-      (!req?.framing || ["full_body", "wide_environmental_composition"].includes(req.framing)) &&
-      !req?.excludedCrops?.includes("full_body"));
+    const compatible = pool.filter(p => compatiblePose(p,req));
     return r.locked ? [] : [{ r, i, compatible }];
   }).sort((a, b) => a.compatible.length - b.compatible.length);
   for (const { r, i, compatible } of open) {
     if (models[i] !== model) atFrame(i, "Для Auto нужен Crimson Oath v0.3.");
     const fresh = compatible.filter(p => !used.has(p.id));
-    const options = fresh.length ? fresh : s.repeats ? compatible : [];
+    const permitted = fresh.length ? fresh : s.repeats ? compatible : [];
+    // Never change a lock or relax a brief to vary the previous collection.
+    const alternatives=permitted.filter(p=>p.id!==previous[i]);
+    let options=alternatives.length ? alternatives : permitted;
+    // Break short cycles even when every pose from a small pool must be used.
+    for (const order of recentOrders) {
+      const novel=options.filter(p=>p.id!==order[i]);
+      if(novel.length)options=novel;
+    }
     if (!options.length) atFrame(i, "Недостаточно поз. Доступно " + compatible.length + ". Выберите Manual или Free" + (compatible.length ? " либо разрешите повторы." : "."));
     const rank = (p: Pose, v: View) => {
       const similar=s.trial ? Math.max(0,...picked.map(item=>projectionSimilarity(v,item.v))) : 0;
@@ -251,7 +287,12 @@ function allocate(pack: Catalog,s: Control,models:readonly string[],theme:string
       const soft=s.trial ? contextScore(p,theme)+Number(favorites.includes(p.id))*.3 + Number(confirmed)*.45
         + rank(p,v)*.5 - picked.filter(item=>item.p.id===p.id).length*2
         - Number(picked.at(-1)?.p.id===p.id)*3 : 0;
+      const last=pack.poses.find(q=>q.id===previous[i]);
+      const gesture=last?.hands && p.hands===last.hands ? .55 : 0;
+      const lastView=last?.views.find(x=>x.id===last.recommended);
+      const similar=lastView ? projectionSimilarity(v,lastView) : 0;
       return soft + tie(s.seed + ":" + i + ":" + p.id) - recent.length * 1.4
+        - gesture - similar*.65 - Number(last?.category===p.category)*.45
         - ([...used].some(id=>relatedPose(p.id,id)) ? 4 : 0)
         - history.slice(0,4).filter(h=>h.pose!==p.id && relatedPose(p.id,h.pose)).length * .6
         - history.slice(0, 8).filter(h => h.family === p.category).length * .45

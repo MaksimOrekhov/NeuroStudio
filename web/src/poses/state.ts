@@ -1,6 +1,6 @@
 import { computed, reactive, ref, watch, shallowRef } from "vue";
 import { resolveComposition } from "../../../src/composition";
-import { seriesMode, migrateOrigins, algorithm, candidates, checkControl, selectSeries, type Control, type RecentPose } from "./control";
+import { seriesMode, migrateOrigins, algorithm, candidates, checkControl, selectSeries, selectionReport, type Control, type RecentPose } from "./control";
 import { quality, app, order, form, go, guardPoseEditor, assigned, ui, toast } from "../store";
 import {
   blank,
@@ -321,6 +321,7 @@ export function replace(c: Choice) {
 }
 export const notice=ref("");
 const history=ref<RecentPose[]>([]);
+let historyRequest=0;
 watch(()=>app.status?.features?.refined?6:app.status?.features?.catalog?5:4,async on=>{
   if(on && pack.value.version!==on){
     if(loading.value)await new Promise<void>(done=>{const off=watch(loading,v=>{if(!v){off();done();}});});
@@ -328,13 +329,15 @@ watch(()=>app.status?.features?.refined?6:app.status?.features?.catalog?5:4,asyn
   }
 });
 watch([enabled,()=>app.status?.run.status],async ([on])=>{
+  const requestId=++historyRequest;
   if(!on) return;
   if(app.status?.run.status==="planning" || app.status?.run.status==="generating") return;
   if(!pack.value.id) void fetchPack();
   try {
     const res=await fetch("/api/poses/history");
-    if(res.ok) history.value=await res.json();
-  } catch { history.value=[]; }
+    const rows=res.ok ? await res.json() : [];
+    if(requestId===historyRequest) history.value=Array.isArray(rows)?rows:[];
+  } catch { if(requestId===historyRequest) history.value=[]; }
 },{immediate:true});
 const confirmed=ref("");
 const stamp=computed(()=>saved.draft.generation+"-"+form.frames);
@@ -353,6 +356,11 @@ export const activeMode=computed(()=>saved.manual?request(saved.draft,form.frame
 export const editorMode=computed(()=>seriesMode(scenes.value.slice(0,form.frames)));
 export const modeLabel={manual:"Manual",auto:"Auto 3D",mixed:"Mixed",free:"Free"};
 export const available=computed(()=>candidates(pack.value,request(draft.value,draft.value.count)).length);
+export const report=computed(()=>{
+  const n=Math.min(draft.value.count,form.frames);
+  try {return selectionReport(pack.value,request(draft.value,n),resolveComposition(form,n),history.value);}
+  catch {return undefined;}
+});
 export function fill(){
   notice.value="";
   const d=draft.value;

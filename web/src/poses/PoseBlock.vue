@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { studio, saved, manualCount, clearSeries, openSeries, setFree, target } from "./state";
 import { form,app,quality } from "../store";
-import { trial, activeMode, enabled, available, fill, launch, mismatch, usePrefix, notice } from "./state";
+import { trial, activeMode, enabled, available, fill, launch, mismatch, usePrefix, notice, report } from "./state";
 import { profiles } from "./core";
 const total = computed(() => saved.draft.scenes.filter(s => s.choice).length);
 const mode = computed(() =>
@@ -25,12 +25,19 @@ const mode = computed(() =>
     <label v-if="trial && !launch.control && app.status?.features?.premium && (target==='mobile'||target==='desktop')"><input type="checkbox" v-model="quality.premium">Premium ×2 для подбора обоев</label>
     <button class="btn ps-auto" type="button" :disabled="studio.conflict || saved.draft.scenes.slice(0,Math.min(form.frames,saved.draft.count)).every(r=>r.locked)" :aria-pressed="activeMode==='auto' || activeMode==='mixed'" @click="fill">{{activeMode==='mixed' || (activeMode==='free' && saved.draft.scenes.slice(0,Math.min(form.frames,saved.draft.count)).some(r=>r.locked))?'Mixed':'Auto 3D'}} · {{available}}</button>
     <details><summary>Параметры</summary>
+      <small v-if="report && (trial || activeMode==='auto' || activeMode==='mixed')">
+        {{trial?'Исследовательский':'Строгий'}} Auto · {{ profiles[target].name }}.
+        Ракурсов {{ report.total }}, для формата {{ report.supported }}, готовы по геометрии {{ report.ready }}.
+        Поз в подборе {{ report.pool }}. Без закреплённых по кадрам {{ report.counts.join(' / ') || '—' }}.
+        {{ report.previous.length ? 'Учтена прошлая серия этого формата.' : 'Нет истории этого формата.' }}
+      </small>
       <select aria-label="Метод управления" :value="saved.method||'recommended'" @change="saved.method=($event.target as HTMLSelectElement).value as typeof saved.method">
         <option value="recommended">Рекомендуемый · RGB</option><option value="rgb">RGB</option><option value="outline">Outline</option>
       </select>
       <label><input type="checkbox" v-model="saved.repeats"> Разрешить повторы</label>
       <button v-if="total" type="button" class="btn" @click="clearSeries">Очистить серию</button>
     </details>
+    <small v-if="trial && report?.limited && report.unique>0">Мало вариантов для разнообразия. Без закреплённых доступно {{report.unique}} поз на {{report.counts.length}} кадр(а). Возможен тот же набор в другом порядке.</small>
     <small role="status">{{notice || launch.error || launch.warning || (launch.control ? profiles[target][app.status?.features?.wallpapers && !(app.status.features.premium && quality.premium) && form.resolutionProfile!=="standard"?"output":"control"].join(" × ")+" · "+launch.control.mode : "Free · черновик сохранится")}}</small>
     <button v-if="mismatch && form.frames<saved.draft.count" class="btn" type="button" @click="usePrefix">Взять первые {{form.frames}} · остальные сохранить</button>
     <button v-if="mismatch && saved.draft.count<=4" class="btn" type="button" @click="form.frames=saved.draft.count">Установить число кадров серии · {{saved.draft.count}}</button>
