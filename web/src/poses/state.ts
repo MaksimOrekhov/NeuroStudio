@@ -385,6 +385,8 @@ export function fill(){
   } catch(e) {notice.value=(e as Error).message; }
 }
 export const launch=computed<{error?:string;control?:Control;warning?:string}>(()=>{
+  if (!saved.manual && notice.value && !studio.work && !order.active && form.contentMode!=="scenery")
+    return {error:notice.value};
   if (!saved.manual || order.active || form.contentMode==="scenery") return {};
   if (!enabled.value) return {error:"Только примерка"};
   if(studio.conflict) return {error:"Обновите страницу для сверки черновика."};

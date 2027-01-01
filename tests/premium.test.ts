@@ -192,7 +192,7 @@ test("no partial group on invalid final slot at sizes 1/4/16/64",async()=>{
 
 import {mkdir} from "node:fs/promises";
 import type {TestContext} from "node:test";
-import {selection} from "../server/premium.ts";
+import {selection,verifiedRetryChoice} from "../server/premium.ts";
 import {pending} from "../server/premiumGroups.ts";
 
 
@@ -226,6 +226,11 @@ test("Premium after recovery verifies the passing attempt and keeps it separate"
  await run();await run();
  assert.equal(f.state.submits,1);
  assert.deepEqual((await inspect(f.root,f.id,retry)).verifiedOutput,f.first);
+ await prefer(f.root,f.id,f.file,"retry-1");
+ assert.deepEqual((await verifiedRetryChoice(f.root,f.id,f.file,"retry-1")).bytes,bytes);
+ await prefer(f.root,f.id,f.file,"retry-1-balanced");
+ assert.deepEqual((await verifiedRetryChoice(f.root,f.id,f.file,"retry-1-balanced")).bytes,f.first);
+ await assert.rejects(verifiedRetryChoice(f.root,f.id,f.file,"retry-1"));
  assert.equal(existsSync(f.png),false);
  assert.deepEqual(await readFile(f.src),f.original);
  await writeFile(join(f.folder,retry),f.original);
