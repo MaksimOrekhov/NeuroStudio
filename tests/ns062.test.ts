@@ -219,6 +219,9 @@ test("Generation accepts default staging and ambiguous cast through graph valida
     f.positive += ", holding her skirt, three adult women";
   }
   const opts = {models, brief:"", requireIntent:true, generation:true};
+  for (const brief of ["one heroine","single woman","один персонаж","одна модель","одна и та же героиня"]) {
+    assert.throws(()=>validatePlan(p,{...opts,brief}),/trait=cast/,brief);
+  }
   const [plan] = validateBatch({collections:[p]},1,opts);
   const snapshot = frameSnapshot(plan,1)!;
   const {checkArtwork} = await import("../src/collection.ts");

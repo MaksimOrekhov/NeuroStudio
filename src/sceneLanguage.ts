@@ -168,7 +168,7 @@ function readScope(text: string, modern: boolean) {
   const apart = alternating || separate.test(yes) || excludedTogether;
   const together = !apart && (pair.test(yes) || gaze === "mutual" ||
     identities.every(k => cues[k][0].test(yes)) && /вместе|у одного|за одним|together/i.test(yes));
-  const solo = pair.test(no) || /одна (?:взрослая )?(?:героин|девуш|женщин)|\b(?:solo|one (?:adult )?woman|alone)\b/i.test(yes);
+  const solo = pair.test(no) || /одна (?:и та же )?(?:взрослая )?(?:героин|девуш|женщин|модель)|один (?:и тот же )?персонаж|\b(?:solo|(?:one|single|same) (?:adult )?(?:woman|heroine|character)|alone)\b/i.test(yes);
   const continuous = /одн[ау] и т[ау] же|одной и той же|same (?:woman|heroine)|трансформац|transformation/i.test(yes);
   const excludeViewer = cues.away[0].test(text) && (gaze === "away" || gaze === "no-contact");
   const required = (Object.keys(cues) as Cue[]).filter(k =>
