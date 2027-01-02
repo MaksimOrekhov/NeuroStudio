@@ -1,3 +1,4 @@
+import { publishingPremium } from "./desktopProtocol.ts";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
 import type { Readable } from "node:stream";
@@ -22,6 +23,8 @@ type Command = {
   action: "list" | "save" | "delete" | "review" | "confirm" | "publish" | "preview" | "dismiss";
   draft: DesktopDraft;
   reviewId?: string;
+  base?: string;
+  catalogSha256?: string;
   rights?: boolean;
   publicOnly?: boolean;
 };
@@ -186,7 +189,12 @@ export function desktopDraftRoutes(
         for (const [id, s] of sessions) if (s.expires <= Date.now()) discard(id);
         const previous = sessions.get(d.id);
         const publish = action === "publish";
-        requireState(!publish || !d.works.some(w=>w.version && w.version!=="original"),"Premium QHD доступен только для проверки.");
+        if (publish && d.works.some(w => w.version && w.version !== "original")) {
+          const result = previous?.site?.result;
+          requireState(publishingPremium() && result?.mode === "publish" && result.dryRun === false,
+            "Premium QHD доступен только для проверки.");
+          requireState(req.body.base === result.base && req.body.catalogSha256 === result.catalogSha256);
+        }
         const confirm = action === "confirm" || publish;
         if (publish)
           requireState(previous?.site?.alive(), "Предпросмотр недоступен. Повторите проверку на сайте.");

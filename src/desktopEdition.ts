@@ -4,7 +4,7 @@ export const desktopBlock =
   "Для публикации нужен предпросмотр сайта с поддержкой Desktop v1. ZIP можно скачать отдельно.";
 export type ProtectedArea = { x: number; y: number; width: number; height: number };
 export const premiumBlock =
-  "Сайт пока не поддерживает публикацию Premium QHD. Вы можете сохранить черновик, скачать локальный ZIP или выбрать доступный Native QHD.";
+  "Сайт не подтвердил выбранный режим Premium QHD. Вы можете сохранить черновик, скачать локальный ZIP или выбрать доступный Native QHD.";
 export type FieldOrigin = {
   source: "local" | "vision" | "manual" | "unknown";
   locked?: boolean;
@@ -110,6 +110,8 @@ export interface PixelProof {
   publicSha256: string;
 }
 export interface DesktopAssignment {
+  mode?: "publish";
+  dryRun?: boolean;
   orientation: "desktop";
   desktopVersion: 1 | 2;
   base: string;

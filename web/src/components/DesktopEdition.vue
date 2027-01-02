@@ -9,7 +9,7 @@ import {
   setLock,
   desktopSuggestions,
 } from "../desktopSuggestions";
-import { premiumBlock } from "../../../src/desktopEdition";
+
 import { refreshPublishing } from "../publishingConnection";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import {
@@ -212,6 +212,8 @@ async function request(action: string) {
       action,
       draft: draft.value,
       reviewId: review.value?.reviewId,
+      base: review.value?.site?.base,
+      catalogSha256: review.value?.site?.catalogSha256,
       rights: rights.value,
       publicOnly: rights.value,
     }),
@@ -462,7 +464,7 @@ function open() {
               {{ draft.works.findIndex((w) => frameKey(w) === draft.cover) + 1 }}</small
             >
             <small v-if="work.suggestions?.note">{{ work.suggestions.note }}</small>
-            <small v-if="premium">{{ premiumBlock }}</small>
+            <small v-if="premium">Premium QHD · режим определит проверка сайта</small>
           </template>
           <label
             >Название выпуска · {{ label(draft, "title")
@@ -627,6 +629,7 @@ function open() {
             {{ review.base.slice(0, 8) }}</small
           >
           <template v-if="review.site">
+            <strong v-if="premium">{{ review.site.dryRun ? "Пробная проверка" : "Публикация Premium QHD v2" }}</strong>
             <a
               class="btn primary"
               target="_blank"
@@ -665,7 +668,7 @@ function open() {
             <summary>Файлы и SHA-256</summary>
             <pre>{{ JSON.stringify(review, null, 2) }}</pre>
           </details>
-          <label
+          <label v-if="!review.site?.dryRun"
             ><input v-model="rights" type="checkbox" />
             {{
               review.site
@@ -679,14 +682,14 @@ function open() {
       <footer>
         <small role="status">{{
           message ||
-          (premium && premiumBlock) ||
+          (review?.site?.dryRun && "Пробная проверка Premium · публикация отключена") ||
           (busy ? "Обработка…" : review?.site ? "Проверьте работы и разрешения на сайте" : desktopBlock)
         }}</small>
         <button v-if="busy" @click="cancel">Отменить</button>
         <template v-else-if="review">
           <button @click="invalidate">К правкам</button>
           <button
-            v-if="review.site && !premium"
+            v-if="review.site && (!premium || review.site.mode === 'publish')"
             class="btn primary"
             :disabled="!rights"
             @click="run('publish')"

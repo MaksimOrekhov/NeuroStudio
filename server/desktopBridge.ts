@@ -1,3 +1,4 @@
+import { publishingPremium } from "./desktopProtocol.ts";
 import { gitBlob } from "./publicationSnapshot.ts";
 export { gitBlob } from "./publicationSnapshot.ts";
 import { realpath, readFile, writeFile, mkdtemp, rm, lstat } from "node:fs/promises";
@@ -235,9 +236,10 @@ export class DesktopBridge {
     s: AbortSignal,
     guard: () => Promise<void>,
     send: (tree: string, proof: DesktopProof) => Promise<void>,
+    beforeActivate?: () => void,
   ) {
     const checked=await this.check(j,s);
-    requireMatch(checked.edition.version===1);
+    requireMatch(checked.edition.version === 1 || (publishingPremium() && j.desktop!.result.mode === "publish" && j.desktop!.result.dryRun === false));
     const session = await this.open(j.approval.base, checked, s);
     try {
       const { result, tree, existing } = session;
@@ -245,6 +247,12 @@ export class DesktopBridge {
       await session.validate();
       await this.check(j, s);
       await guard();
+      if (checked.edition.version === 2) {
+        requireMatch(beforeActivate);
+        await session.validate();
+        s.throwIfAborted();
+        beforeActivate();
+      }
       const { state, ...actual } = (
         await session.cli("activate", { base: result.base, approval: "APPROVE-" + result.reviewId })
       ).data;

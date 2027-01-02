@@ -30,6 +30,13 @@ export const premiumDiscovery = {
   methods: ["diffusion-premium", ...discovery.methods],
   operations: discovery.operations.filter((op) => op !== "activate"),
 };
+const publishProtocol = {
+  ...premiumProtocol, dryRun: false, mode: "publish", publication: "desktop.premiumQhd.publish.v1",
+};
+export const publishDiscovery = { ...premiumDiscovery, ...publishProtocol, operations: discovery.operations };
+export const publishingPremium = () => process.env.NEUROSTUDIO_PREMIUM_PUBLISH === "1";
+const capabilities = () => publishingPremium() ? publishDiscovery : premiumDiscovery;
+
 export const request = (operation: string, fields = {}) =>
   JSON.stringify({ version: 1, ...protocol, operation, ...fields });
 export const serialize = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
@@ -95,15 +102,17 @@ export function response(raw: string, version: 1 | 2 = 1) {
     reply.error == null &&
       reply.data?.orientation === "desktop" &&
       reply.data.desktopVersion === version &&
-      (version === 1 || (reply.data.dryRun === true && reply.data.capability === premiumProtocol.capability)),
+      (version === 1 || (reply.data.dryRun === !publishingPremium() && reply.data.capability === premiumProtocol.capability &&
+        (publishingPremium() ? reply.data.mode === "publish" && reply.data.publication === publishProtocol.publication
+          : reply.data.mode === undefined && reply.data.publication === undefined))),
     version === 2 ? premiumBlock : update,
   );
   return reply.data;
 }
 export function checkDesktop(data: unknown, version: 1 | 2 = 1) {
   if (version === 2) {
-    requireMatch(same(data, premiumDiscovery), premiumBlock);
-    return premiumDiscovery;
+    requireMatch(same(data, capabilities()), premiumBlock);
+    return capabilities();
   }
   requireMatch(same(data, discovery), update);
   return discovery;
@@ -121,8 +130,9 @@ export async function desktopCommand(
   signal.throwIfAborted();
   const env: NodeJS.ProcessEnv = {};
   if (version === 2) {
-    requireMatch(premiumDiscovery.operations.includes(operation), premiumBlock);
-    if (process.env.NDV_DESKTOP_PREMIUM_DRY_RUN === "1") env.NDV_DESKTOP_PREMIUM_DRY_RUN = "1";
+    requireMatch(capabilities().operations.includes(operation), premiumBlock);
+    if (publishingPremium()) env.NDV_DESKTOP_PREMIUM_PUBLISH = "1";
+    else env.NDV_DESKTOP_PREMIUM_DRY_RUN = "1";
   }
   for (const key of [
     "PATH",
@@ -157,7 +167,7 @@ export async function desktopCommand(
       });
       child.once("error", reject);
       child.once("close", () => reject(new Stop("CLI остановлен. Повторите проверку.")));
-      child.stdin.on("error", () => {}).end(request(operation, { ...fields, desktopVersion: version }));
+      child.stdin.on("error", () => {}).end(request(operation, { ...fields, desktopVersion: version, ...(version === 2 && publishingPremium() ? {mode:"publish"} : {}) }));
     });
     const data = response(raw, version);
     if (operation !== "review") requireMatch((await closed) === 0);
@@ -185,7 +195,9 @@ export function verifyAssignment(
 ) {
   const local: DesktopEdition = JSON.parse(manifest);
   const entry = actual.entry;
-  const negotiated = local.version === 2 ? premiumProtocol : protocol;
+  const publish = local.version === 2 && publishingPremium();
+  const negotiated = publish ? publishProtocol : local.version === 2 ? premiumProtocol : protocol;
+  if (publish) Object.assign(local, {publication:publishProtocol.publication});
   if (local.version === 2) for (const w of local.works) delete w.proof;
   const slug = /^desktop-[a-f0-9]{20}$/;
   requireMatch(
