@@ -398,7 +398,8 @@ const store = {
   },
 };
 
-export const quality = reactive({afterPass:false,recovery:"off",attempts:1,budget:2,profile:store.get('premium-profile')||'balanced',policy:store.get('premium-policy')||'skip',premium:store.get("premium-v1")==="1"});
+export const quality = reactive({scenery:store.get("scenery-pass") || "native",afterPass:false,recovery:"off",attempts:1,budget:2,profile:store.get('premium-profile')||'balanced',policy:store.get('premium-policy')||'skip',premium:store.get("premium-v1")==="1"});
+watch(()=>quality.scenery,v=>store.set("scenery-pass",v));
 watch(()=>quality.profile,v=>store.set('premium-profile',v));
 watch(()=>quality.policy,v=>store.set('premium-policy',v));
 watch(()=>quality.premium,on=>store.set("premium-v1",on?"1":"0"));
@@ -574,6 +575,9 @@ const classicDirector = computed(() => app.status?.director === "classic");
 export function generationRequest() {
   return {
     ...buildStartRequest(form, order.active ? order : undefined),
+    ...(app.status?.features?.premium && !order.active && form.contentMode === "scenery" &&
+        form.resolutionProfile === "desktop" && ["gentle","balanced"].includes(quality.scenery)
+      ? {premium:true, enhancement:{profile:quality.scenery,policy:"always"}} : {}),
     ...(classicDirector.value && form.contentMode !== "scenery" ? {} : { planningMode: planner.mode, creativeMemory: planner.memory,
       ...(form.contentMode === "scenery" ? {} : { artDirection: planner.artDirection }),
       ...(planner.mode === "enhanced" ? { referenceLibrary: planner.referenceLibrary } : {}),

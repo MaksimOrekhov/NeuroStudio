@@ -223,7 +223,10 @@ function prepareSettings(
       composition=stagedComposition(poseControl,composition,scenes.resolved);
     } catch(e) {throw new RunError("INVALID_GENERATION_SETTINGS",(e as Error).message,400);}
   }
-  if(premium && (!qualityEnabled()||!poseControl))throw new RunError("INVALID_GENERATION_SETTINGS","Premium требует совместимого первого прохода Pose Studio.",400);
+  const sceneryPremium = premium && contentMode === "scenery" && resolutionProfile === "desktop";
+  if (sceneryPremium && (!enhancement || !imageModels.models.every(m => m === "crimson-oath-v03")))
+    throw new RunError("INVALID_GENERATION_SETTINGS","Для Desktop Scenery Premium выберите Crimson Oath v0.3 для всех сцен и профиль Gentle или Balanced.",400);
+  if(premium && (!qualityEnabled()||(!poseControl && !sceneryPremium)))throw new RunError("INVALID_GENERATION_SETTINGS","Premium требует совместимого первого прохода Pose Studio.",400);
   if(premium&&enhancement){
     profileSettings(enhancement.profile);
     if(!["always","skip","defer","warn"].includes(enhancement.policy))throw Error("Проверьте политику Premium");
@@ -245,6 +248,11 @@ function noTaste(format: CollectionFormat): Awaited<ReturnType<typeof tasteConte
   return {enabled:false,built:false,reason:"disabled",format,selected:[],text:"",error:undefined};
 }
 
+function sceneryProfile(cfg: RunSettings) {
+  return cfg.contentMode === "scenery" && cfg.resolutionProfile === "desktop" && cfg.premium
+    ? cfg.enhancement?.profile : undefined;
+}
+
 function resolveRun(cfg: RunSettings, order: boolean, graph: Graph) {
   const {collectionFormat,theme,frames} = cfg;
   const director = order || cfg.contentMode === "scenery" ? "freedom" : directorMode();
@@ -252,9 +260,9 @@ function resolveRun(cfg: RunSettings, order: boolean, graph: Graph) {
   const requireReference = enhanced && cfg.requireReference === true;
   const scenes = cfg.contentMode === "scenery" ? undefined : compileScenes(theme ?? "", { count:frames, composition:cfg.composition, collectionFormat:order ? "same-heroine" : collectionFormat });
   const resolved = scenes && (cfg.composition || scenes.resolved.some(s => Object.keys(s).length)) ? scenes.resolved : null;
-  const baseGraph = cfg.poseControl ? poseBase(graph,cfg.poseControl.profile,cfg.poseControl.native) : withResolution(graph, cfg.resolutionProfile);
+  const baseGraph = cfg.poseControl ? poseBase(graph,cfg.poseControl.profile,cfg.poseControl.native) : withResolution(graph, cfg.resolutionProfile, !!sceneryProfile(cfg));
   const [width, height] = graphImageSize(baseGraph) ?? [];
-  const resolution = { ...(cfg.contentMode === "scenery" ? { contentMode:cfg.contentMode } : {}), resolutionProfile: cfg.resolutionProfile, width, height };
+  const resolution = { ...(sceneryProfile(cfg) ? {sceneryPremium:sceneryProfile(cfg)} : {}), ...(cfg.contentMode === "scenery" ? { contentMode:cfg.contentMode } : {}), resolutionProfile: cfg.resolutionProfile, width, height };
   const libraryEnabled = enhanced && (cfg.referenceLibrary !== false || (!scenes && requireReference));
   return { director, enhanced, requireReference, scenes, resolved, baseGraph, resolution, libraryEnabled };
 }
@@ -310,7 +318,7 @@ export class AutopilotRunner {
     const {settings,order,total} = prepareSettings(...args);
     const { collections: count, variations, poseSelection, depth, theme, collectionFormat } = settings;
     if (settings.resolutionProfile === "desktop") {
-      try { withResolution(this.deps.baseGraph, settings.resolutionProfile); }
+      try { withResolution(this.deps.baseGraph, settings.resolutionProfile, !!sceneryProfile(settings)); }
       catch (e) { throw new RunError("INVALID_GENERATION_SETTINGS", (e as Error).message, 400); }
     }
     if (this.deps.replaySeeds && (count!==1 || variations!==1))
@@ -371,6 +379,8 @@ export class AutopilotRunner {
         throw new RegenError("INVALID_REQUEST", (e as Error).message, 400);
       }
       const src = await loadSource(collectionsDir, id, frame, sourceVariant);
+      if (src.sceneryPremium && !qualityEnabled())
+        throw new RegenError("INVALID_REQUEST", "Для повтора этой локации включите Premium.", 400);
       try {
         await this.deps.client.systemStats();
       } catch (e) {
@@ -403,14 +413,19 @@ export class AutopilotRunner {
         collections: 1,
         frames: 1,
         variations: 1,
-        total: 1,
+        total: src.sceneryPremium ? 2 : 1,
         currentFrame: frame,
         regeneration: { collectionId: id, frame, variant: r.variant, sourceVariant },
         startedAt: new Date().toISOString(),
       };
       void runRegeneration({ r, client: this.deps.client, log })
-        .then(() => {
-          this.state = { ...this.state, status: "completed", done: 1, currentFrame: undefined, finishedAt: new Date().toISOString() };
+        .then(async record => {
+          if (src.sceneryPremium) {
+            this.state = { ...this.state, done: 1, title: "Premium ×2" };
+            await improve(this.deps.client, collectionsDir, id, [record.png!],
+              () => this.checkCancellation(), undefined, undefined, undefined, src.sceneryPremium);
+          }
+          this.state = { ...this.state, status: "completed", done: this.state.total, currentFrame: undefined, finishedAt: new Date().toISOString() };
         })
         .catch((e) => {
           this.state = { ...this.state, status: "failed", error: (e as Error).message, errorCode: runErrorCode(e), currentFrame: undefined, finishedAt: new Date().toISOString() };

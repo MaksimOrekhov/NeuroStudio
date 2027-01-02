@@ -58,8 +58,8 @@ function emptyLatent(graph: Graph) {
   return node?.class_type === "EmptyLatentImage" ? node : null;
 }
 
-export function withResolution(graph: Graph, profile: ResolutionProfile): Graph {
-  const { width, height } = resolutions[parseResolutionProfile(profile)];
+export function withResolution(graph: Graph, profile: ResolutionProfile, sceneryPremium = false): Graph {
+  const { width, height } = profile === "desktop" ? desktopTarget(undefined, sceneryPremium) : resolutions[parseResolutionProfile(profile)];
   // Standard uses the original selector, including on legacy workflow templates.
   if (profile === "standard") {
     const current = emptyLatent(graph)?.inputs;
@@ -73,22 +73,23 @@ export function withResolution(graph: Graph, profile: ResolutionProfile): Graph 
   if (!latent) throw new WorkflowError("Resolution requires EmptyLatentImage");
   // Set the active latent directly so selector rounding cannot change the canvas.
   Object.assign(latent.inputs, { width, height });
-  if (profile === "desktop") checkDesktopGraph(copy);
+  if (profile === "desktop") checkDesktopGraph(copy, undefined, sceneryPremium);
   return copy;
 }
 
 type DesktopPose = Pick<import("./poseControl.ts").Snapshot, "profile" | "size" | "native">;
-export function desktopTarget(pose?: DesktopPose) {
-  const size = pose && pose.profile === "desktop" && !pose.native
+export function desktopTarget(pose?: DesktopPose, sceneryPremium = false) {
+  if (pose && sceneryPremium) throw new WorkflowError("Scenery cannot use Pose Studio");
+  const size = sceneryPremium || pose && pose.profile === "desktop" && !pose.native
     ? {width:1280, height:720} : resolutions.desktop;
   if (pose && (pose.profile !== "desktop" || pose.size[0] !== size.width || pose.size[1] !== size.height))
     throw new WorkflowError("Desktop pose snapshot size mismatch");
   return size;
 }
 
-export function checkDesktopGraph(graph: Graph, pose?: DesktopPose) {
+export function checkDesktopGraph(graph: Graph, pose?: DesktopPose, sceneryPremium = false) {
   const latent = emptyLatent(graph)?.inputs;
-  const target = desktopTarget(pose);
+  const target = desktopTarget(pose, sceneryPremium);
   const output = graph[FIELDS.filenamePrefix.node];
   const decode = linkOf(output?.inputs.images);
   const decoder = decode && graph[decode[0]];

@@ -12,7 +12,7 @@ import GenerationSummary from "./GenerationSummary.vue";
 import { COLLECTION_CHOICES, FRAME_CHOICES, VARIATION_CHOICES } from "../models";
 import { nPlural, W } from "../ru";
 import {
-  app, cancelGeneration, canStart, comfyOk, form, go, loadCodex, missingCodexModel,
+  app, assigned, cancelGeneration, canStart, comfyOk, form, go, loadCodex, missingCodexModel,
   run, running, startGeneration, total, unverifiedEffort,
 } from "../store";
 import { profiles as poseProfiles } from "../poses/core";
@@ -27,6 +27,8 @@ const codexWarning = computed(() => {
   return "";
 });
 const scenery = computed(()=>form.contentMode === "scenery");
+const incompatible = computed(() => scenery.value && form.resolutionProfile === "desktop" &&
+  app.status?.features?.premium && quality.scenery !== "native" && assigned.value.some(m => m !== "crimson-oath-v03"));
 const posePreview = computed(() => !!launch.value.error);
 const classic = computed(() => !scenery.value && app.status?.director === "classic");
 const picker = ref<HTMLInputElement>();
@@ -94,7 +96,7 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
 <template>
   <div class="create">
     <h1>Создание</h1>
-    <form @submit.prevent="canStart && !posePreview && startGeneration(launch.control)">
+    <form @submit.prevent="canStart && !posePreview && !incompatible && startGeneration(launch.control)">
       <div class="row">
       <div class="modes">
         <button type="button" class="link" :aria-pressed="!order.active" @click="order.active = false">Autopilot</button>
@@ -191,6 +193,15 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
         </label>
       </div>
       <small>{{ order.active ? "Кадры и модель относятся к черновику заказа. Размер и варианты сохраняются и для Autopilot." : "Размер, кадры и варианты сохраняются. Тема, формат и число коллекций — до перезагрузки." }}</small>
+      <label v-if="scenery && form.resolutionProfile === 'desktop' && app.status?.features?.premium">
+        Desktop · качество
+        <select v-model="quality.scenery" aria-label="Качество локаций">
+          <option value="native">Native QHD · 2560×1440</option>
+          <option value="gentle">Premium Gentle · 1280×720 → 2560×1440</option>
+          <option value="balanced">Premium Balanced · 1280×720 → 2560×1440</option>
+        </select>
+        <small v-if="incompatible" role="alert">Выберите Crimson Oath v0.3 для всех сцен в настройках моделей или вернитесь к Native.</small>
+      </label>
       <PoseBlock v-if="!order.active && !scenery" />
       <label v-if="app.status?.features?.premium && launch.control && !order.active && !scenery">
         <select v-model="quality.premium"><option :value="false">Standard</option><option :value="true">Premium ×2 · Lanczos + Anima</option></select>
@@ -217,7 +228,7 @@ const runError = computed(() => run.value?.status === "failed" && !run.value.reg
         </template>
       </details>
       <GenerationSummary />
-      <button class="create-button" type="submit" :disabled="!canStart || posePreview">
+      <button class="create-button" type="submit" :disabled="!canStart || posePreview || incompatible">
         <span v-if="app.starting || running" class="spinner" />
         <svg v-else width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
           <path d="M10 4c1.2 6.2 2.8 7.8 9 9-6.2 1.2-7.8 2.8-9 9-1.2-6.2-2.8-7.8-9-9 6.2-1.2 7.8-2.8 9-9Z M19 2v6m-3-3h6"/>

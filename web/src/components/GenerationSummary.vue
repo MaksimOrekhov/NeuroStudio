@@ -40,7 +40,8 @@ const highlights = computed(() => {
   if (!p) return [];
   return [
     ...modelUsage(p.frames.map(f => f.model)).map(({model, scenes}) => model.name + " × " + scenes.length),
-    scenery.value && "Локации", modes[p.mode], p.direction && directions[p.direction],
+    scenery.value && "Локации",
+    scenery.value && generationRequest().premium && ("Premium " + quality.scenery + " · 1280×720 → 2560×1440"), modes[p.mode], p.direction && directions[p.direction],
     p.mode === "enhanced" && !p.library && "Без библиотеки Anima",
     p.requireReference && "Skills обязательны",
     p.memory === "off" && "Без памяти",
@@ -73,7 +74,7 @@ function changeFrame(index: number) {
     <button v-if="failed" type="button" class="link" @click="revision++">Повторить проверку</button>
     <template v-if="preview">
       <p>{{ formula(preview.collections, preview.frames.length, preview.variations) }} · {{ formats[preview.format].name }}
-        <template v-if="preview.size"> · {{ sizeLabel(preview.size) }} пикс.</template>
+        <template v-if="preview.size"> · {{ sizeLabel(preview.size) }} пикс.<span v-if="scenery && generationRequest().premium"> → 2560×1440 · Premium {{ quality.scenery }}</span></template>
       </p>
       <p v-if="preview.explicitCast">Состав героинь из брифа имеет приоритет над форматом серии.</p>
       <p>Кадр — отдельная сцена. Варианты повторяют её с небольшими случайными различиями. {{ form.resolutionProfile === "wallpaper" ? "В обоях планировщик оставляет место для часов." : form.resolutionProfile === "desktop" ? "Планировщик учтёт значки слева и панель задач внизу, если в описании нет других пожеланий." : "" }}</p>
