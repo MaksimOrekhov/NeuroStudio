@@ -26,6 +26,7 @@ export interface PendingBest {
 }
 
 export interface ReleaseDraft {
+  contentMode?: "character" | "scenery";
   metadata?: import("./releaseMetadata").Metadata;
   coverSource?: "manual" | "vision" | "local";
   schema: 1;

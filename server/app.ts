@@ -29,6 +29,7 @@ import { planningHistory, type CollectionView, FeedbackError, ImageFeedbackError
 import { ExportError, planExport, zipStream } from "./export.ts";
 import { DesktopBridge } from "./desktopBridge.ts";
 import { DesktopStore } from "./desktopExport.ts";
+import { desktopMetadata } from "./desktopMetadata.ts";
 import { desktopRoutes } from "./desktopRoutes.ts";
 import { getThumbnail } from "./thumbs.ts";
 import { parseComposition } from "../src/composition.ts";
@@ -99,6 +100,7 @@ export function buildApp(d: AppDeps) {
 
   const bridge=d.desktopBridge ?? new DesktopBridge(new DesktopStore(d.collectionsDir),batchesDir,d.desktopMain);
   const publisher=draftRoutes(app,d.collectionsDir,batchesDir,d.publishingDir,d.releaseVision,undefined,d.publicationRemote,bridge);
+  desktopMetadata(app,bridge.store,batchesDir,d.publishingDir,d.releaseVision);
   desktopRoutes(app,bridge.store,()=>d.runner.active,{batches:batchesDir,main:d.desktopMain,bridge,publisher});
   publishing(app, d.publishingDir, undefined, undefined, d.desktopMain);
   app.get<{Params:{id:string}}>("/api/premium/:id",async(req,reply)=>{

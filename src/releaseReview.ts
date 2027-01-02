@@ -1,5 +1,5 @@
 import type { ReleaseDraft } from "./releaseDraft";
-import { choices, crop, effective, themeIssue, releaseFields, workFields, type Point } from "./releaseMetadata";
+import { choices, crop, effective, themeIssue, releaseFields, applicableFields, type Point } from "./releaseMetadata";
 
 export interface Review {
   base: string;
@@ -61,7 +61,7 @@ export function issues(d: ReleaseDraft) {
     out.push({ target: 0, field: "cover", message: "Выберите обложку" });
   for (const target of [0, ...d.picks.map((p) => p.frame)]) {
     const fields = target ? m?.works[target]?.fields : m?.fields;
-    for (const field of target ? workFields : releaseFields) {
+    for (const field of target ? applicableFields(d.contentMode) : releaseFields) {
       const v = effective(fields?.[field]),
         allowed = choices(c, field);
       if (field === "theme") {
@@ -74,8 +74,10 @@ export function issues(d: ReleaseDraft) {
       }
       if (!v?.length || (allowed && ![v].flat().every((item) => allowed.includes(String(item)))))
         out.push({ target, field, message: v?.length ? "Вне каталога" : "Заполните поле" });
+      else if(fields?.[field]?.stale) out.push({target,field,message:"Проверьте правку после замены кадра"});
     }
   }
+  if (d.contentMode==="scenery") out.push({target:0,field:"",message:"Сайт требует цвет волос для Mobile. Публикация локаций пока недоступна."});
   return out;
 }
 

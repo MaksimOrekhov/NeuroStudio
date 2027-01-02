@@ -90,11 +90,11 @@ export function wideFocus(w:Pick<WorkMeta,"width"|"height"|"subject">, proposed:
   return [adjust(w.width,rect.width,rect.x,0),adjust(w.height,rect.height,rect.y,1)];
 }
 
-export function warnings(w:WorkMeta,c?:Catalog) {
+export function warnings(w:WorkMeta,c?:Catalog,mode?:"character"|"scenery") {
   const list=new Set<string>();
   if(!w.subject || w.uncertain) list.add("Проверьте фокус вручную");
-  if(w.faces===0) list.add("Лицо не видно");
-  if(w.faces && w.faces>1) list.add("Несколько лиц");
+  if(mode!=="scenery" && w.faces===0) list.add("Лицо не видно");
+  if(mode!=="scenery" && w.faces && w.faces>1) list.add("Несколько лиц");
   if(w.cropRisk) list.add("Сложная композиция");
   const [x,y]=w.subject ?? w.center;
   for(const ratio of [...(c?.ratios ?? []).map(t=>9/t),16/9]) {
@@ -104,6 +104,7 @@ export function warnings(w:WorkMeta,c?:Catalog) {
     const u=(x*w.width-rect.x)/rect.width, v=(y*w.height-rect.y)/rect.height;
     if(Math.min(u,1-u,v,1-v)<.09) list.add(portrait?"Объект у края портретного кадра":"Объект у края альбомного кадра");
     if(portrait) {
+      if(v>.88) list.add("Объект близко к нижней панели навигации");
       const warning=clockWarning(w.regions,w.width,w.height,rect);
       if(warning)list.add(w.regions?.length ? "9:"+(Math.round(900/ratio)/100)+" · "+warning : warning);
     }

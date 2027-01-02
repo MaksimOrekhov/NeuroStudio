@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import { effective, themeIssue, themeList, type Catalog, type Field } from "../../../src/releaseMetadata";
 
-const props = defineProps<{ field?: Field; catalog: Catalog; locked: boolean }>();
+const props = defineProps<{ canAnalyze?:boolean; field?: Field; catalog: Catalog; locked: boolean }>();
 const emit = defineEmits<{ set: [keys: string[] | null]; accept: []; reject: []; refresh: [] }>();
 const selected = computed(() => themeList(effective(props.field)));
 const multi = computed(() => props.catalog.collectionThemes?.primaryFirst);
@@ -27,8 +27,8 @@ function move(index: number, to: number) {
   <div class="themes" role="group" aria-label="Темы выпуска" data-key="0theme" tabindex="-1">
     <div class="heading">
       <strong>Темы выпуска</strong>
-      <small v-if="field?.manual !== undefined">Вручную</small>
-      <button type="button" class="link" :disabled="locked" @click="emit('refresh')">Обновить Vision</button>
+      <small v-if="field?.manual !== undefined">{{field.accepted?"Принято":"Вручную"}}</small>
+      <button v-if="canAnalyze!==false" type="button" class="link" :disabled="locked" @click="emit('refresh')">Обновить Vision</button>
     </div>
     <div class="chips">
       <div

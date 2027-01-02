@@ -5,11 +5,12 @@ export interface VisionSelection {
   target:number;
   field:string;
   refresh:boolean;
+  onlyEmpty?:boolean;
 }
 
 // No selection exists until the dialog is shown. Returning to manual mode discards it.
 export function confirmedSelection(selection:VisionSelection | undefined, privacy:Privacy, agreed:boolean) {
-  if (!selection || (privacy!=="public" && !agreed)) return null;
+  if (!selection || privacy==="private" || (privacy!=="public" && !agreed)) return null;
   return { ...selection, consent:privacy==="public"?"selected":"sensitive" };
 }
 

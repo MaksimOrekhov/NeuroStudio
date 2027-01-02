@@ -169,7 +169,8 @@ test("NS-068B API preview, isolated start, CLI replay, two repeats and mobile pu
   await until(()=>!runner.active);
   assert.equal(runner.state.status,"completed",JSON.stringify(runner.state));
   const id=runner.state.collectionId!;
-  await assert.rejects(draftSources(collectionsDir,batchesDir,id),/локаций/);
+  const mobile=await draftSources(collectionsDir,batchesDir,id);
+  assert.equal((await mobile.initial()).contentMode,"scenery");
   const path=join(collectionsDir,id,"prompt-plan.json");
   const cli=spawnSync(process.execPath,["--import","tsx","scripts/autopilot.ts","--plan",path],{encoding:"utf8"});
   assert.equal(cli.status,0,cli.stderr);assert.match(cli.stdout,/Content: scenery/);

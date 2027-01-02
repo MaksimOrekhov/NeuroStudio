@@ -52,6 +52,7 @@ const actions = {
   date:["draftId","revision","publishedAt"], accept:["draftId","revision","target"],
   reorder:["draftId","revision","frame","index"],
   local:["draftId","revision"],
+  fill:["draftId","revision","target","field","consent","refresh"],
   vision:["draftId","revision","target","field","consent","refresh"],
   metadata:["draftId","revision","target","field","operation","value"],
   list: [], create:["collectionId"], open:["draftId"],
@@ -67,6 +68,7 @@ function command(input: unknown): Command {
   const cmd = input as Command;
   if (!cmd || typeof cmd.action !== "string" || !Object.hasOwn(actions,cmd.action)) throw invalid();
   const keys: string[] = actions[cmd.action];
+  if(cmd.action==="fill" && (cmd.field!=="" || cmd.target!==0 || cmd.refresh!==false)) throw invalid();
   if (Object.keys(cmd).length !== keys.length + 1 || !keys.every(key => Object.hasOwn(cmd,key)) ||
       (keys.includes("draftId") && (typeof cmd.draftId !== "string" || !/^[a-f0-9-]{36}$/.test(cmd.draftId))) ||
       (keys.includes("collectionId") && !validId(cmd.collectionId)) ||
@@ -92,7 +94,7 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
   signal:AbortSignal, vision:Vision, reviews:Reviews, publishingDir?:string) {
   const {draftId,revision,frame}=cmd
  const sending=cmd.action==="publish"
- const action=sending?"approve":cmd.action
+ const action=sending?"approve":cmd.action==="fill"?"vision":cmd.action
  if(sending&&(cmd.mode!=="manual"&&cmd.mode!=="auto"||cmd.rights!==true||cmd.publicOnly!==true))throw invalid()
   if (action === "list") return summaries(db);
   if (action === "delete") {
@@ -122,6 +124,7 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
 
   const source = await draftSources(dir,batches,draft.collectionId);
   const previous = JSON.stringify(draft.picks);
+  const priorLocal = action==="local" ? JSON.stringify(draft) : undefined;
   if(draftId&&lockedDrafts(db).has(draftId)){
    if(action==="open")return {draft,options:source.options,problems:await source.verify(draft.picks)}
    throw new DraftError("Выпуск в очереди. Сначала остановите отправку.",409)
@@ -201,7 +204,11 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
       await localAnalysis(draft,ctx);
     }
     else if (action === "metadata") editMetadata(draft,cmd);
-    else await analyzeVision(draft,cmd,ctx);
+    else {
+      const currentPrivacy=await source.currentPrivacy();
+      if(currentPrivacy!==draft.privacy) throw new DraftError("Доступ к коллекции изменился. Создайте новый черновик.",403);
+      await analyzeVision(draft,{...cmd,onlyEmpty:cmd.action==="fill"},ctx);
+    }
   } else if (action === "duplicate") {
     draft = { ...draft, draftId:randomUUID(), revision:1, createdAt:now, updatedAt:now };
   } else if (action !== "open") {
@@ -236,7 +243,7 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
       draft.pendingBest = draft.pendingBest.filter(p => p.frame !== frame);
   }
 
-  if (previous !== JSON.stringify(draft.picks)) invalidate(draft);
+  if (previous !== JSON.stringify(draft.picks)) invalidate(draft,JSON.parse(previous));
   const problems = await source.verify(draft.picks);
   if ((action === "vision" || approved) && Object.keys(problems).length)
     throw new DraftError("Исходники изменились во время анализа. Обновите черновик.",409);
@@ -251,6 +258,10 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
   signal.throwIfAborted();
   if(approved) reviews.assertPending(draft,approved.reviewId);
   const status = draft.pendingBest.length || Object.keys(problems).length ? "blocked" : draft.picks.length ? "draft" : "empty";
+  if(priorLocal && !draft.approval && draft.status===status && priorLocal===JSON.stringify(draft)) {
+    if(!db.prepare("SELECT id FROM drafts WHERE id=? AND revision=?").get(draftId,revision)) throw conflict();
+    return {draft,options:source.options,problems};
+  }
   if (action !== "open" || stale || draft.status !== status || (status !== "draft" && draft.approval !== null)) {
     draft.status = status;
     draft.approval = approved;
@@ -325,7 +336,7 @@ export function draftRoutes(app: FastifyInstance, dir: string, batches: string, 
         throw new DraftError("Сначала отмените выпуск в очереди.",409)
       const controller=new AbortController();
       reply.raw.once("close",()=>controller.abort());
-      if(cmd.action==="vision") {
+      if(cmd.action==="vision" || cmd.action==="fill") {
         if(analyzing.has(cmd.draftId)) throw new DraftError("Vision уже анализирует этот выпуск. Дождитесь окончания.",409);
         analyzing.add(cmd.draftId);
       }
@@ -346,7 +357,7 @@ export function draftRoutes(app: FastifyInstance, dir: string, batches: string, 
         throw e;
       }
       finally {
-        if(cmd.action==="vision") analyzing.delete(cmd.draftId);
+        if(cmd.action==="vision" || cmd.action==="fill") analyzing.delete(cmd.draftId);
         if(exclusive) checking.delete(cmd.draftId);
       }
     } catch (e) {

@@ -6,6 +6,10 @@ export interface ThemeAdvice {
   review: boolean;
 }
 export interface Field {
+  rejected?:boolean;
+  rejectedLocal?:boolean;
+  accepted?:boolean;
+  stale?:boolean;
   advice?: ThemeAdvice;
   staleVision?: boolean;
   suggestion?: Value;
@@ -17,6 +21,7 @@ export const effective = (field?: Field) => field?.manual ?? field?.vision ?? fi
 export const origin = (field?: Field) => field?.manual !== undefined ? "manual" : field?.vision !== undefined ? "vision" : "local";
 export const releaseFields = ["title","description","theme"];
 export const workFields = ["title","alt","tags","light","hair","portrait","landscape","palette"];
+export const applicableFields = (mode?:string) => mode==="scenery" ? workFields.filter(k=>k!=="hair") : workFields;
 export interface Catalog {
   themes:string[];
   themeDescriptions?: Record<string,string>;
@@ -68,6 +73,9 @@ export interface Metadata {
   contract: {version:1; sha:string; catalog:Catalog} | null;
   fields:Record<string,Field>;
   works:Record<number,WorkMeta>;
+  savedEdits?:Record<number,Record<string,Field>>;
+  localKey?:string;
+  localCover?:{frame:number;reason:string};
   recommended?:number;
   state:"local"|"partial"|"review"|"complete";
   stats:{at:string; ms:number; requests:number; tokens:number|null; cached:boolean};

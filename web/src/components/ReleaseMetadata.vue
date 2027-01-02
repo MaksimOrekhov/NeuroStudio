@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed,ref,watch,nextTick,onBeforeUnmount } from "vue";
 import type { DraftView } from "../../../src/releaseDraft";
-import { choices,effective,origin,releaseFields,workFields,previewEdge,chunkSize,type Value } from "../../../src/releaseMetadata";
+import { choices,effective,origin,releaseFields,applicableFields,previewEdge,chunkSize,type Value } from "../../../src/releaseMetadata";
 import ReleaseThemes from "./ReleaseThemes.vue";
 import ReleaseCanvas from "./ReleaseCanvas.vue";
 import {imageUrl} from "../api";
@@ -51,6 +51,7 @@ function sort(e:KeyboardEvent,frame:number,i:number,direction:number){
   if(d.value.picks[i+direction])command("move",{frame,direction});
 }
 const problems=computed(()=>issues(d.value));
+const firstProblem=computed(()=>problems.value.find(p=>p.field));
 const fieldsPanel=ref<HTMLElement>();
 function jump(target:number,key:string){
   if(target)frame.value=target;
@@ -61,6 +62,7 @@ const labels:Record<string,string>={date:"Дата",cover:"Обложка",title
 const states={local:"Локальный анализ готов",partial:"Заполнено частично",review:"Нужна проверка",complete:"Анализ завершён"};
 const sources={manual:"Вручную",vision:"Vision",local:"Локально"};
 const consent=ref<VisionSelection>();
+const canAnalyze=computed(()=>!!catalog.value && d.value.privacy!=="private");
 const sensitive=computed(()=>d.value.privacy!=="public");
 const agreed=ref(false);
 const selected=computed(()=>d.value.picks.filter(p=>!consent.value?.target || p.frame===consent.value.target));
@@ -68,13 +70,14 @@ const send=()=>{
   if(locked.value)return;
   const command=confirmedSelection(consent.value,d.value.privacy,agreed.value);
   if (!command) return;
-  emit("edit","vision",command);
+  const {onlyEmpty,...params}=command;
+  emit("edit",onlyEmpty?"fill":"vision",params);
   consent.value=undefined;
 };
-function ask(target=0,field="",refresh=true) {
+function ask(target=0,field="",refresh=true,onlyEmpty=false) {
   if(locked.value)return;
   agreed.value=false;
-  consent.value={target,field,refresh};
+  if(canAnalyze.value) consent.value={target,field,refresh,onlyEmpty};
 }
 if(catalog.value && m.value.state==="local") ask(0,"",false);
 watch(locked,v=>{if(v)drag.value=0;},{flush:"sync"});
@@ -102,7 +105,7 @@ onBeforeUnmount(()=>{window.removeEventListener("beforeunload",guard);emit("edit
 watch(()=>d.value.revision,()=>{editing.value=undefined;});
 const sections=computed(()=>[
   {name:"Выпуск",target:0,keys:catalog.value ? releaseFields.filter(k=>k!=="theme") : releaseFields,fields:m.value.fields},
-  {name:"Сцена "+frame.value,target:frame.value,keys:workFields,fields:work.value.fields},
+  {name:"Сцена "+frame.value,target:frame.value,keys:applicableFields(d.value.contentMode),fields:work.value.fields},
 ]);
 </script>
 <template>
@@ -118,10 +121,10 @@ const sections=computed(()=>[
           <span>{{ p.frame }} · В{{ p.variant }}</span>
         </div>
       </div>
-      <label v-if="sensitive"><input type="checkbox" v-model="agreed" /> Подтверждаю отправку выбранных кадров {{ d.privacy==="private" ? "приватной коллекции" : "коллекции неизвестного происхождения" }} в OpenAI</label>
+      <label v-if="sensitive"><input type="checkbox" v-model="agreed" /> Подтверждаю, что выбранные кадры не относятся к частному заказу и разрешены к передаче в OpenAI</label>
       <div class="row">
         <button class="btn primary" :disabled="sensitive && !agreed" @click="send">Передать в Vision</button>
-        <button class="btn" @click="consent=undefined">Заполнить вручную</button>
+        <button class="btn" @click="consent=undefined">Оставить локальные предложения</button>
       </div>
       <small>Это подготовка локального черновика. Публикации не будет.</small>
     </div>
@@ -134,7 +137,9 @@ const sections=computed(()=>[
         <button class="link" :disabled="locked" @click="!locked && emit('replace',frame)">Заменить кадр</button>
         <button class="link" :disabled="locked || d.cover===frame" @click="command('cover',{frame})">{{d.cover===frame?'★ Обложка':'☆ На обложку'}}</button>
         <b v-if="d.approval">✓ Выпуск подтверждён локально</b>
-        <button v-else class="btn primary sm" :disabled="locked" @click="problems.length?jump(problems[0].target,problems[0].field):command('review',{})">{{problems.length?'Проверить поля · '+problems.length:'Предпросмотр выпуска'}}</button>
+        <button v-else-if="firstProblem" class="btn primary sm" :disabled="locked" @click="jump(firstProblem.target,firstProblem.field)">Проверить поля · {{problems.filter(p=>p.field).length}}</button>
+        <small v-else-if="problems.length">Предпросмотр пока недоступен</small>
+        <button v-else class="btn primary sm" :disabled="locked" @click="command('review',{})">Предпросмотр выпуска</button>
       </div>
       <aside v-if="rail">
         <button v-for="(p,i) in d.picks" :key="p.frame" class="tile" :aria-label="'Кадр '+(i+1)" :aria-pressed="frame===p.frame"
@@ -156,22 +161,29 @@ const sections=computed(()=>[
         <div class="row"><i v-for="color in [...work.dominant,...work.accents]" :key="color" class="swatch" :title="color" :style="{background:color}"/><small>{{work.width}} × {{work.height}}</small></div>
         <details v-if="problems.length"><summary>Обязательные поля · {{problems.length}}</summary>
           <button v-for="e in problems" :key="e.target+e.field" class="issue link" :disabled="locked" @click="jump(e.target,e.field)">
-            {{e.target?'Кадр '+e.target:'Выпуск'}} · {{labels[e.field]}} · {{e.message}}
+            {{e.target?'Кадр '+e.target:'Выпуск'}} {{e.field?" · "+labels[e.field]:""}} · {{e.message}}
           </button>
         </details>
         <label class="row">Дата выпуска <input type="date" data-key="0date" :disabled="locked" :value="d.publishedAt" @change="command('date',{publishedAt:($event.target as HTMLInputElement).value})"></label>
-        <div class="row" v-if="catalog">
-          <button class="link" :disabled="locked" @click="ask(frame)">Повторить анализ сцены {{frame}}</button>
-          <button v-if="Object.values(work.fields).some(f=>f.vision && f.manual===undefined)" class="link" :disabled="locked" @click="command('accept',{target:frame})">Принять для кадра</button>
-          <button v-if="[m.fields,...Object.values(m.works).map(w=>w.fields)].some(group=>Object.values(group).some(f=>f.vision && f.manual===undefined))" class="link" :disabled="locked" @click="command('accept',{target:0})">Принять всё без замены правок</button>
+        <p v-if="d.contentMode==='scenery'" class="note warn">Локации можно подготовить локально. Публикация недоступна, пока сайт требует цвет волос.</p>
+        <p v-if="d.privacy==='private'" class="note">Частная коллекция. Доступны локальные предложения и ручное заполнение.</p>
+        <div class="row">
+          <button v-if="canAnalyze" class="link" :disabled="locked" @click="ask(frame)">Обновить работу {{frame}}</button>
+          <button v-if="Object.values(work.fields).some(f=>(f.vision??f.local)?.length && f.manual===undefined)" class="link" :disabled="locked" @click="command('accept',{target:frame})">Принять для кадра</button>
+          <button v-if="[m.fields,...Object.values(m.works).map(w=>w.fields)].some(group=>Object.values(group).some(f=>(f.vision??f.local)?.length && f.manual===undefined))" class="link" :disabled="locked" @click="command('accept',{target:0})">Принять всё без замены правок</button>
         </div>
         <div class="row">
           <h3>{{ states[m.state] }}</h3>
-          <button v-if="catalog" class="btn sm" :disabled="locked" @click="ask(0,'',false)">Анализ Vision</button>
-          <button v-if="catalog && m.state!=='local'" class="link" :disabled="locked" @click="ask()">Повторить заново</button>
+          <button v-if="canAnalyze" class="btn sm" :disabled="locked" @click="ask(0,'',false)">Заполнить автоматически</button>
+          <button v-if="canAnalyze && firstProblem" class="link" :disabled="locked" @click="ask(0,'',false,true)">Заполнить пустые поля</button>
+          <button v-if="canAnalyze && m.state!=='local'" class="link" :disabled="locked" @click="ask()">Повторить заново</button>
         </div>
         <p v-if="!catalog" class="note warn">Нет проверенного каталога. Заполните поля вручную и проверьте подключение к сайту перед публикацией.</p>
         <p v-if="m.error" role="alert" class="note warn">{{ m.error }}</p>
+        <div v-if="m.localCover && !m.recommended" class="row">
+          <small>Локальная обложка · сцена {{ m.localCover.frame }} · {{ m.localCover.reason }}</small>
+          <button v-if="m.localCover.frame!==d.cover" class="link" :disabled="locked" @click="command('cover',{frame:m.localCover.frame})">Применить обложку</button>
+        </div>
         <div v-if="m.recommended" class="row">
           <small>Обложка Vision · сцена {{ m.recommended }}</small>
           <button v-if="m.recommended!==d.cover" class="link" :disabled="locked" @click="command('cover',{frame:m.recommended})">Применить обложку</button>
@@ -195,19 +207,20 @@ const sections=computed(()=>[
             </form>
             <div v-else>
               <button class="value" :data-key="s.target+key" :disabled="locked" :aria-label="'Изменить · '+s.name+' · '+labels[key]" @click="start(s.target,key,effective(s.fields[key]))">{{ format(effective(s.fields[key])) || "Заполнить" }}</button>
-              <div v-if="s.fields[key]?.vision !== undefined" class="row suggestion">
+              <div v-if="s.fields[key]?.vision !== undefined || (['title','description','alt','tags'].includes(key) && s.fields[key]?.local?.length && s.fields[key]?.manual===undefined)" class="row suggestion">
                 <small v-if="s.fields[key]?.manual!==undefined">Vision · {{ format(s.fields[key].vision) }}</small>
                 <button class="link" :disabled="locked" @click="change(s.target,key,'accept')">{{ s.fields[key]?.manual!==undefined ? "Заменить ручное значение" : "Принять" }}</button>
                 <button class="link" :disabled="locked" @click="change(s.target,key,'reject')">Отклонить</button>
               </div>
             </div>
             <div>
-              <small v-if="effective(s.fields[key])">{{ sources[origin(s.fields[key])] }}</small>
-              <button v-if="s.fields[key]?.suggestion && !s.fields[key]?.vision" class="link" :disabled="locked" @click="change(s.target,key,'set',s.fields[key].suggestion!)">Вернуть Vision</button>
-              <button v-if="catalog && key!=='palette'" class="link" :disabled="locked" @click="ask(s.target,key)">Обновить</button>
+              <small v-if="effective(s.fields[key])">{{ s.fields[key]?.stale?"Проверьте правку":s.fields[key]?.accepted?"Принято":sources[origin(s.fields[key])] }}</small>
+              <button v-if="s.fields[key]?.stale" class="link" :disabled="locked" @click="change(s.target,key,'set',s.fields[key].manual!)">Оставить правку</button>
+              <button v-if="s.fields[key]?.suggestion && !s.fields[key]?.vision && !s.fields[key]?.accepted" class="link" :disabled="locked" @click="change(s.target,key,'set',s.fields[key].suggestion!)">Вернуть Vision</button>
+              <button v-if="canAnalyze && key!=='palette'" class="link" :disabled="locked" @click="ask(s.target,key)">Обновить</button>
             </div>
           </div>
-          <ReleaseThemes v-if="!s.target && catalog" :field="m.fields.theme" :catalog="catalog" :locked="locked"
+          <ReleaseThemes :can-analyze="canAnalyze" v-if="!s.target && catalog" :field="m.fields.theme" :catalog="catalog" :locked="locked"
             @set="change(0,'theme','set',$event)" @refresh="ask(0,'theme')"
             @accept="change(0,'theme','accept')" @reject="change(0,'theme','reject')" />
         </div>
