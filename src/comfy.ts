@@ -80,7 +80,7 @@ export function withResolution(graph: Graph, profile: ResolutionProfile, scenery
 type DesktopPose = Pick<import("./poseControl.ts").Snapshot, "profile" | "size" | "native">;
 export function desktopTarget(pose?: DesktopPose, sceneryPremium = false) {
   if (pose && sceneryPremium) throw new WorkflowError("Scenery cannot use Pose Studio");
-  const size = sceneryPremium || pose && pose.profile === "desktop" && !pose.native
+  const size = sceneryPremium || (pose && pose.profile === "desktop" && !pose.native)
     ? {width:1280, height:720} : resolutions.desktop;
   if (pose && (pose.profile !== "desktop" || pose.size[0] !== size.width || pose.size[1] !== size.height))
     throw new WorkflowError("Desktop pose snapshot size mismatch");
@@ -90,6 +90,8 @@ export function desktopTarget(pose?: DesktopPose, sceneryPremium = false) {
 export function checkDesktopGraph(graph: Graph, pose?: DesktopPose, sceneryPremium = false) {
   const latent = emptyLatent(graph)?.inputs;
   const target = desktopTarget(pose, sceneryPremium);
+  if (sceneryPremium && (graph.map || graph.apply || depthOf(graph)))
+    throw new WorkflowError("Scenery Premium requires a graph without control maps");
   const output = graph[FIELDS.filenamePrefix.node];
   const decode = linkOf(output?.inputs.images);
   const decoder = decode && graph[decode[0]];

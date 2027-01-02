@@ -398,7 +398,10 @@ const store = {
   },
 };
 
-export const quality = reactive({scenery:store.get("scenery-pass") || "native",afterPass:false,recovery:"off",attempts:1,budget:2,profile:store.get('premium-profile')||'balanced',policy:store.get('premium-policy')||'skip',premium:store.get("premium-v1")==="1"});
+const savedScenery = store.get("scenery-pass");
+export const quality = reactive({
+  scenery: savedScenery === "gentle" || savedScenery === "balanced" ? savedScenery : "native",
+  afterPass:false,recovery:"off",attempts:1,budget:2,profile:store.get('premium-profile')||'balanced',policy:store.get('premium-policy')||'skip',premium:store.get("premium-v1")==="1"});
 watch(()=>quality.scenery,v=>store.set("scenery-pass",v));
 watch(()=>quality.profile,v=>store.set('premium-profile',v));
 watch(()=>quality.policy,v=>store.set('premium-policy',v));
