@@ -6,6 +6,7 @@ import {join} from "node:path";
 import {tmpdir} from "node:os";
 import sharp from "sharp";
 import Fastify from "fastify";
+import {invalidate} from "../server/releaseAnalysis.ts";
 import {draftRoutes} from "../server/drafts.ts";
 import {DraftError} from "../server/draftSources.ts";
 import {Reviews,fingerprint,projection,verifyReview} from "../server/releaseReview.ts";
@@ -15,7 +16,7 @@ import {savedCapabilities} from "../server/publishing.ts";
 import {instructions,validateField,validateVision,type Vision} from "../server/releaseVision.ts";
 import {pixels,preview,warnings,wideFocus} from "../server/releasePixels.ts";
 import {CodexError} from "../src/codex.ts";
-import {crop,effective,origin,previewEdge,chunkSize} from "../src/releaseMetadata.ts";
+import {crop,effective,origin,pinned,previewEdge,chunkSize} from "../src/releaseMetadata.ts";
 import type {ReleaseDraft} from "../src/releaseDraft.ts";
 import {confirmedSelection,manualValue} from "../web/src/releasePreparation.ts";
 
@@ -186,7 +187,7 @@ test("manual title and cover survive, cache across restart, single work and fiel
   assert.equal(d.metadata!.works[1].fields.alt.vision,"A small red bird.");
   assert.deepEqual(d.metadata!.works[2],second);
   d=await f.edit(d,"metadata",{...manual,target:1,field:"alt",operation:"reject",value:null});
-  assert.equal(d.metadata!.works[1].fields.alt.vision,undefined);
+  assert.equal(d.metadata!.works[1].fields.alt.vision,work(1).alt);
   d=await f.edit(d,"move",{frame:2,direction:-1});
   assert.equal(d.metadata!.recommended,undefined);
   f.provider.run=async()=>({json:answer(2),tokens:null});
@@ -267,6 +268,117 @@ test("NS-110 rechecks private status before sending an existing public draft",as
   }));
   assert.equal((await f.call("vision",{...token(d),...vision})).statusCode,403);
   assert.equal(f.calls.length,0);
+});
+
+test("NS-110 R1 Mobile pinning preserves origin and prevents pointless Vision requests",async t=>{
+  const f=await fixture(t);
+  const a=answer(2);
+  f.provider.run=async()=>({json:{...a,works:a.works.map(w=>({...w,regions:[]}))},tokens:4});
+  let d=await f.edit(await f.edit(f.draft,"local"),"vision",vision);
+  d=await f.edit(d,"accept",{target:0});
+  assert.equal(d.coverSource,"vision");
+  assert.equal(d.coverPinned,true);
+  const fields=d.metadata!.works[1].fields;
+  for(const key of ["alt","title","hair","portrait","landscape","palette"]){
+    assert.equal(pinned(fields[key]),true);
+    assert.equal(origin(fields[key]),key==="palette"?"local":"vision");
+  }
+  assert.equal(d.metadata!.works[1].regionsPinned,true);
+  assert.equal(d.metadata!.works[1].regionsSource,"vision");
+  for(const key of ["title","description","theme"]) assert.equal(origin(d.metadata!.fields[key]),"vision");
+  for(const target of [0,1]) {
+    const blocked=await f.call("vision",{...token(d),...vision,target,refresh:true});
+    assert.equal(blocked.statusCode,400);
+    assert.match(blocked.body,/закреплены/);
+  }
+  d=await f.edit(d,"fill",vision);
+  assert.equal(f.calls.length,1);
+  await f.restart();
+  d=(await f.call("open",{draftId:d.draftId})).json().draft;
+  d=await f.edit(d,"unlock",{target:1});
+  assert.equal(pinned(d.metadata!.works[1].fields.alt),false);
+  assert.equal(origin(d.metadata!.works[1].fields.alt),"vision");
+  assert.equal(pinned(d.metadata!.works[2].fields.alt),true);
+  assert.equal(d.metadata!.works[1].regionsPinned,false);
+  d=await f.edit(d,"unlock",{target:0});
+  assert.equal(d.coverPinned,false);
+  assert.equal(pinned(d.metadata!.fields.theme),false);
+  assert.equal(effective(d.metadata!.fields.title),a.title);
+  assert.equal(origin({accepted:true,manual:"Legacy"}),"unknown");
+});
+
+test("NS-110 R1 compare, reject, accept and edit one Vision suggestion in isolation",async t=>{
+  const f=await fixture(t);
+  let d=await f.edit(await f.edit(f.draft,"local"),"vision",vision);
+  const second=d.metadata!.works[2],focus=d.metadata!.works[1].fields.portrait,cover=d.cover;
+  for(const [target,field,value] of [[0,"title","Low Tide"],[0,"description","Dawn breaks over the river."],
+    [1,"title","Harbour at Dawn"],[1,"alt","A river curves beneath the trees."]] as const){
+    const read=()=>target?d.metadata!.works[target].fields[field]:d.metadata!.fields[field];
+    const original=structuredClone(read());
+    f.provider.run=async()=>({json:{[field]:value},tokens:10});
+    const proposal={...vision,target,field,refresh:true};
+    const operation={target,field,value:null};
+    d=await f.edit(d,"vision",proposal);
+    assert.equal(effective(read()),effective(original));
+    assert.equal(read().vision,value);
+    d=await f.edit(d,"metadata",{...operation,operation:"reject"});
+    assert.deepEqual(read(),original);
+    d=await f.edit(d,"vision",proposal);
+    d=await f.edit(d,"metadata",{...operation,operation:"accept"});
+    assert.equal(effective(read()),value);
+    assert.equal(origin(read()),"vision");
+    assert.equal(pinned(read()),true);
+    d=await f.edit(d,"metadata",{...operation,operation:"set",value:"Edited "+value});
+    assert.equal(origin(read()),"manual");
+    assert.equal(pinned(read()),true);
+    d=await f.edit(d,"metadata",{...operation,operation:"unlock"});
+    assert.equal(effective(read()),"Edited "+value);
+    assert.equal(pinned(read()),false);
+    assert.deepEqual(d.metadata!.works[2],second);
+    assert.deepEqual(d.metadata!.works[1].fields.portrait,focus);
+    assert.equal(d.cover,cover);
+  }
+});
+
+test("NS-110 R1 reorder retains copy and accepted focus, removal marks restored edits stale",async t=>{
+  const f=await fixture(t);
+  let d=await f.edit(await f.edit(f.draft,"local"),"vision",vision);
+  const first=d.metadata!.fields,meta={target:1,field:"portrait",value:null};
+  d=await f.edit(d,"metadata",{...meta,operation:"local"});
+  assert.equal(origin(d.metadata!.works[1].fields.portrait),"local");
+  d=await f.edit(d,"metadata",{...meta,operation:"accept"});
+  assert.equal(origin(d.metadata!.works[1].fields.portrait),"vision");
+  d=await f.edit(d,"reorder",{frame:1,index:1});
+  assert.deepEqual(d.metadata!.fields,first);
+  d=await f.edit(d,"remove",{frame:1});
+  d=await f.edit(d,"select",{frame:1,variant:1});
+  d=await f.edit(d,"local");
+  const focus=d.metadata!.works[1].fields.portrait;
+  assert.equal(focus.stale,true);
+  assert.equal(origin(focus),"vision");
+  assert.equal(pinned(focus),true);
+});
+
+test("NS-110 R1 Mobile source identity includes Premium profile even with identical bytes",async t=>{
+  const f=await fixture(t,"public",1);
+  const original=await f.edit(await f.edit(f.draft,"local"),"vision",vision);
+  const accepted=await f.edit(original,"accept",{target:1});
+  const proof={file:"scene-01.png",sourceSha256:"a".repeat(64),sourceWidth:768,sourceHeight:1152,
+    width:1536,height:2304,seed:1,model:"crimson-oath-v03" as const};
+  for(const [from,to] of [[undefined,"gentle"],["gentle","balanced"],["balanced",undefined]] as const) {
+    const d=structuredClone(accepted);
+    if(from) d.picks[0].premium={...proof,profile:from};
+    const before=structuredClone(d.picks);
+    if(to) d.picks[0].premium={...proof,profile:to};
+    else delete d.picks[0].premium;
+    invalidate(d,before);
+    assert.equal(d.metadata!.works[1],undefined);
+    assert.equal(d.metadata!.localKey,undefined);
+    const alt=d.metadata!.savedEdits![1].alt;
+    assert.equal(alt.stale,true);
+    assert.equal(origin(alt),"vision");
+    assert.equal(effective(alt),work(1).alt);
+  }
 });
 
 test("late result after concurrent change or source replacement cannot commit",async t=>{

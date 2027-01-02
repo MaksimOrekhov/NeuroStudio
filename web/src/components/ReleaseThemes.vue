@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { effective, themeIssue, themeList, type Catalog, type Field } from "../../../src/releaseMetadata";
+import { origin, pinned, effective, themeIssue, themeList, type Catalog, type Field } from "../../../src/releaseMetadata";
 
 const props = defineProps<{ canAnalyze?:boolean; field?: Field; catalog: Catalog; locked: boolean }>();
-const emit = defineEmits<{ set: [keys: string[] | null]; accept: []; reject: []; refresh: [] }>();
+const emit = defineEmits<{ unlock: []; set: [keys: string[] | null]; accept: []; reject: []; refresh: [] }>();
 const selected = computed(() => themeList(effective(props.field)));
 const multi = computed(() => props.catalog.collectionThemes?.primaryFirst);
 const problem = computed(() => themeIssue(selected.value, props.catalog));
@@ -27,7 +27,8 @@ function move(index: number, to: number) {
   <div class="themes" role="group" aria-label="Темы выпуска" data-key="0theme" tabindex="-1">
     <div class="heading">
       <strong>Темы выпуска</strong>
-      <small v-if="field?.manual !== undefined">{{field.accepted?"Принято":"Вручную"}}</small>
+      <small v-if="effective(field)">{{origin(field)==="vision"?"Vision":origin(field)==="manual"?"Вручную":"Источник неизвестен"}}{{pinned(field)?" · закреплено":""}}</small>
+      <button v-if="pinned(field)" type="button" class="link" :disabled="locked" @click="emit('unlock')">Снять закрепление</button>
       <button v-if="canAnalyze!==false" type="button" class="link" :disabled="locked" @click="emit('refresh')">Обновить Vision</button>
     </div>
     <div class="chips">

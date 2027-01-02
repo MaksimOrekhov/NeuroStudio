@@ -424,19 +424,19 @@ for (const [change, next] of [
     }
   });
 
-test("NS-069 R2 rejecting a new answer cannot expose an older fallback", async (t) => {
+test("NS-069 R2 + NS-110 R1 rejection preserves current Vision themes without exposing local fallback", async (t) => {
   const f = await fixture(t);
   await f.analyze();
   await f.settings(revised());
   await f.edit("local");
+  const current = themeOf(await f.restart());
   f.nextTheme(recommendation("Fashion"));
   await f.analyze("theme");
   await f.theme(null, "reject");
   const rejected = themeOf(await f.restart());
-  assert.equal(effective(rejected), undefined);
-  assert.equal(rejected.suggestion, "Fashion");
-  assert.equal(rejected.advice?.confidence, "high");
-  assert.equal(themeOf(await f.theme(null)).vision, "Fashion");
+  assert.deepEqual(rejected, current);
+  assert.equal(rejected.local, undefined);
+  assert.deepEqual(effective(rejected), current.vision);
 });
 
 test("NS-069 R2 manual selection and active advice migrate independently", async (t) => {

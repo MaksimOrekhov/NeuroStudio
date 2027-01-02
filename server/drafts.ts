@@ -50,6 +50,10 @@ const actions = {
   publish:["draftId","revision","reviewId","rights","publicOnly","mode"],
   approve:["draftId","revision","reviewId","rights","publicOnly"],
   date:["draftId","revision","publishedAt"], accept:["draftId","revision","target"],
+  unlock:["draftId","revision","target"],
+  unlockCover:["draftId","revision"],
+  pinCover:["draftId","revision"],
+  suggestCover:["draftId","revision","frame"],
   reorder:["draftId","revision","frame","index"],
   local:["draftId","revision"],
   fill:["draftId","revision","target","field","consent","refresh"],
@@ -165,11 +169,21 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
   } else if(action==="date"){
     if(!validDate(cmd.publishedAt)) throw invalid();
     draft.publishedAt=cmd.publishedAt;
-  } else if(action==="review" || action==="approve" || action==="accept"){
+  } else if(action==="suggestCover"){
+    if(!draft.picks.some(p=>p.frame===frame)) throw invalid();
+    if(draft.metadata?.recommended===frame) draft.coverSource="vision";
+    else if(draft.metadata?.localCover?.frame===frame) draft.coverSource="local";
+    else throw invalid();
+    draft.cover=frame;
+    draft.coverPinned=true;
+  } else if(action==="pinCover" || action==="unlockCover"){
+    if(!draft.cover || !draft.metadata) throw invalid();
+    draft.coverPinned=action==="pinCover";
+  } else if(action==="review" || action==="approve" || action==="accept" || action==="unlock"){
     if(!draft.metadata || draft.status!=="draft" || Object.keys(await source.verify(draft.picks)).length)
       throw new DraftError("Проверьте исходники.",409);
     await verifyContract(draft.metadata,publishingDir);
-    if(action==="accept") acceptSuggestions(draft,cmd.target);
+    if(action==="accept" || action==="unlock") acceptSuggestions(draft,cmd.target,action==="unlock");
     else if(action==="approve"){
       if(cmd.rights!==true || cmd.publicOnly!==true || draft.approval) throw invalid();
       approved=await reviews.confirm(draft,cmd.reviewId,signal);
@@ -224,11 +238,12 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
         if (draft.cover === frame) {
           draft.cover = picks[0]?.frame ?? null;
           draft.coverSource = "local";
+          delete draft.coverPinned;
         }
       } else if (!draft.pendingBest.some(p => p.frame === frame)) throw invalid();
     } else {
       if (i < 0) throw invalid();
-      if (action === "cover") { draft.cover = frame; draft.coverSource = "manual"; }
+      if (action === "cover") { draft.cover = frame; draft.coverSource = "manual"; draft.coverPinned=true; }
       else if(action==="reorder"){
         if(!Number.isInteger(cmd.index) || !picks[cmd.index]) throw invalid();
         picks.splice(cmd.index,0,...picks.splice(i,1));
@@ -247,7 +262,7 @@ async function execute(db: DatabaseSync, dir: string, batches: string, cmd: Comm
   const problems = await source.verify(draft.picks);
   if ((action === "vision" || approved) && Object.keys(problems).length)
     throw new DraftError("Исходники изменились во время анализа. Обновите черновик.",409);
-  if (draft.metadata && (action==="vision" || action==="local" || approved || action==="accept" ||
+  if (draft.metadata && (action==="suggestCover" || action==="vision" || action==="local" || approved || action==="accept" ||
       (action==="metadata" && cmd.operation==="accept") ||
       (action==="cover" && frame===draft.metadata.recommended)))
     await verifyContract(draft.metadata,publishingDir);
