@@ -34,7 +34,8 @@ export interface Review {
       alt: string;
       tags: string[];
       palette: string[];
-      hair: string;
+      hair?: string;
+      content?: "scenery";
       light: string;
       portrait: string;
       landscape: string;
@@ -77,7 +78,7 @@ export function issues(d: ReleaseDraft) {
       else if(fields?.[field]?.stale) out.push({target,field,message:"Проверьте правку после замены кадра"});
     }
   }
-  if (d.contentMode==="scenery") out.push({target:0,field:"",message:"Сайт требует цвет волос для Mobile. Публикация локаций пока недоступна."});
+  if (d.contentMode==="scenery" && c?.mobileScenery?.capability !== "mobile.scenery.v1") out.push({target:0,field:"",message:"Сайт требует цвет волос для Mobile. Публикация локаций пока недоступна."});
   return out;
 }
 

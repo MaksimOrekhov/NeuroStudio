@@ -74,6 +74,8 @@ function validateData(data: unknown) {
       throw new Failure("cli");
     keys.push("collectionThemes");
   }
+  if (record(data.mobileScenery) && data.mobileScenery.capability === "mobile.scenery.v1")
+    keys.push("mobileScenery");
   if (data.tags !== undefined) {
     if (!catalog(data.tags)) throw new Failure("cli");
     keys.push("tags");

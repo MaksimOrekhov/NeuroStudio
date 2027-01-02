@@ -12,7 +12,7 @@ import type { Settings } from "./composition.ts";
 import { promptMismatch, readConditioning, type Conditioning, type DepthChoice, type Mismatch } from "./depth.ts";
 import { MapIdentityError, adapterInstructions, comfyName, ensureMap, loadDepthLibrary, localMap, remoteInput } from "./depthLibrary.ts";
 import { loadPoseCatalog } from "./poses.ts";
-import { checkDesktopPng, checkArtwork, type FrameRecord, type Manifest } from "./collection.ts";
+import { sceneryPass, checkDesktopPng, checkArtwork, type FrameRecord, type Manifest } from "./collection.ts";
 import type { ErrorCode } from "./errors.ts";
 import { io, writeAtomic } from "./persistence.ts";
 import { readFramePose, type FramePose } from "./poses.ts";
@@ -38,6 +38,7 @@ export class RegenError extends Error {
 }
 
 export interface RegenSource {
+  sceneryPremium?: "gentle" | "balanced";
   poseControl?: FrameRecord["poseControl"];
   frame: number;
   variant: number;
@@ -149,7 +150,9 @@ export async function loadSource(dir: string, id: string, frame: number, variant
   const conditioning = readConditioning(side.conditioning) ?? readConditioning(rec.conditioning);
   const requirements = { ...(m.generation?.composition?.[frame - 1] ?? {}) };
   if (JSON.stringify(side.poseControl)!==JSON.stringify(rec.poseControl)) throw unavailable("Pose Control snapshot mismatch");
-  return { ...(rec.poseControl?{poseControl:rec.poseControl}:{}), negative: repeatNegative(side, rec.sourceVariant != null), negativeOverride: typeof side.negativeOverride === "string" ? side.negativeOverride : undefined, artRequirements: side.artRequirements, frame, variant, model: rec.model, positive: text, graph, promptEdited: side.promptEdited === true, ...(pose ? { pose } : {}), ...(conditioning ? { conditioning } : {}), requirements };
+  const premium = sceneryPass(m.generation, rec.model);
+  if (premium) checkDesktopGraph(graph, rec.poseControl, true);
+  return { ...(premium ? {sceneryPremium:m.generation?.sceneryPremium} : {}), ...(rec.poseControl?{poseControl:rec.poseControl}:{}), negative: repeatNegative(side, rec.sourceVariant != null), negativeOverride: typeof side.negativeOverride === "string" ? side.negativeOverride : undefined, artRequirements: side.artRequirements, frame, variant, model: rec.model, positive: text, graph, promptEdited: side.promptEdited === true, ...(pose ? { pose } : {}), ...(conditioning ? { conditioning } : {}), requirements };
 }
 
 export interface Reservation {
@@ -373,7 +376,7 @@ export async function runRegeneration(opts: { r: Reservation; client: Client; fr
   };
   try {
     await client.systemStats();
-    if (r.manifest.generation?.resolutionProfile === "desktop") checkDesktopGraph(r.graph, rec.poseControl);
+    if (r.manifest.generation?.resolutionProfile === "desktop") checkDesktopGraph(r.graph, rec.poseControl, sceneryPass(r.manifest.generation, rec.model));
     const problemsDeps = await client.checkDependencies(r.graph);
     if (problemsDeps.length) throw new Error(`Missing dependencies for ${rec.model}:\n  ${problemsDeps.join("\n  ")}`);
   } catch (e) {
@@ -409,7 +412,7 @@ export async function runRegeneration(opts: { r: Reservation; client: Client; fr
   }
   try {
     const png = await client.download(images[0]);
-    if (r.manifest.generation?.resolutionProfile === "desktop") checkDesktopPng(png, rec.poseControl);
+    if (r.manifest.generation?.resolutionProfile === "desktop") checkDesktopPng(png, rec.poseControl, sceneryPass(r.manifest.generation, rec.model));
     await io.writeFile(join(cdir, `${r.name}.png`), png, { flag: "wx" }); // never overwrites
   } catch (e) {
     await fail("failed", e as Error); // the job finished in ComfyUI (prompt_id kept) but its image could not be stored

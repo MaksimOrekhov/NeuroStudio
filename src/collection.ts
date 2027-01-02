@@ -17,8 +17,8 @@ import { frameSnapshot, PlanError, type PromptPlan } from "./promptPlan.ts";
 import { writeAtomic } from "./persistence.ts";
 import { framePose, type FramePose } from "./poses.ts";
 
-export function checkDesktopPng(png: Buffer, pose?: Parameters<typeof desktopTarget>[0]) {
-  const target = desktopTarget(pose);
+export function checkDesktopPng(png: Buffer, pose?: Parameters<typeof desktopTarget>[0], sceneryPremium = false) {
+  const target = desktopTarget(pose, sceneryPremium);
   const [width,height] = pngSize(png) ?? [];
   if (width !== target.width || height !== target.height)
     throw new PlanError(`Desktop: размер PNG не соответствует ${target.width === 2560 ? "QHD" : "1280×720"}`);
@@ -149,7 +149,17 @@ export interface RepairSummary {
   files: { mask: string; blend: string; raw: string };
 }
 
+export function sceneryPass(g: Generation | undefined, model: string) {
+  if (g?.sceneryPremium === undefined) return false;
+  if (g.contentMode !== "scenery" || g.resolutionProfile !== "desktop" ||
+      g.width !== 1280 || g.height !== 720 || model !== "crimson-oath-v03" ||
+      !["gentle", "balanced"].includes(g.sceneryPremium))
+    throw new PlanError("Несовместимый первый проход Desktop Scenery Premium");
+  return true;
+}
+
 export interface Generation {
+  sceneryPremium?: "gentle" | "balanced";
   /** Private orders require manual selection for a local release. */
   customCollection?: boolean;
   contentMode?: import("./contentMode.ts").ContentMode;
@@ -211,7 +221,7 @@ export async function runCollection(opts: {
   if (opts.generation?.contentMode && opts.generation.contentMode !== (plan.contentMode ?? "character"))
     throw new PlanError("Content mode mismatch");
   const desktop = opts.generation?.resolutionProfile === "desktop" || plan.resolutionProfile === "desktop";
-  if (desktop) for (const job of jobs) checkDesktopGraph(job.graph, job.poseControl);
+  if (desktop) for (const job of jobs) checkDesktopGraph(job.graph, job.poseControl, sceneryPass(opts.generation, job.model));
   const log = opts.log ?? (() => {});
   const frameTimeoutMs = opts.frameTimeoutMs ?? 20 * 60_000;
   await mkdir(dir, { recursive: true });
@@ -293,7 +303,7 @@ export async function runCollection(opts: {
         throw e;
       }
       const png = await client.download(images[0]);
-      if (desktop) checkDesktopPng(png, job.poseControl);
+      if (desktop) checkDesktopPng(png, job.poseControl, sceneryPass(opts.generation, job.model));
       const seconds = (Date.now() - tj) / 1000;
       await writeAtomic(join(dir, `${name}.png`), png);
       await writeAtomic(

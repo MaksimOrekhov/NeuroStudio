@@ -219,6 +219,10 @@ test("NS-110 Mobile Scenery prepares only landscape fields and reports site inco
   assert.equal(issues(d).some(i=>i.field==="hair"),false);
   assert.match(issues(d)[0].message,/Сайт требует/);
   assert.throws(()=>projection(d),DraftError);
+  d.metadata!.contract!.catalog.mobileScenery = {capability:"mobile.scenery.v1"};
+  const [scene] = projection(d).works;
+  assert.equal(scene.content,"scenery");
+  assert.ok(!Object.hasOwn(scene,"hair") && !Object.hasOwn(scene,"characterId"));
 });
 
 test("NS-110 accepted copy survives a changed source, rejection survives cache and fill",async t=>{

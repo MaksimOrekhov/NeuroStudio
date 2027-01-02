@@ -46,6 +46,7 @@ export interface Catalog {
     legacy: Record<string,string>;
   };
   colors:Record<string,string>;
+  mobileScenery?: {capability:string};
   hair:string[];
   lighting:string[];
   ratios:number[];

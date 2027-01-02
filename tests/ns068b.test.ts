@@ -186,3 +186,37 @@ test("NS-068B API preview, isolated start, CLI replay, two repeats and mobile pu
   assert.equal(graphs.length,4);
   for(const graph of graphs) assert.equal(graph["90:75"].inputs.text,sceneryNegative);
 });
+
+test("Desktop Scenery uses a separate saved pass and keeps Native strict", async t => {
+  const { collectionsDir, batchesDir, graph, client, root } = await reliabilityEnv(t);
+  const old = process.env.NEUROSTUDIO_PREMIUM;
+  process.env.NEUROSTUDIO_PREMIUM = "1";
+  t.after(() => {
+    if (old === undefined) delete process.env.NEUROSTUDIO_PREMIUM;
+    else process.env.NEUROSTUDIO_PREMIUM = old;
+  });
+  const runner = new AutopilotRunner({collectionsDir,batchesDir,baseGraph:graph,client,
+    plan:async()=>{ throw Error("preview cannot generate"); }});
+  const app = buildApp({runner,collectionsDir,batchesDir,comfyUrl:"http://unused",port:8787,publishingDir:join(root,"pub")});
+  t.after(()=>app.close());
+  const preview = (extra: object) => app.inject({method:"POST",headers:H,url:"/api/autopilot/preview",
+    payload:{contentMode:"scenery",frames:2,resolutionProfile:"desktop",imageModels:{mode:"only",model:models[0]},...extra}});
+  assert.deepEqual((await preview({})).json().size,[2560,1440]);
+  for (const profile of ["gentle","balanced"] as const) {
+    const premium = {premium:true,enhancement:{profile,policy:"always"}};
+    assert.deepEqual((await preview(premium)).json().size,[1280,720]);
+    assert.equal((await preview({...premium,imageModels:{mode:"custom",perScene:models}})).statusCode,400);
+    assert.equal((await preview({...premium,resolutionProfile:"wallpaper"})).statusCode,400);
+    const {sceneryPass} = await import("../src/collection.ts");
+    const {checkDesktopGraph} = await import("../src/comfy.ts");
+    const saved = {contentMode:"scenery",resolutionProfile:"desktop",width:1280,height:720,
+      sceneryPremium:profile,theme:null,composition:null,imageModels:{mode:"auto",models:[models[0]]}} as const;
+    const pass = withResolution(graph,"desktop",true);
+    assert.throws(()=>checkDesktopGraph(pass));
+    assert.throws(()=>checkDesktopGraph(withResolution(graph,"desktop"),undefined,true));
+    const generation = {...saved,imageModels:{mode:"auto" as const,models:[models[0]]}};
+    checkDesktopGraph(pass,undefined,sceneryPass(generation,models[0]));
+    assert.throws(()=>sceneryPass({...generation,contentMode:"character"},models[0]));
+    assert.throws(()=>sceneryPass(generation,models[1]));
+  }
+});

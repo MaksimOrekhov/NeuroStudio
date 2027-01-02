@@ -107,8 +107,8 @@ function assess(m:Metadata,d:ReleaseDraft) {
 async function currentContract(publishingDir:string|undefined, fallback:Metadata["contract"]) {
   const saved=await savedCapabilities(publishingDir);
   if(!saved) return fallback;
-  const {themes,lighting,hair,ratios,colors,tags,themeDescriptions,collectionThemes}=saved.data as unknown as Catalog;
-  const catalog:Catalog={themes,lighting,hair,ratios,colors,...(tags?{tags}:{}),
+  const {themes,lighting,hair,ratios,colors,tags,themeDescriptions,collectionThemes,mobileScenery}=saved.data as unknown as Catalog;
+  const catalog:Catalog={themes,lighting,hair,ratios,colors,...(mobileScenery?{mobileScenery}:{}),...(tags?{tags}:{}),
     ...(themeDescriptions?{themeDescriptions}:{}),...(collectionThemes?{collectionThemes}:{})};
   return {version:1 as const,sha:saved.sha,catalog};
 }

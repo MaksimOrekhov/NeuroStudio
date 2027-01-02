@@ -43,6 +43,7 @@ export type Job = Progress & {
   requestingPR?: boolean;
   proof?: Evidence | DesktopProof;
   desktop?: DesktopReceipt;
+  activationStarted?: string;
   decision?: {at:string; previous:Stage; priorMessage?:string; recovery?:Job["recovery"]; head:string; merge:string; main:string; revision?:string; deployment?:number; reason:string; token:string};
   divergence?: { head: string; merge?: string };
   pushed?: boolean;
@@ -392,7 +393,12 @@ export class Queue {
       const state=await this.remote.inspect(j,signal);
       if(state.head || state.pr) throw new Changed("Ветка уже занята. Проверьте GitHub.");
       await this.remote.permissions(j,signal);
-    },(tree,proof)=>this.push(tree,j,proof,signal));
+    },(tree,proof)=>this.push(tree,j,proof,signal), () => {
+      // Persist before the CLI can write. A crash here requires fresh consent.
+      if (j.activationStarted) throw new Changed("Активация уже начата. Повторите предпросмотр.");
+      j.activationStarted = j.approval.reviewId;
+      save(this.db, j);
+    });
     const { d, source } = await this.check(j, signal);
     await this.reviews.prepare(d, source.selectedBytes, j.assignment, signal, async (tree, folder, r) => {
       if (r.base !== j.approval.base) throw new MainChanged("Изменилась main. Подтвердите новый просмотр.");

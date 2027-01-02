@@ -221,7 +221,7 @@ const sections=computed(()=>[
           </button>
         </details>
         <label class="row">Дата выпуска <input type="date" data-key="0date" :disabled="locked" :value="d.publishedAt" @change="command('date',{publishedAt:($event.target as HTMLInputElement).value})"></label>
-        <p v-if="d.contentMode==='scenery'" class="note warn">Локации можно подготовить локально. Публикация недоступна, пока сайт требует цвет волос.</p>
+        <p v-if="d.contentMode==='scenery' && d.metadata?.contract?.catalog.mobileScenery?.capability !== 'mobile.scenery.v1'" class="note warn">Локации можно подготовить локально. Публикация недоступна, пока сайт требует цвет волос.</p>
         <p v-if="d.privacy==='private'" class="note">Частная коллекция. Доступны локальные предложения и ручное заполнение.</p>
         <p v-if="!catalog" class="note warn">Нет проверенного каталога. Заполните поля вручную и проверьте подключение к сайту перед публикацией.</p>
         <p v-if="m.error" role="alert" class="note warn">{{ m.error }}</p>

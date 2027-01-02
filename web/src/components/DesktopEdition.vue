@@ -9,7 +9,7 @@ import {
   setLock,
   desktopSuggestions,
 } from "../desktopSuggestions";
-import { premiumBlock } from "../../../src/desktopEdition";
+
 import { refreshPublishing } from "../publishingConnection";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import {
@@ -212,6 +212,8 @@ async function request(action: string) {
       action,
       draft: draft.value,
       reviewId: review.value?.reviewId,
+      base: review.value?.site?.base,
+      catalogSha256: review.value?.site?.catalogSha256,
       rights: rights.value,
       publicOnly: rights.value,
     }),
@@ -253,13 +255,17 @@ async function run(action: string) {
       const updated: DesktopDraft = await request("save");
       draft.value = updated;
       saved.value = [JSON.parse(JSON.stringify(updated)), ...saved.value.filter((d) => d.id !== updated.id)];
-      if (action === "refresh") await refreshPublishing("desktop", controller.signal);
+      if (action === "refresh") {
+        await refreshPublishing("desktop", controller.signal);
+        await loadTopics();
+      }
       if (["review", "preview", "refresh"].includes(action)) {
         const result: DesktopReview = await request(action === "review" ? "review" : "preview");
         review.value = result;
         if (result.sources.some((s, i) => s.file !== selected(updated.works[i])))
           throw Error("Best изменился. Обновите коллекцию и проверьте выпуск снова.");
         if (result.site) {
+          topics.value = result.site.availableThemes;
           expiry = setTimeout(
             () => {
               invalidate();
@@ -283,7 +289,18 @@ defineExpose({
     open();
   },
 });
+const topics = ref<string[]>();
+async function loadTopics() {
+  const settings = await fetch("/api/publishing").then(r => r.json()).catch(() => undefined);
+  const metadata = settings?.last?.desktop?.data?.releaseMetadata;
+  topics.value = metadata?.capability === "desktop.releaseMetadata.v1" ? metadata.themes : undefined;
+}
+function toggleTheme(theme: string) {
+  const selected = draft.value.themes ?? [];
+  draft.value.themes = selected.includes(theme) ? selected.filter(t => t !== theme) : [...selected, theme];
+}
 function open() {
+  void loadTopics();
   dialog.value?.showModal();
   desktop.value = false;
   zoom.value = false;
@@ -462,7 +479,7 @@ function open() {
               {{ draft.works.findIndex((w) => frameKey(w) === draft.cover) + 1 }}</small
             >
             <small v-if="work.suggestions?.note">{{ work.suggestions.note }}</small>
-            <small v-if="premium">{{ premiumBlock }}</small>
+            <small v-if="premium">Premium QHD · режим определит проверка сайта</small>
           </template>
           <label
             >Название выпуска · {{ label(draft, "title")
@@ -473,13 +490,22 @@ function open() {
               placeholder="Desktop collection"
           /></label>
           <label
-            >Описание · {{ label(draft, "description") }} · только в черновике<textarea
+            >Описание · {{ label(draft, "description") }} · до 300 знаков для сайта<textarea
               v-model="draft.description"
               @input="markManual(draft, 'description')"
               maxlength="2000"
               rows="2"
             ></textarea>
           </label>
+          <details v-if="topics || draft.themes?.length" class="topics">
+            <summary>Темы выпуска · {{ draft.themes?.join(" → ") || "выбрать" }}</summary>
+            <div>
+            <button v-for="theme in new Set([...(draft.themes ?? []), ...(topics ?? [])])"
+              :key="theme" type="button" class="btn sm" :aria-pressed="!!draft.themes?.includes(theme)"
+              @click="toggleTheme(theme)">{{ draft.themes?.includes(theme) ? '✓ ' : '' }}{{ theme }}</button>
+            </div>
+          </details>
+          <small v-if="!topics">Пока сайт не подтвердил поддержку, описание и темы остаются в черновике.</small>
           <template v-if="work">
             <strong
               >Работа {{ index + 1 }} ·
@@ -626,7 +652,13 @@ function open() {
             }}{{ review.site ? " · сайт " + review.site.revision : "" }} · main
             {{ review.base.slice(0, 8) }}</small
           >
+          <p v-if="review.edition.release.description">{{ review.edition.release.description }}</p>
+          <strong v-if="review.edition.release.themes">{{ review.edition.release.themes.join(" · ") }}</strong>
+          <small v-if="!review.site?.availableThemes && (draft.description || draft.themes?.length)">
+            Описание и темы остались в черновике и не вошли в пакет.
+          </small>
           <template v-if="review.site">
+            <strong v-if="premium">{{ review.site.dryRun ? "Пробная проверка" : "Публикация Premium QHD v2" }}</strong>
             <a
               class="btn primary"
               target="_blank"
@@ -665,7 +697,7 @@ function open() {
             <summary>Файлы и SHA-256</summary>
             <pre>{{ JSON.stringify(review, null, 2) }}</pre>
           </details>
-          <label
+          <label v-if="!review.site?.dryRun"
             ><input v-model="rights" type="checkbox" />
             {{
               review.site
@@ -679,14 +711,14 @@ function open() {
       <footer>
         <small role="status">{{
           message ||
-          (premium && premiumBlock) ||
+          (review?.site?.dryRun && "Пробная проверка Premium · публикация отключена") ||
           (busy ? "Обработка…" : review?.site ? "Проверьте работы и разрешения на сайте" : desktopBlock)
         }}</small>
         <button v-if="busy" @click="cancel">Отменить</button>
         <template v-else-if="review">
           <button @click="invalidate">К правкам</button>
           <button
-            v-if="review.site && !premium"
+            v-if="review.site && (!premium || review.site.mode === 'publish')"
             class="btn primary"
             :disabled="!rights"
             @click="run('publish')"
@@ -828,6 +860,24 @@ select {
 }
 select {
   max-width: 320px;
+}
+.topics {
+  flex: none;
+  font-size: 13px;
+}
+.topics summary {
+  cursor: pointer;
+  line-height: 1.5;
+}
+.topics div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 7px;
+}
+.topics button {
+  font-size: 12px;
+  padding: 5px 8px;
 }
 fieldset select {
   max-width: 100%;

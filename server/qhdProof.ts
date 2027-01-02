@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { isDeepStrictEqual as equal } from "node:util";
 import { crc32 } from "node:zlib";
 import sharp from "sharp";
+import { sceneryPass } from "../src/collection.ts";
 import type { Graph } from "../src/comfy.ts";
 import { safeImagePath } from "./collections.ts";
 import { premiumGraph } from "./premium.ts";
@@ -133,6 +134,11 @@ async function verify(dir: string, id: string, file: string, version: string) {
       original.promptId === frame.promptId,
   );
   const first: Graph = original.graph;
+  const scenery = manifest.generation?.contentMode === "scenery" || original.contentMode === "scenery";
+  if (scenery) {
+    check(original.contentMode === "scenery" && sceneryPass(manifest.generation, original.model) &&
+      !frame.poseControl && !original.poseControl && !first.apply && !first.map && !selection[1]);
+  }
   const save = first["46"],
     decode = first["90:73"],
     sampler = first["90:76"],
@@ -249,7 +255,7 @@ async function verify(dir: string, id: string, file: string, version: string) {
   check(equal(expected, p.graph));
   // R4.1 retained the verified operation journal and the executed graph in the
   // result PNG. Check the additional private waitForImages record when present.
-  if ("history" in p) history(p, digest);
+  if (scenery || "history" in p) history(p, digest);
   const bytes = await read(prefix + ".png");
   check(sha(bytes) === p.result);
   await image(bytes, expected, digest);

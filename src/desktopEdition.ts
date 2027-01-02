@@ -4,7 +4,7 @@ export const desktopBlock =
   "Для публикации нужен предпросмотр сайта с поддержкой Desktop v1. ZIP можно скачать отдельно.";
 export type ProtectedArea = { x: number; y: number; width: number; height: number };
 export const premiumBlock =
-  "Сайт пока не поддерживает публикацию Premium QHD. Вы можете сохранить черновик, скачать локальный ZIP или выбрать доступный Native QHD.";
+  "Сайт не подтвердил выбранный режим Premium QHD. Вы можете сохранить черновик, скачать локальный ZIP или выбрать доступный Native QHD.";
 export type FieldOrigin = {
   source: "local" | "vision" | "manual" | "unknown";
   locked?: boolean;
@@ -38,6 +38,7 @@ export type DesktopDraft = {
   revision: number;
   title: string;
   description: string;
+  themes?: string[];
   cover: string;
   works: DesktopChoice[];
 };
@@ -79,7 +80,7 @@ export type DesktopWork = {
 export type DesktopEdition = {
   orientation: "desktop";
   version: 1 | 2;
-  release: { id: string; slug: string; title: string; cover: number; members: number[] };
+  release: { description?: string; themes?: string[]; id: string; slug: string; title: string; cover: number; members: number[] };
   works: DesktopWork[];
 };
 export type DesktopReview = {
@@ -91,6 +92,7 @@ export type DesktopReview = {
   site?: DesktopAssignment & {
     preview: { url: string; release: string; expiresAt: string };
     changes: string[];
+    availableThemes?: string[];
   };
   sources: {
     proof?: PixelProof;
@@ -110,6 +112,8 @@ export interface PixelProof {
   publicSha256: string;
 }
 export interface DesktopAssignment {
+  mode?: "publish";
+  dryRun?: boolean;
   orientation: "desktop";
   desktopVersion: 1 | 2;
   base: string;

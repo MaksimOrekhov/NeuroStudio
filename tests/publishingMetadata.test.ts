@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import Fastify from "fastify";
+import { projectRelease, type Package } from "../server/desktopEdition.ts";
 import { desktopMetadata } from "../server/desktopMetadata.ts";
 import { DesktopStore } from "../server/desktopExport.ts";
 import { checkDesktop, discovery, premiumDiscovery, response } from "../server/desktopProtocol.ts";
@@ -13,7 +14,7 @@ import { suggest } from "../web/src/desktopSuggestions.ts";
 import { localSuggestions } from "../server/releaseSuggestions.ts";
 import { pixels } from "../server/releasePixels.ts";
 
-test("Desktop v2 never accepts activation, downgrade or missing dry run capability", () => {
+test("Desktop v2 defaults to dry run and rejects activation or downgrade", () => {
   assert.equal(checkDesktop(discovery), discovery);
   assert.equal(checkDesktop(premiumDiscovery, 2), premiumDiscovery);
   for (const d of [
@@ -112,4 +113,28 @@ test("Desktop local analysis uses the selected pixels, refuses private inputs an
   assert.equal(calls, 0);
   const one = localSuggestions([await pixels(bytes, "test")], "character");
   assert.match(one.title, / Portrait$/);
+});
+
+test("Desktop v1/v2 metadata requires the negotiated dictionary and preserves selection order", () => {
+  const releaseMetadata = {capability:"desktop.releaseMetadata.v1",themes:["Nature","Mythology"]};
+  for (const [version,contract] of [[1,discovery],[2,premiumDiscovery]] as const) {
+    const checked = checkDesktop({...contract,releaseMetadata},version);
+    assert.ok("releaseMetadata" in checked);
+    const p = {edition:{version,release:{title:"Lake"}},editorial:{
+      description:" A quiet lake. ",themes:["Mythology","Nature"]}} as Package;
+    projectRelease(p,checked.releaseMetadata.themes);
+    assert.deepEqual(p.edition.release,{title:"Lake",description:"A quiet lake.",themes:["Mythology","Nature"]});
+    projectRelease(p);
+    assert.deepEqual(p.edition.release,{title:"Lake"});
+    assert.equal(p.editorial?.description," A quiet lake. ");
+    for (const themes of [["Myth"],["Nature","Nature"]]) {
+      p.editorial = {description:"",themes};
+      assert.throws(()=>projectRelease(p,releaseMetadata.themes));
+    }
+    p.editorial = {description:"a".repeat(301)};
+    assert.throws(()=>projectRelease(p,releaseMetadata.themes));
+    p.editorial = {description:"  "};
+    projectRelease(p,releaseMetadata.themes);
+    assert.deepEqual(p.edition.release,{title:"Lake"});
+  }
 });
