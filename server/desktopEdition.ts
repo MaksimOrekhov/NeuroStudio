@@ -78,7 +78,8 @@ export function checkDraft(d: DesktopDraft) {
       (v.note === undefined || (typeof v.note === "string" && v.note.length <= 2000)) &&
       (v.vision === undefined || typeof v.vision === "boolean") &&
       (v.accepted === undefined || typeof v.accepted === "boolean"));
-  ensure(allowed(d, "id revision title description cover works suggestions") && state(d.suggestions), error);
+  ensure(allowed(d, "id revision title description themes cover works suggestions") &&
+    (d.themes === undefined || (Array.isArray(d.themes) && d.themes.every(text) && new Set(d.themes).size === d.themes.length)) && state(d.suggestions), error);
   const keys = new Set<string>();
   for (const w of d.works) {
     ensure(
@@ -256,7 +257,23 @@ export async function proveQhd(original: Buffer, cleaned: Buffer): Promise<Pixel
   };
 }
 
-export type Package = Pick<DesktopReview, "sources" | "edition"> & { files: Map<string, Buffer> };
+export type Package = Pick<DesktopReview, "sources" | "edition"> & {
+  files: Map<string, Buffer>;
+  editorial?: Pick<DesktopDraft, "description" | "themes">;
+};
+
+// The CLI that prepares this package determines the public projection.
+export function projectRelease(p: Package, available?: string[]) {
+  const release = p.edition.release;
+  delete release.description;
+  delete release.themes;
+  if (!available || !p.editorial) return;
+  const {description, themes = []} = p.editorial;
+  if (description.trim()) release.description = publicText(description.trim());
+  ensure(themes.every(t => available.includes(t)) && new Set(themes).size === themes.length,
+    "Обновите подключение и заново выберите темы Desktop.");
+  if (themes.length) release.themes = [...themes];
+}
 
 export async function prepareEdition(
   store: DesktopStore,
@@ -367,6 +384,7 @@ export async function prepareEdition(
   return {
     sources,
     files,
+    editorial: {description:d.description, themes:d.themes},
     edition: {
       orientation: "desktop",
       version: works.some((w) => w.proof) ? 2 : 1,

@@ -42,7 +42,7 @@ function confirm() {
           <small v-if="view.draft.picks[i].premium">Premium · {{ view.draft.picks[i].premium?.profile }}</small>
           <p>{{ w.alt }}</p>
           <p>{{ w.tags.join(", ") }}</p>
-          <p>{{ w.palette.join(" · ") }} · {{ w.hair }} · {{ w.light }}</p>
+          <p>{{ w.palette.join(" · ") }} · {{ w.content === "scenery" ? "Локация" : w.hair }} · {{ w.light }}</p>
           <p>Портрет {{ w.portrait }} · Альбом {{ w.landscape }}</p>
           <small v-for="v in report.frames[i].crops" :key="v.ratio"
             >JPG {{ v.ratio }} · {{ v.width }} × {{ v.height }}{{ v.clockRisk ? " · часы" : ""

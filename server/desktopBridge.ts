@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual as same } from "node:util";
 import type { DesktopAssignment, DesktopDraft, DesktopReview } from "../src/desktopEdition.ts";
-import { prepareEdition, type Package } from "./desktopEdition.ts";
+import { projectRelease, prepareEdition, type Package } from "./desktopEdition.ts";
 import { type DesktopStore, DesktopError } from "./desktopExport.ts";
 import { checkout, runner, repository } from "./publishing.ts";
 import { Changed, MainChanged, hash } from "./publicationGuard.ts";
@@ -121,7 +121,9 @@ export class DesktopBridge {
       const git = (...args: string[]) => runner(s)("git", args, tree, "workspace");
       requireMatch((await git("rev-parse", "HEAD")) === base && !(await git("status", "--porcelain")));
       const cli = (op: string, fields = {}) => desktopCommand(app, workspace, op, s, fields,p.edition.version);
-      checkDesktop((await cli("capabilities")).data,p.edition.version);
+      const contract = checkDesktop((await cli("capabilities")).data,p.edition.version);
+      const availableThemes = "releaseMetadata" in contract ? contract.releaseMetadata.themes : undefined;
+      projectRelease(p, availableThemes);
       const status = (await cli("status")).data;
       const raw = await readFile(join(app, catalogPath), "utf8").catch((e) => {
         if (e.code !== "ENOENT") throw e;
@@ -154,6 +156,7 @@ export class DesktopBridge {
         result,
         validate,
         existing,
+        availableThemes,
         addedCatalog: raw === undefined,
         cleanup,
       };
@@ -182,6 +185,7 @@ export class DesktopBridge {
       return {
         preview,
         result: session.result,
+        availableThemes: session.availableThemes,
         alive,
         stop,
         disposed,
@@ -220,6 +224,8 @@ export class DesktopBridge {
       throw new MainChanged("Изменилась main. Подтвердите обновлённый выпуск.");
     try {
       const p = await prepareEdition(this.store, this.batches, draft, s, { sources });
+      const {description, themes} = result.entry.release;
+      if (description || themes) projectRelease(p, themes ?? []);
       requireMatch(
         same(p.sources, sources) && serialize(p.edition) === manifest,
         "Изменились Best, состав или файлы Desktop. Повторите проверку.",

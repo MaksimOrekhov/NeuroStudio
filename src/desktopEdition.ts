@@ -38,6 +38,7 @@ export type DesktopDraft = {
   revision: number;
   title: string;
   description: string;
+  themes?: string[];
   cover: string;
   works: DesktopChoice[];
 };
@@ -79,7 +80,7 @@ export type DesktopWork = {
 export type DesktopEdition = {
   orientation: "desktop";
   version: 1 | 2;
-  release: { id: string; slug: string; title: string; cover: number; members: number[] };
+  release: { description?: string; themes?: string[]; id: string; slug: string; title: string; cover: number; members: number[] };
   works: DesktopWork[];
 };
 export type DesktopReview = {
@@ -91,6 +92,7 @@ export type DesktopReview = {
   site?: DesktopAssignment & {
     preview: { url: string; release: string; expiresAt: string };
     changes: string[];
+    availableThemes?: string[];
   };
   sources: {
     proof?: PixelProof;

@@ -1,3 +1,4 @@
+import { projectRelease } from "./desktopEdition.ts";
 import { publishingPremium } from "./desktopProtocol.ts";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { DatabaseSync } from "node:sqlite";
@@ -233,7 +234,10 @@ export function desktopDraftRoutes(
             requireState(bridge, desktopBlock);
             site = await bridge.preview(base, p, signal);
           }
-          if (publish) await previous!.site!.validate(signal);
+          if (publish) {
+            projectRelease(p, previous!.site!.availableThemes);
+            await previous!.site!.validate(signal);
+          }
           const token = confirm ? previous!.review.reviewId : (site?.result.reviewId ?? randomUUID());
           const fingerprint = desktopFingerprint(d, base, token, p);
           requireState(base === (await remote()), "Изменилась main. Повторите проверку выпуска.");
@@ -302,7 +306,7 @@ export function desktopDraftRoutes(
                 if (fields.length) changes.push("№" + (i + 1) + " · " + fields.join(" · "));
               });
             }
-            review.site = { ...site.result, preview: site.preview, changes };
+            review.site = { ...site.result, preview: site.preview, availableThemes:site.availableThemes, changes };
           }
           sessions.set(d.id, {
             review,

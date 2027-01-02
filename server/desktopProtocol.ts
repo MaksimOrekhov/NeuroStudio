@@ -110,12 +110,15 @@ export function response(raw: string, version: 1 | 2 = 1) {
   return reply.data;
 }
 export function checkDesktop(data: unknown, version: 1 | 2 = 1) {
-  if (version === 2) {
-    requireMatch(same(data, capabilities()), premiumBlock);
-    return capabilities();
-  }
-  requireMatch(same(data, discovery), update);
-  return discovery;
+  const {releaseMetadata, ...base} = (data ?? {}) as Record<string, unknown>;
+  const expected = version === 2 ? capabilities() : discovery;
+  requireMatch(same(base, expected), version === 2 ? premiumBlock : update);
+  const metadata = releaseMetadata as {capability?:string; themes?:unknown};
+  if (metadata?.capability !== "desktop.releaseMetadata.v1") return expected;
+  const themes = metadata.themes;
+  requireMatch(Array.isArray(themes) && themes.every(t => typeof t === "string" && t.trim() === t && t && t !== "Myth") &&
+    new Set(themes).size === themes.length, "Обновите словарь тем Desktop.");
+  return {...expected, releaseMetadata:{capability:metadata.capability, themes:themes as string[]}};
 }
 
 // A preview owns its loopback server until explicitly dismissed or the CLI TTL expires.

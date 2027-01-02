@@ -8,7 +8,7 @@ import { createInterface } from "node:readline";
 import { pipeline } from "node:stream/promises";
 import { isDeepStrictEqual } from "node:util";
 import type { DraftPick, ReleaseDraft } from "../src/releaseDraft.ts";
-import { crop, effective, themeList, releaseFields, workFields, type Field, type Point } from "../src/releaseMetadata.ts";
+import { crop, effective, themeList, releaseFields, applicableFields, type Field, type Point } from "../src/releaseMetadata.ts";
 import { downloadSize, issues, type Review } from "../src/releaseReview.ts";
 import { MainChanged } from "./publicationGuard.ts";
 import { DraftError } from "./draftSources.ts";
@@ -29,6 +29,7 @@ export function fingerprint(d: ReleaseDraft) {
         d.publishedAt,
         d.metadata,
         d.privacy,
+        ...(d.contentMode === "scenery" ? ["scenery"] : []),
       ]),
     )
     .digest("hex");
@@ -44,7 +45,7 @@ export function projection(d: ReleaseDraft) {
   const works = d.picks.map((p) => {
     const w = m.works[p.frame];
     if (w.sha256 !== p.sha256) throw new DraftError("Обновите локальный анализ.");
-    return { key: "scene-" + p.frame, scene: p.frame, ...values(w.fields, workFields) };
+    return { key: "scene-" + p.frame, scene: p.frame, ...(d.contentMode === "scenery" ? {content:"scenery"} : {}), ...values(w.fields, applicableFields(d.contentMode)) };
   });
   const { theme, ...copy } = values(m.fields, releaseFields);
   const themes = themeList(theme);
@@ -110,7 +111,10 @@ export function verifyReview(d: ReleaseDraft, r: Review, base: string) {
       const asset = r.assets[i * 3 + j];
       if (!variant || variant.url !== asset.url || variant.bytes !== asset.bytes) throw invalid();
     }
-    for (const k of workFields) {
+    if (d.contentMode === "scenery") {
+      if (item.content !== "scenery" || Object.hasOwn(item,"hair") || Object.hasOwn(item,"characterId")) throw invalid();
+    } else if (Object.hasOwn(item,"content")) throw invalid();
+    for (const k of applicableFields(d.contentMode)) {
       const value = effective(fields[k]);
       const expectedValue =
         k === "portrait" || k === "landscape"
