@@ -25,7 +25,8 @@ function tone(hex: string) {
 
 // Offline drafts describe only measurable properties. No subject inference.
 export function localSuggestions(works: WorkMeta[], mode: "character" | "scenery", _catalog?: Catalog) {
-  const names = new Set<string>();
+  const names = new Set<string>(),
+    alts = new Set<string>();
   let cover = 0,
     best = -Infinity;
   const items = works.map((w, i) => {
@@ -46,24 +47,37 @@ export function localSuggestions(works: WorkMeta[], mode: "character" | "scenery
       best = score;
       cover = i;
     }
-    const base = accent ? main + " and " + accent : main + " Study";
-    let title = base;
-    if (names.has(title))
-      title =
-        main + " " + (position.includes("left") ? "Left" : position.includes("right") ? "Right" : "Center");
-    if (names.has(title)) title = "";
-    // Identical palette and position cannot support another distinct title.
-    names.add(title);
-    return {
-      title,
-      alt:
-        main +
-        " tones" +
-        (accent ? " with " + accent.toLowerCase() + " accents" : "") +
-        ", visual weight " +
-        position +
-        ".",
-    };
+    const light = w.luminance ?? [];
+    const span = Math.max(...light) - Math.min(...light);
+    const brightest = light.indexOf(Math.max(...light));
+    const direction = [
+      "upper left",
+      "top",
+      "upper right",
+      "left",
+      "center",
+      "right",
+      "lower left",
+      "bottom",
+      "lower right",
+    ][brightest];
+    const colors = [...new Set([...w.accents, ...w.dominant].map(tone))].filter((c) => c !== main);
+    const candidates = [
+      accent ? main + " and " + accent : main + " Study",
+      ...colors.slice(0, 2).map((c) => c + " against " + main),
+    ];
+    if (span > 35) candidates.push(main + " in Contrast", main + " Light");
+    const title = candidates.find((t) => !names.has(t)) ?? "";
+    if (title) names.add(title);
+    let alt =
+      main +
+      " tones" +
+      (accent ? " with " + accent.toLowerCase() + " accents" : "") +
+      (span > 35 ? ", brightest toward the " + direction : ", visual weight " + position) +
+      ".";
+    if (alts.has(alt)) alt = "";
+    if (alt) alts.add(alt);
+    return { title, alt };
   });
   const colors = [...new Set(works.flatMap((w) => w.dominant.map(tone)))].slice(0, 3);
   return {

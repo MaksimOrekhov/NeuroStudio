@@ -40,10 +40,14 @@ export async function pixels(bytes:Buffer,sha256:string,c?:Catalog):Promise<Work
   const size = 80;
   const raw = await sharp(bytes).flatten({background:"#ffffff"}).resize(size,size,{fit:"fill"}).toColourspace("srgb").raw().toBuffer();
   const bins = new Map<number,{count:number;rgb:RGB;accent:number}>();
+  const zones=Array.from({length:9},()=>({sum:0,count:0}));
   let total=0, sx=0, sy=0;
   for (let i=0;i<size*size;i++) {
     const x=(i%size+.5)/size, y=(Math.floor(i/size)+.5)/size;
     const rgb:RGB=[raw[i*3],raw[i*3+1],raw[i*3+2]];
+    const zone=zones[Math.floor(y*3)*3+Math.floor(x*3)];
+    zone.sum+=rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722;
+    zone.count++;
     const key=rgb.reduce((k,v)=>k*8+(v>>5),0);
     const bin=bins.get(key) ?? {count:0,rgb:[0,0,0] as RGB,accent:0};
     bin.count++;
@@ -72,7 +76,7 @@ export async function pixels(bytes:Buffer,sha256:string,c?:Catalog):Promise<Work
   const accents=take(colors.sort((a,b)=>b.accent-a.accent),2);
   const palette = c ? match(colors,c) : [];
   const center:Point=[round(sx/total),round(sy/total)];
-  return {sha256,width,height,ratio:width/height,dominant,accents,center,warnings:[],
+  return {sha256,width,height,ratio:width/height,dominant,accents,center,luminance:zones.map(z=>Math.round(z.sum/z.count)),warnings:[],
     fields:{palette:{local:palette},portrait:{local:center},landscape:{local:center}}};
 }
 
