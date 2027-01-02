@@ -3,9 +3,27 @@ import type { DesktopFile } from "./desktopExport";
 export const desktopBlock =
   "Для публикации нужен предпросмотр сайта с поддержкой Desktop v1. ZIP можно скачать отдельно.";
 export type ProtectedArea = { x: number; y: number; width: number; height: number };
+export const premiumBlock =
+  "Сайт пока не поддерживает публикацию Premium QHD. Вы можете сохранить черновик, скачать локальный ZIP или выбрать доступный Native QHD.";
+export type FieldOrigin = {
+  source: "local" | "vision" | "manual" | "unknown";
+  locked?: boolean;
+  stale?: boolean;
+};
+export type SuggestionState = {
+  fields?: Record<string, FieldOrigin>;
+  key: string;
+  values: Record<string, string>;
+  vision?: boolean;
+  note?: string;
+  accepted?: boolean;
+};
 export type DesktopChoice = {
+  suggestions?: SuggestionState;
   collection: string;
   frame: number;
+  version?: string;
+  approval?: string;
   manual: string;
   title: string;
   alt: string;
@@ -15,6 +33,7 @@ export type DesktopChoice = {
   protectedAreas?: ProtectedArea[];
 };
 export type DesktopDraft = {
+  suggestions?: SuggestionState;
   id: string;
   revision: number;
   title: string;
@@ -24,6 +43,26 @@ export type DesktopDraft = {
 };
 
 export type DesktopWork = {
+  proof?: {
+    sourceKind: string;
+    sourceWidth: number;
+    sourceHeight: number;
+    sourceSha256: string;
+    sourceGraphSha256: string;
+    retryOfSha256: string | null;
+    profile: string;
+    refineGraphSha256: string;
+    resultSha256: string;
+    cleanedSha256: string;
+    pixelSha256: string;
+    scale: string;
+    pipeline: string;
+    cropped: boolean;
+    expanded: boolean;
+    sourceVerified: boolean;
+    refineVerified: boolean;
+    ownerApproval: string;
+  };
   orientation: "desktop";
   id: number;
   slug: string;
@@ -39,7 +78,7 @@ export type DesktopWork = {
 };
 export type DesktopEdition = {
   orientation: "desktop";
-  version: 1;
+  version: 1 | 2;
   release: { id: string; slug: string; title: string; cover: number; members: number[] };
   works: DesktopWork[];
 };
@@ -50,10 +89,17 @@ export type DesktopReview = {
   fingerprint: string;
   edition: DesktopEdition;
   site?: DesktopAssignment & {
-    preview: {url:string; release:string; expiresAt:string};
+    preview: { url: string; release: string; expiresAt: string };
     changes: string[];
   };
-  sources: { proof?: PixelProof; file: string; sha256: string; cleaned: boolean; privacy: string; variant: number }[];
+  sources: {
+    proof?: PixelProof;
+    file: string;
+    sha256: string;
+    cleaned: boolean;
+    privacy: string;
+    variant: number;
+  }[];
 };
 
 export interface PixelProof {
@@ -65,7 +111,7 @@ export interface PixelProof {
 }
 export interface DesktopAssignment {
   orientation: "desktop";
-  desktopVersion: 1;
+  desktopVersion: 1 | 2;
   base: string;
   reviewId: string;
   catalogSha256: string;

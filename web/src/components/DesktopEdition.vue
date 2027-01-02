@@ -1,4 +1,15 @@
 <script setup lang="ts">
+import { metadataIssues } from "../../../src/metadataIssues";
+import {
+  fieldsFor,
+  fieldNames,
+  locked,
+  markManual,
+  record,
+  setLock,
+  desktopSuggestions,
+} from "../desktopSuggestions";
+import { premiumBlock } from "../../../src/desktopEdition";
 import { refreshPublishing } from "../publishingConnection";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import {
@@ -45,12 +56,36 @@ const rows = (id: string) => {
 const sourceRows = computed(() => rows(collection.value));
 const rowOf = (w: DesktopChoice) => rows(w.collection).find((r) => r.frame === w.frame);
 const selected = (w: DesktopChoice) => w.manual || rowOf(w)?.file;
+const {
+  label,
+  reload,
+  options: versions,
+  info,
+  status,
+  available: canAnalyze,
+  loading,
+  premium,
+  analyze,
+  cancel: stopAnalysis,
+  mediaUrl,
+} = desktopSuggestions(draft, selected);
+const issues = computed(() => metadataIssues(draft.value.title, draft.value.description, draft.value.works));
+const progress = computed(() => {
+  const d = draft.value;
+  const values = [d.title, d.description, d.cover, ...d.works.flatMap((w) => [w.title, w.alt])];
+  return values.filter(Boolean).length + " / " + values.length;
+});
+function lockRelease(lock: boolean) {
+  for (const target of [draft.value, ...draft.value.works]) setLock(target, lock);
+}
+const currentInfo = computed(() => work.value && info.value[frameKey(work.value)]);
 const picture = computed(() => work.value && selected(work.value));
 const activeRow = computed(() => work.value && rowOf(work.value));
 const activeCollection = computed(() => available.value.find((c) => c.id === work.value?.collection));
 const media = computed(() => review.value?.edition.works[index.value]?.downloads);
 const source = computed(() => {
   if (!picture.value || !work.value) return "";
+  if (work.value.version && work.value.version !== "original") return mediaUrl(work.value, format.value);
   const { collection: id } = work.value;
   if (format.value === "qhd") return imageUrl(id, picture.value);
   const sha = review.value?.sources[index.value]?.sha256;
@@ -67,6 +102,7 @@ let expiry: ReturnType<typeof setTimeout>;
 let requested = "";
 onBeforeUnmount(close);
 function close() {
+  stopAnalysis();
   cancel();
   invalidate();
 }
@@ -94,7 +130,9 @@ watch(index, () => {
   format.value = "qhd";
   zoom.value = false;
 });
+const removed = new Map<string, DesktopChoice>();
 function load(id: string) {
+  removed.clear();
   const found = saved.value.find((d) => d.id === id);
   draft.value = found ? JSON.parse(JSON.stringify(found)) : empty();
   if (!found && props.collectionId) {
@@ -102,14 +140,20 @@ function load(id: string) {
     for (const row of sourceRows.value) add(row.frame, row.collectionId);
   }
   index.value = 0;
+  reload();
 }
 function add(frame: number, collectionId: string) {
   const row = sourceRows.value.find((r) => r.collectionId === collectionId && r.frame === frame);
   if (!row || inDraft(collectionId, frame)) return;
   const d = draft.value;
-  const w = newChoice(row.collectionId, row.frame);
+  const fresh = newChoice(row.collectionId, row.frame);
+  const w = removed.get(frameKey(fresh)) ?? fresh;
+  removed.delete(frameKey(fresh));
   d.works.push(w);
-  if (!d.cover) d.cover = frameKey(w);
+  if (!d.cover) {
+    d.cover = frameKey(w);
+    record(d, "cover", { source: "local" });
+  }
   index.value = d.works.length - 1;
 }
 function move(step: number) {
@@ -121,7 +165,12 @@ function move(step: number) {
 function remove() {
   const d = draft.value;
   const [w] = d.works.splice(index.value, 1);
-  if (frameKey(w) === d.cover) d.cover = d.works.length ? frameKey(d.works[0]) : "";
+  delete w.approval;
+  removed.set(frameKey(w), w);
+  if (frameKey(w) === d.cover) {
+    d.cover = d.works.length ? frameKey(d.works[0]) : "";
+    record(d, "cover", { source: "local" });
+  }
   index.value = Math.max(0, index.value - 1);
 }
 function region(event: PointerEvent) {
@@ -141,8 +190,10 @@ function region(event: PointerEvent) {
     const u = Math.min(1, Math.max(0, (end.clientX - r.left) / r.width));
     const v = Math.min(1, Math.max(0, (end.clientY - r.top) / r.height));
     const box = { x: Math.min(x, u), y: Math.min(y, v), width: Math.abs(u - x), height: Math.abs(v - y) };
-    if (box.width > 0.001 && box.height > 0.001 && (target.protectedAreas?.length ?? 0) < 64)
+    if (box.width > 0.001 && box.height > 0.001 && (target.protectedAreas?.length ?? 0) < 64) {
       (target.protectedAreas ??= []).push(box);
+      markManual(target, "protectedAreas");
+    }
   };
 }
 function focus(event: MouseEvent) {
@@ -150,6 +201,7 @@ function focus(event: MouseEvent) {
   if (review.value || busy.value) return;
   const r = (event.currentTarget as HTMLElement).getBoundingClientRect();
   work.value.focus = { x: (event.clientX - r.left) / r.width, y: (event.clientY - r.top) / r.height };
+  markManual(work.value, "focus");
 }
 async function request(action: string) {
   const response = await fetch("/api/desktop-drafts", {
@@ -309,7 +361,11 @@ function open() {
               :aria-pressed="index === i"
               @click="index = i"
             >
-              <img v-if="selected(w)" :src="thumbUrl(w.collection, selected(w)!)" alt="" />
+              <img
+                v-if="selected(w)"
+                :src="mediaUrl(w, 'thumb') || thumbUrl(w.collection, selected(w)!)"
+                alt=""
+              />
               {{ i + 1 }} {{ draft.cover === frameKey(w) ? "★" : "" }}
             </button>
           </nav>
@@ -319,7 +375,10 @@ function open() {
               <button :disabled="index === draft.works.length - 1 || !!busy" @click="move(1)">Позже →</button>
               <button
                 :disabled="!!busy || draft.cover === frameKey(work)"
-                @click="draft.cover = frameKey(work)"
+                @click="
+                  draft.cover = frameKey(work);
+                  markManual(draft, 'cover');
+                "
               >
                 На обложку
               </button>
@@ -341,15 +400,82 @@ function open() {
           </template>
         </main>
         <fieldset v-if="!review" :disabled="!!busy">
+          <template v-if="work">
+            <nav class="assist">
+              <button v-if="!loading" class="btn primary" :disabled="!canAnalyze" @click="analyze(true)">
+                Заполнить через Vision
+              </button>
+              <button
+                v-else
+                @click="
+                  stopAnalysis();
+                  status = 'Отменено';
+                "
+              >
+                Отменить анализ
+              </button>
+              <small>Заполнено {{ progress }}</small>
+            </nav>
+            <small role="status">{{ status }}</small>
+            <small v-if="!canAnalyze && !loading">Для Vision нужны доступный QHD и словарь сайта.</small>
+            <small v-if="issues.length" class="hint">{{ issues.join(" · ") }}</small>
+            <details>
+              <summary>Автозаполнение и закрепление</summary>
+              <small
+                >Повторный анализ сохраняет ручные и закреплённые поля. Для замены одного текста сравните
+                варианты.</small
+              >
+              <button :disabled="loading" @click="analyze(false, undefined, '', true)">
+                Заполнить пустые поля
+              </button>
+              <nav v-if="canAnalyze && !loading">
+                <button @click="analyze(true, undefined, 'title')">Обновить название выпуска</button>
+                <button @click="analyze(true, undefined, 'description')">Обновить описание</button>
+                <button @click="analyze(true, work)">Обновить эту работу</button>
+                <button @click="analyze(true, work, 'title')">Другое название работы</button>
+                <button @click="analyze(true, work, 'alt')">Предложить Alt</button>
+              </nav>
+              <nav>
+                <button @click="lockRelease(true)">Принять и закрепить</button>
+                <button @click="lockRelease(false)">Снять все закрепления</button>
+                <button @click="setLock(work, false)">Снять у работы</button>
+              </nav>
+              <div v-for="(target, n) in [draft, work]" :key="n" class="locks">
+                <strong>{{ n ? "Текущая работа" : "Выпуск" }}</strong>
+                <button
+                  v-for="name in fieldsFor(target)"
+                  :key="name"
+                  :aria-pressed="locked(target, name)"
+                  :disabled="label(target, name) === 'Не заполнено'"
+                  @click="setLock(target, !locked(target, name), name)"
+                >
+                  {{ fieldNames[name] }} · {{ label(target, name) }} ·
+                  {{ locked(target, name) ? "Снять" : "Закрепить" }}
+                </button>
+              </div>
+            </details>
+            <small v-if="draft.suggestions?.note"
+              >Темы · только в черновике · {{ draft.suggestions.note }}</small
+            >
+            <small v-if="draft.cover"
+              >Обложка · {{ label(draft, "cover") }} · кадр
+              {{ draft.works.findIndex((w) => frameKey(w) === draft.cover) + 1 }}</small
+            >
+            <small v-if="work.suggestions?.note">{{ work.suggestions.note }}</small>
+            <small v-if="premium">{{ premiumBlock }}</small>
+          </template>
           <label
-            >Название выпуска<input
+            >Название выпуска · {{ label(draft, "title")
+            }}<input
               v-model.trim="draft.title"
+              @input="markManual(draft, 'title')"
               maxlength="300"
               placeholder="Desktop collection"
           /></label>
           <label
-            >Описание · только в черновике<textarea
+            >Описание · {{ label(draft, "description") }} · только в черновике<textarea
               v-model="draft.description"
+              @input="markManual(draft, 'description')"
               maxlength="2000"
               rows="2"
             ></textarea>
@@ -360,7 +486,13 @@ function open() {
               {{ activeCollection?.generation?.contentMode === "scenery" ? "Scenery" : "Character" }}</strong
             >
             <label
-              >Вариант<select v-model="work.manual">
+              >Вариант<select
+                v-model="work.manual"
+                @change="
+                  delete work.version;
+                  delete work.approval;
+                "
+              >
                 <option value="">
                   Авто ·
                   {{
@@ -375,16 +507,70 @@ function open() {
                 </option>
               </select></label
             >
-            <label>Название работы<input v-model.trim="work.title" maxlength="300" /></label>
-            <label>Alt-текст<textarea v-model.trim="work.alt" maxlength="300" rows="2"></textarea></label>
             <label
-              >Full HD + QHD<select v-model="work.method">
+              >Источник QHD
+              <select
+                v-model="work.version"
+                @change="
+                  delete work.approval;
+                  work.method = 'off';
+                "
+              >
+                <option :value="undefined">
+                  Выбор из Library{{ currentInfo?.version === "original" ? " · Native QHD · 2560×1440" : "" }}
+                </option>
+                <option v-if="versions[frameKey(work)]?.includes('original')" value="original">
+                  Native QHD · 2560×1440
+                </option>
+                <option
+                  v-for="v in versions[frameKey(work)]?.filter((v) => v !== 'original')"
+                  :key="v"
+                  :value="v"
+                >
+                  Premium · {{ v }} · 2560×1440
+                </option>
+              </select>
+            </label>
+            <label v-if="currentInfo?.approval"
+              ><input
+                type="checkbox"
+                :checked="work.approval === currentInfo.approval"
+                @change="
+                  work.approval = ($event.target as HTMLInputElement).checked
+                    ? currentInfo.approval
+                    : undefined
+                "
+              />Одобряю Premium QHD · {{ work.version }} · 1280×720 → 2560×1440</label
+            >
+            <label
+              >Название работы · {{ label(work, "title")
+              }}<input v-model.trim="work.title" @input="markManual(work, 'title')" maxlength="300"
+            /></label>
+            <label
+              >Alt-текст · {{ label(work, "alt")
+              }}<textarea
+                v-model.trim="work.alt"
+                @input="markManual(work, 'alt')"
+                maxlength="300"
+                rows="2"
+              ></textarea>
+            </label>
+            <label
+              >Full HD + QHD<select v-model="work.method" :disabled="!!currentInfo?.approval">
                 <option value="off">Без 4K</option>
                 <option value="ai">4K · AI Enhanced</option>
                 <option value="classic">4K · Classic</option>
               </select></label
             >
-            <button v-if="work.focus" @click="delete work.focus">Сбросить фокус</button>
+            <button
+              v-if="work.focus"
+              @click="
+                delete work.focus;
+                markManual(work, 'focus');
+              "
+            >
+              Сбросить фокус
+            </button>
             <details @toggle="protect = false">
               <summary>Палитра и защищённые области</summary>
               <nav>
@@ -393,20 +579,37 @@ function open() {
                   :key="i"
                   type="color"
                   v-model="work.palette![i]"
+                  @input="markManual(work, 'palette')"
                   :aria-label="'Цвет ' + (i + 1)"
                 />
                 <button
                   :disabled="(work.palette?.length ?? 0) >= 8"
-                  @click="(work.palette ??= []).push('#7884cf')"
+                  @click="
+                    (work.palette ??= []).push('#7884cf');
+                    markManual(work, 'palette');
+                  "
                 >
                   + Цвет
                 </button>
-                <button @click="delete work.palette">Автоцвет</button>
+                <button
+                  @click="
+                    delete work.palette;
+                    markManual(work, 'palette');
+                  "
+                >
+                  Автоцвет
+                </button>
               </nav>
               <button :aria-pressed="protect" @click="protect = !protect">
                 {{ protect ? "Выделите область мышью" : "Защитить область" }}
               </button>
-              <button v-if="work.protectedAreas?.length" @click="work.protectedAreas.pop()">
+              <button
+                v-if="work.protectedAreas?.length"
+                @click="
+                  work.protectedAreas.pop();
+                  markManual(work, 'protectedAreas');
+                "
+              >
                 Убрать последнюю
               </button>
             </details>
@@ -419,7 +622,7 @@ function open() {
         <aside v-else>
           <strong>{{ review.edition.release.title }} · {{ review.edition.works.length }} работ</strong>
           <small
-            >Desktop v1 · черновик {{ review.revision
+            >Desktop v{{ review.edition.version }} · черновик {{ review.revision
             }}{{ review.site ? " · сайт " + review.site.revision : "" }} · main
             {{ review.base.slice(0, 8) }}</small
           >
@@ -452,7 +655,7 @@ function open() {
               >{{ review.site.entry.works[i].slug }} ↗</a
             >
             <small
-              >{{ w.alt }} · Full HD + QHD
+              >{{ w.alt }} · Full HD + QHD · {{ w.proof ? "Premium " + draft.works[i].version : "Native" }}
               {{
                 w.downloads.uhd ? " + 4K " + (draft.works[i].method === "ai" ? "AI Enhanced" : "Classic") : ""
               }}</small
@@ -476,15 +679,21 @@ function open() {
       <footer>
         <small role="status">{{
           message ||
+          (premium && premiumBlock) ||
           (busy ? "Обработка…" : review?.site ? "Проверьте работы и разрешения на сайте" : desktopBlock)
         }}</small>
         <button v-if="busy" @click="cancel">Отменить</button>
         <template v-else-if="review">
           <button @click="invalidate">К правкам</button>
-          <button v-if="review.site" class="btn primary" :disabled="!rights" @click="run('publish')">
+          <button
+            v-if="review.site && !premium"
+            class="btn primary"
+            :disabled="!rights"
+            @click="run('publish')"
+          >
             Подтвердить и добавить в очередь
           </button>
-          <button v-else class="btn primary" :disabled="!rights" @click="run('confirm')">
+          <button v-else-if="!review.site" class="btn primary" :disabled="!rights" @click="run('confirm')">
             Подтвердить и скачать ZIP
           </button>
         </template>
@@ -508,6 +717,26 @@ function open() {
 </template>
 
 <style scoped>
+.locks {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+}
+.locks button {
+  white-space: normal;
+  text-align: left;
+}
+.hint {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.assist {
+  justify-content: space-between;
+}
+details nav {
+  flex-wrap: wrap;
+}
+
 aside a:not(.btn) {
   color: #b8adff;
   font-size: 12px;

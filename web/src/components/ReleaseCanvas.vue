@@ -4,7 +4,7 @@ import { computed, ref, watch } from "vue";
 import { crop, effective, type Point, type WorkMeta } from "../../../src/releaseMetadata";
 import { pan, unit, downloadSize } from "../../../src/releaseReview";
 const props = defineProps<{ work: WorkMeta; src: string; ratios: number[]; title: string; disabled: boolean }>();
-const emit = defineEmits<{ adjusting:[boolean]; save: [field: string, value: Point | null] }>();
+const emit = defineEmits<{ adjusting:[boolean]; save: [field: string, value: Point | null, operation?: "local" | "accept" | "restore"] }>();
 const modes = ["Оригинал", "Смартфон", "Обложка", "Карточка"] as const;
 const mode = ref<(typeof modes)[number]>("Смартфон");
 const skin = ref("Lock"),
@@ -31,10 +31,10 @@ watch([() => props.work.sha256, axis], () => {
   pending.value = undefined;
   history.value = [];
 });
-function save(value: Point | null, remember = true) {
+function save(value: Point | null, remember = true, operation?: "local" | "accept" | "restore") {
   if (props.disabled) return;
   if (remember) history.value.push((field.value.manual as Point) ?? null);
-  emit("save", axis.value, value);
+  emit("save", axis.value, value, operation);
 }
 function choose(next: (typeof modes)[number]) {
   mode.value = next;
@@ -190,11 +190,11 @@ function arrows(e: KeyboardEvent) {
       <button :disabled="!history.length || disabled" @click="!disabled && save(history.pop()!, false)">↶ Отменить</button>
       <button
         :disabled="!(field.vision ?? field.suggestion) || disabled"
-        @click="save((field.vision ?? field.suggestion) as Point)"
+        @click="save(null,true,field.vision?'accept':'restore')"
       >
         Фокус Vision
       </button>
-      <button :disabled="disabled" @click="save(field.local as Point)">Локальный</button>
+      <button :disabled="disabled" @click="save(null,true,'local')">Локальный</button>
     </div>
   </section>
 </template>

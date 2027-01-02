@@ -119,8 +119,8 @@ export class DesktopBridge {
       const tree = join(app, "..");
       const git = (...args: string[]) => runner(s)("git", args, tree, "workspace");
       requireMatch((await git("rev-parse", "HEAD")) === base && !(await git("status", "--porcelain")));
-      const cli = (op: string, fields = {}) => desktopCommand(app, workspace, op, s, fields);
-      checkDesktop((await cli("capabilities")).data);
+      const cli = (op: string, fields = {}) => desktopCommand(app, workspace, op, s, fields,p.edition.version);
+      checkDesktop((await cli("capabilities")).data,p.edition.version);
       const status = (await cli("status")).data;
       const raw = await readFile(join(app, catalogPath), "utf8").catch((e) => {
         if (e.code !== "ENOENT") throw e;
@@ -185,7 +185,7 @@ export class DesktopBridge {
         stop,
         disposed,
         validate: (signal: AbortSignal) =>
-          desktopCommand(session.app, session.workspace, "validate", signal).then((r) =>
+          desktopCommand(session.app, session.workspace, "validate", signal,{},p.edition.version).then((r) =>
             requireMatch(same(r.data, session.result), "Манифест или файлы проверки изменились."),
           ),
       };
@@ -236,7 +236,9 @@ export class DesktopBridge {
     guard: () => Promise<void>,
     send: (tree: string, proof: DesktopProof) => Promise<void>,
   ) {
-    const session = await this.open(j.approval.base, await this.check(j, s), s);
+    const checked=await this.check(j,s);
+    requireMatch(checked.edition.version===1);
+    const session = await this.open(j.approval.base, checked, s);
     try {
       const { result, tree, existing } = session;
       requireMatch(same(result, j.desktop!.result) && session.manifest === j.desktop!.manifest);

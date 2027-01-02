@@ -1,0 +1,17 @@
+[
+  {"name":"swapped-image","image":"valid/media/1-qhd.png","error":"PREMIUM_PIXEL_MISMATCH"},
+  {"name":"one-pixel","image":"invalid/pixel.png","error":"PREMIUM_PIXEL_MISMATCH"},
+  {"name":"wrong-sha","patch":{"sourceSha256":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"},"error":"INVALID_PREMIUM_PROOF"},
+  {"name":"first-size","patch":{"sourceWidth":1920},"error":"INVALID_PREMIUM_PROOF"},
+  {"name":"wrong-scale","patch":{"scale":"3/1"},"error":"INVALID_PREMIUM_PROOF"},
+  {"name":"profile-changed","patch":{"profile":"gentle"},"error":"INVALID_PREMIUM_PROOF"},
+  {"name":"owner-missing","remove":"ownerApproval","error":"INVALID_PREMIUM_PROOF"},
+  {"name":"retry-swapped","base":"retry","patch":{"retryOfSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"error":"INVALID_PREMIUM_PROOF"},
+  {"name":"resize","patch":{"pipeline":"lanczos3"},"error":"INVALID_PREMIUM_PROOF"},
+  {"name":"outpaint","patch":{"expanded":true},"error":"INVALID_PREMIUM_PROOF"},
+  {"name":"unknown-method","method":"unknown","error":"INVALID_PREMIUM_PROOF"},
+  {"name":"private-metadata","image":"invalid/metadata.png","error":"UNSAFE_PNG"},
+  {"name":"unsupported-version","version":3,"error":"UNSUPPORTED_VERSION"},
+  {"name":"missing-capability","disabled":true,"error":"UNSUPPORTED_VERSION"},
+  {"name":"stale-review","revision":2,"approvedRevision":1,"error":"STALE_REVIEW"}
+]

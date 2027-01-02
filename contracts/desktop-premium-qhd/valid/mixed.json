@@ -1,0 +1,142 @@
+{
+  "version": 2,
+  "orientation": "desktop",
+  "release": {
+    "id": "planes",
+    "slug": "planes",
+    "title": "Colored Planes",
+    "cover": 93002,
+    "members": [
+      93001,
+      93002
+    ]
+  },
+  "works": [
+    {
+      "orientation": "desktop",
+      "id": 93001,
+      "slug": "green-plane",
+      "title": "Green Plane",
+      "alt": "Mint rectangle on a violet field",
+      "content": "scenery",
+      "palette": [
+        "#391D58",
+        "#70D9BE"
+      ],
+      "thumb": {
+        "path": "0-thumb.png",
+        "width": 480,
+        "height": 270,
+        "bytes": 1351,
+        "sha256": "4f6651d41b8d0f6da29bb4c8830d0e8fcfec10ed23379abd4ba7195a9e836ba0",
+        "format": "png",
+        "method": "lanczos3",
+        "sourceSha256": "03856d15774a8d4e3e73ceb5b6cde44576a7930f0fc0d927fed23870e9788bc0"
+      },
+      "preview": {
+        "path": "0-preview.png",
+        "width": 1280,
+        "height": 720,
+        "bytes": 5180,
+        "sha256": "6cf65b2bea1b1f985d5730a4c1beaed850b521af5c017f585c4b6d840edfd0a6",
+        "format": "png",
+        "method": "lanczos3",
+        "sourceSha256": "03856d15774a8d4e3e73ceb5b6cde44576a7930f0fc0d927fed23870e9788bc0"
+      },
+      "downloads": {
+        "qhd": {
+          "path": "0-qhd.png",
+          "width": 2560,
+          "height": 1440,
+          "bytes": 15462,
+          "sha256": "03856d15774a8d4e3e73ceb5b6cde44576a7930f0fc0d927fed23870e9788bc0",
+          "format": "png",
+          "method": "diffusion-premium"
+        },
+        "fullHd": {
+          "path": "0-fullHd.png",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 9809,
+          "sha256": "69dbc063a77299d08fcc53124126d1887666f7e4820b7d5c26c64fdc857ecac8",
+          "format": "png",
+          "method": "lanczos3",
+          "sourceSha256": "03856d15774a8d4e3e73ceb5b6cde44576a7930f0fc0d927fed23870e9788bc0"
+        }
+      },
+      "proof": {
+        "sourceKind": "generated",
+        "sourceWidth": 1280,
+        "sourceHeight": 720,
+        "sourceSha256": "72a047860daa607ec130fc20c24e75dd449d6609d614c60228edd9346c0de6e3",
+        "sourceGraphSha256": "bdeed26de37b8ef715360a5f9d327de7c1ba5e345dae11b54d2bfb3ef4e0ec0f",
+        "retryOfSha256": null,
+        "profile": "balanced",
+        "refineGraphSha256": "8b7f1f1352f13fe390e55827936eb8d775e7fe9b4281e90314d3056c693a62e4",
+        "resultSha256": "6edc3bf2eb3e3f2855b03a27f5667f7e8b771ac680f43a1af36c62514538b541",
+        "cleanedSha256": "03856d15774a8d4e3e73ceb5b6cde44576a7930f0fc0d927fed23870e9788bc0",
+        "pixelSha256": "298940c0546002198ee6f83eef3d6a0d28a0589ee3e1ea87cd2b3124ecddea88",
+        "scale": "2/1",
+        "pipeline": "lanczos-vae-diffusion-v1",
+        "cropped": false,
+        "expanded": false,
+        "sourceVerified": true,
+        "refineVerified": true,
+        "ownerApproval": "81f93f0f8e14df635f61a3b88364de92366549db8d610cdb5a937d6486c0336f"
+      }
+    },
+    {
+      "orientation": "desktop",
+      "id": 93002,
+      "slug": "gold-plane",
+      "title": "Golden Plane",
+      "alt": "Gold rectangle on a navy field",
+      "content": "scenery",
+      "palette": [
+        "#162A44",
+        "#F4B443"
+      ],
+      "thumb": {
+        "path": "1-thumb.png",
+        "width": 480,
+        "height": 270,
+        "bytes": 1355,
+        "sha256": "ac9ece917f9a5083b70c0bf28f6d55aca3235965e6b08cfd3d1d735ba7aa0ea9",
+        "format": "png",
+        "method": "lanczos3",
+        "sourceSha256": "f9ae644399a72fc4733bfb1b62939a490093dd8494e4058e00f00ecc08c3a673"
+      },
+      "preview": {
+        "path": "1-preview.png",
+        "width": 1280,
+        "height": 720,
+        "bytes": 5183,
+        "sha256": "1f91298e40ddd7605ce3f90ad2b95a325f6179129da63f4c606bdc4044344686",
+        "format": "png",
+        "method": "lanczos3",
+        "sourceSha256": "f9ae644399a72fc4733bfb1b62939a490093dd8494e4058e00f00ecc08c3a673"
+      },
+      "downloads": {
+        "qhd": {
+          "path": "1-qhd.png",
+          "width": 2560,
+          "height": 1440,
+          "bytes": 15458,
+          "sha256": "f9ae644399a72fc4733bfb1b62939a490093dd8494e4058e00f00ecc08c3a673",
+          "format": "png",
+          "method": "original"
+        },
+        "fullHd": {
+          "path": "1-fullHd.png",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 9807,
+          "sha256": "351cd17c0a038f9ea192ad7815ac7953340e7b79734789a6a4f8e8493f409feb",
+          "format": "png",
+          "method": "lanczos3",
+          "sourceSha256": "f9ae644399a72fc4733bfb1b62939a490093dd8494e4058e00f00ecc08c3a673"
+        }
+      }
+    }
+  ]
+}

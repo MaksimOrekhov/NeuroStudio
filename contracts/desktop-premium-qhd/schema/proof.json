@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "desktop.premiumQhd.v1 work.proof",
+  "type": "object",
+  "additionalProperties": false,
+  "$defs": {"hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+  "required": [
+    "sourceKind", "sourceWidth", "sourceHeight", "sourceSha256", "sourceGraphSha256",
+    "retryOfSha256", "profile", "refineGraphSha256", "resultSha256", "cleanedSha256",
+    "pixelSha256", "scale", "pipeline", "cropped", "expanded", "sourceVerified",
+    "refineVerified", "ownerApproval"
+  ],
+  "properties": {
+    "sourceKind": {"enum": ["generated", "retry"]},
+    "sourceWidth": {"const": 1280},
+    "sourceHeight": {"const": 720},
+    "sourceSha256": {"$ref": "#/$defs/hash"},
+    "sourceGraphSha256": {"$ref": "#/$defs/hash"},
+    "retryOfSha256": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/hash"}]},
+    "profile": {"enum": ["gentle", "balanced"]},
+    "refineGraphSha256": {"$ref": "#/$defs/hash"},
+    "resultSha256": {"$ref": "#/$defs/hash"},
+    "cleanedSha256": {"$ref": "#/$defs/hash"},
+    "pixelSha256": {"$ref": "#/$defs/hash"},
+    "scale": {"const": "2/1"},
+    "pipeline": {"const": "lanczos-vae-diffusion-v1"},
+    "cropped": {"const": false},
+    "expanded": {"const": false},
+    "sourceVerified": {"const": true},
+    "refineVerified": {"const": true},
+    "ownerApproval": {"$ref": "#/$defs/hash"}
+  },
+  "if": {"properties": {"sourceKind": {"const": "retry"}}},
+  "then": {"properties": {"retryOfSha256": {"$ref": "#/$defs/hash"}}},
+  "else": {"properties": {"retryOfSha256": {"type": "null"}}}
+}

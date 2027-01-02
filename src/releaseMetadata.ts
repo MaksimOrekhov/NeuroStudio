@@ -5,7 +5,17 @@ export interface ThemeAdvice {
   confidence: "high" | "medium" | "low";
   review: boolean;
 }
+export type FieldSource = "manual" | "vision" | "local" | "unknown";
 export interface Field {
+  // A locked value is kept in the legacy manual slot for older readers.
+  source?: FieldSource;
+  unlocked?: boolean;
+  previous?: Field;
+  compare?: boolean;
+  rejected?:boolean;
+  rejectedLocal?:boolean;
+  accepted?:boolean;
+  stale?:boolean;
   advice?: ThemeAdvice;
   staleVision?: boolean;
   suggestion?: Value;
@@ -13,10 +23,18 @@ export interface Field {
   vision?: Value;
   manual?: Value;
 }
-export const effective = (field?: Field) => field?.manual ?? field?.vision ?? field?.local;
-export const origin = (field?: Field) => field?.manual !== undefined ? "manual" : field?.vision !== undefined ? "vision" : "local";
+export const pinned = (field?: Field) => field?.manual !== undefined && !field.unlocked;
+export function effective(field?: Field):Value|undefined {
+  return field?.manual ?? (field?.compare ? effective(field.previous) : field?.vision) ?? field?.local;
+}
+export function origin(field?: Field):FieldSource {
+  if (field?.manual !== undefined) return field.source ?? (field.accepted ? "unknown" : "manual");
+  if (field?.compare) return origin(field.previous);
+  return field?.vision !== undefined ? "vision" : field?.local !== undefined ? "local" : "unknown";
+}
 export const releaseFields = ["title","description","theme"];
 export const workFields = ["title","alt","tags","light","hair","portrait","landscape","palette"];
+export const applicableFields = (mode?:string) => mode==="scenery" ? workFields.filter(k=>k!=="hair") : workFields;
 export interface Catalog {
   themes:string[];
   themeDescriptions?: Record<string,string>;
@@ -47,6 +65,7 @@ export function themeIssue(value: unknown, c?: Catalog) {
   if (c && keys.some(k => !c.themes.includes(k))) return "Выберите темы из актуального словаря сайта.";
 }
 export interface WorkMeta {
+  luminance?:number[];
   sha256:string;
   width:number;
   height:number;
@@ -55,6 +74,8 @@ export interface WorkMeta {
   accents:string[];
   center:Point;
   subject?:Point;
+  regionsPinned?:boolean;
+  regionsSource?:"vision";
   regions?: import("./clockZone").Region[];
   rawLandscape?:Point;
   faces?:number;
@@ -68,6 +89,9 @@ export interface Metadata {
   contract: {version:1; sha:string; catalog:Catalog} | null;
   fields:Record<string,Field>;
   works:Record<number,WorkMeta>;
+  savedEdits?:Record<number,Record<string,Field>>;
+  localKey?:string;
+  localCover?:{frame:number;reason:string};
   recommended?:number;
   state:"local"|"partial"|"review"|"complete";
   stats:{at:string; ms:number; requests:number; tokens:number|null; cached:boolean};

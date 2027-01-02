@@ -156,8 +156,8 @@ export function desktopDraftRoutes(
       if (action === "save") {
         const hashes = new Set<string>();
         for (const w of d.works) {
-          const { file } = await desktopSource(store.dir, batches, w);
-          const hash = digest(await readFile(join(store.dir, w.collection, file)));
+          const { file,premium } = await desktopSource(store.dir, batches, w);
+          const hash = digest(premium?.bytes ?? await readFile(join(store.dir, w.collection, file)));
           requireState(!hashes.has(hash), "Одна работа добавлена дважды.");
           hashes.add(hash);
         }
@@ -186,6 +186,7 @@ export function desktopDraftRoutes(
         for (const [id, s] of sessions) if (s.expires <= Date.now()) discard(id);
         const previous = sessions.get(d.id);
         const publish = action === "publish";
+        requireState(!publish || !d.works.some(w=>w.version && w.version!=="original"),"Premium QHD доступен только для проверки.");
         const confirm = action === "confirm" || publish;
         if (publish)
           requireState(previous?.site?.alive(), "Предпросмотр недоступен. Повторите проверку на сайте.");
@@ -236,7 +237,7 @@ export function desktopDraftRoutes(
               prior.file === source.file &&
                 prior.privacy === source.privacy &&
                 source.content === p.edition.works[i].content &&
-                digest(await readFile(join(store.dir, w.collection, source.file))) === prior.sha256,
+                (!source.premium || source.approval===w.approval) && digest(source.premium?.bytes ?? await readFile(join(store.dir, w.collection, source.file))) === prior.sha256,
             );
           }
           signal.throwIfAborted();

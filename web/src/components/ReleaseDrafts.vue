@@ -97,7 +97,7 @@ async function run(action: string, fields: object = {}) {
   }else if(previousReview.value) dismiss();
   if (["list","open","create","delete","duplicate"].includes(action)) preparing.value=false;
   const record=requestTime(action,fields);
-  stage.value=action;
+  stage.value=action==="fill"?"vision":action;
   controller=new AbortController();
   if (!dialog.value?.open) {
     rows.value = [];
@@ -116,6 +116,12 @@ async function run(action: string, fields: object = {}) {
       const next = await request(action,fields);
       if(next.review && !(Date.parse(next.review.preview.expiresAt)>Date.now()))throw new Error(expiryMessage);
       view.value = next;
+      if (["create","open","duplicate"].includes(action) && next.draft.status==="draft" && !next.draft.approval) {
+        stage.value="local";
+        const {draftId,revision}=next.draft;
+        view.value=await request("local",{draftId,revision});
+        preparing.value=true;
+      }
       if(action==="publish")window.dispatchEvent(new Event("publication"));
       if(action==="local" || (action==="open" && view.value?.draft.approval)) preparing.value=true;
       if(view.value?.draft.status!=="draft") preparing.value=false;
@@ -181,7 +187,7 @@ defineExpose({renew,open:(draftId:string)=>run("open",{draftId})})
           <h2 id="release-heading">{{ draft ? title(draft.collectionId) : "Черновики выпусков" }}</h2>
         </div>
         <span class="muted small" role="status">{{ stage==="resume" ? "Проверка актуальности предпросмотра…" : stage==="review" ? "Проверка сайта и сборка превью…" : stage==="vision" ? "Vision анализирует изображения…" : stage==="local" ? "Локальный анализ…" : busy ? "Сохраняем и проверяем…" : error ? "" : draft?.approval?.mode ? "Статус в Библиотеке" : draft ? "Сохранено локально" : "Только на этом компьютере" }}</span>
-        <button v-if="stage==='vision'||checking" class="btn sm" @click="controller?.abort()">Отменить операцию</button>
+        <button v-if="stage==='vision'||stage==='local'||checking" class="btn sm" @click="controller?.abort()">Отменить операцию</button>
         <button class="btn sm" :disabled="busy || editing" @click="dialog?.close()">Закрыть</button>
       </header>
       <div v-if="error" class="note warn" role="alert">

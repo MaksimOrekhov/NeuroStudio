@@ -12,7 +12,7 @@ export interface DesktopFile {
   format: "png";
   bytes: number;
   sha256: string;
-  method: (typeof formats)[Format]["method"];
+  method: "diffusion-premium" | (typeof formats)[Format]["method"];
   sourceSha256?: string;
 }
 export interface Prepared {

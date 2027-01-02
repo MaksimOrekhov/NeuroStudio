@@ -50,9 +50,21 @@ export const visionPrompt=(count:number,c:Catalog)=>[
   "Use coordinates from 0 to 1 from top left of each full image, two decimals. center is the visual center. subject is the center of the primary face or key object. Count faces. Choose portrait focus for a tall phone wallpaper (crop center shifts down by 14 percent of crop height, clock centered horizontally from 11 to 21.45 percent of height), landscape focus for a wide banner. Preserve faces and defining details. Mark cropRisk for difficult crops, uncertain for ambiguity, occlusion or low confidence.",
 ].join("\n");
 
-export type Scope = {field:string; single:boolean; overview?:number};
+export type Scope = {field:string; single:boolean; overview?:number; contentMode?:"character"|"scenery"; profile?:"desktop"|"mobile"};
 export function instructions(count:number,c:Catalog,scope:Scope) {
-  const prompt=visionPrompt(count,c), schema=visionSchema(c);
+  const schema=visionSchema(c);
+  const scenery=scope.contentMode==="scenery";
+  if(scenery) {
+    const item=schema.properties.works.items;
+    Reflect.deleteProperty(item.properties,"hair");
+    item.required=item.required.filter(k=>k!=="hair");
+  }
+  const prompt=[visionPrompt(count,c),
+    "Use a distinctive release title of two to six words, no numbering. Avoid stock phrases and repetitive titles. Anchor each alt in a concrete distinction. Check which object each color belongs to. Avoid uncertain material and garment guesses. A dark curtain alone is not Gothic. For a single image never describe a series.",
+    scenery?"Describe terrain, architecture, depth, weather and light only when visible. No human traits required. Use zero faces and empty regions for unpopulated scenes. Focus on the main landmark.":
+      "Ground the copy in the visible gesture, gaze, silhouette, clothing and light. Do not invent a name or lore.",
+    scope.profile==="desktop"?"Prioritize landscape focus and readability around desktop icons and the bottom taskbar. Ignore phone crop risks.":"Check the clock and bottom navigation area."
+  ].join(" ");
   const {works,...release}=schema.properties;
   const context=scope.overview
     ? "The first image is a contact sheet of all "+scope.overview+" works in row-major order. Use it for the release and cover id (1 through "+scope.overview+"). Return work records only for the remaining "+count+" attachments, numbered from 1."
@@ -141,7 +153,7 @@ export function validateField(json:unknown,field:string,c:Catalog) {
   return validateValue(field,v,c);
 }
 
-export function validateVision(json:unknown,count:number,c:Catalog,coverCount=count):VisionAnswer {
+export function validateVision(json:unknown,count:number,c:Catalog,coverCount=count,mode?:"character"|"scenery"):VisionAnswer {
   const schema=visionSchema(c);
   exact(json,schema.required);
   const theme=themeProposal(json.theme,c);
@@ -150,7 +162,7 @@ export function validateVision(json:unknown,count:number,c:Catalog,coverCount=co
   check(Array.isArray(works) && works.length===count);
   const ids=new Set<number>(),titles=new Set<string>();
   const parsed=works.map(w=>{
-    const keys=schema.properties.works.items.required;
+    const keys=schema.properties.works.items.required.filter(k=>mode!=="scenery"||k!=="hair"||Object.hasOwn(w,k));
     // Previously validated replies in local drafts have no regions.
     exact(w,Object.hasOwn(w,"regions")?keys:keys.filter(k=>k!=="regions"));
     if ("regions" in w) {
@@ -163,13 +175,13 @@ export function validateVision(json:unknown,count:number,c:Catalog,coverCount=co
     }
     check(typeof w.id==="number" && Number.isInteger(w.id) && w.id>=1 && w.id<=count && !ids.has(w.id));
     ids.add(w.id);
-    for(const key of ["title","alt","tags","hair","light"]) validateValue(key,w[key],c);
+    for(const key of ["title","alt","tags","hair","light"]) if(key!=="hair"||mode!=="scenery") validateValue(key,w[key],c);
     const title=String(w.title).toLowerCase();
     check(!titles.has(title),"Названия работ должны различаться.");
     titles.add(title);
     check(typeof w.faces==="number" && Number.isSafeInteger(w.faces) && w.faces>=0 &&
       typeof w.uncertain==="boolean" && typeof w.cropRisk==="boolean");
-    const result={...w};
+    const result:Record<string,unknown>={...w,...(mode==="scenery"?{hair:""}:{})};
     for(const key of ["portrait","landscape","subject","center"]) {
       const p=w[key];
       exact(p,["x","y"]);

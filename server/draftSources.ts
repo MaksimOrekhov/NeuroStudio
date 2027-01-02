@@ -95,8 +95,7 @@ export async function draftSources(dir: string, batches: string, id: string) {
   const local = (await lstat(folder).catch(() => null))?.isDirectory() &&
     (await lstat(join(folder,"collection.json")).catch(() => null))?.isFile();
   const c = local ? await readCollection(dir,id) : null;
-  if (c?.generation?.contentMode === "scenery")
-    throw new DraftError("Публикация локаций пока не поддерживается. Оригиналы можно скачать.");
+  const contentMode = c?.generation?.contentMode === "scenery" ? "scenery" : "character";
   if (isLandscape(c?.generation)) throw new DraftError(desktopPublishingNotice);
   const options: Option[] = [];
   for (const f of c?.frames ?? []) {
@@ -125,10 +124,13 @@ export async function draftSources(dir: string, batches: string, id: string) {
     }
   }
 
+  async function currentPrivacy() {
+    return privacyOf(batches,id,JSON.parse(await readFile(join(folder,"collection.json"),"utf8")));
+  }
+
   async function initial() {
     if (!c || c.status !== "done") throw new DraftError("Выберите готовую коллекцию.");
-    const meta = JSON.parse(await readFile(join(folder,"collection.json"),"utf8"));
-    const privacy = await privacyOf(batches,id,meta);
+    const privacy = await currentPrivacy();
     const manual = privacy !== "public";
     const pendingBest: PendingBest[] = [];
     const picks: DraftPick[] = [];
@@ -148,7 +150,7 @@ export async function draftSources(dir: string, batches: string, id: string) {
         }
       }
     }
-    return { privacy, manual, picks, pendingBest };
+    return { contentMode, privacy, manual, picks, pendingBest };
   }
 
   async function verify(picks: DraftPick[]) {
@@ -174,5 +176,5 @@ export async function draftSources(dir: string, batches: string, id: string) {
     }
     throw new DraftError("Исходник изменился. Откройте черновик заново.",409);
   }
-  return { options, initial, pick, verify, selectedBytes };
+  return { options, currentPrivacy, initial, pick, verify, selectedBytes };
 }

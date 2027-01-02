@@ -1,0 +1,88 @@
+{
+  "version": 2,
+  "orientation": "desktop",
+  "release": {
+    "id": "planes",
+    "slug": "planes",
+    "title": "Colored Planes",
+    "cover": 93001,
+    "members": [
+      93001
+    ]
+  },
+  "works": [
+    {
+      "orientation": "desktop",
+      "id": 93001,
+      "slug": "green-plane",
+      "title": "Green Plane",
+      "alt": "Mint rectangle on a violet field",
+      "content": "scenery",
+      "palette": [
+        "#391D58",
+        "#70D9BE"
+      ],
+      "thumb": {
+        "path": "0-thumb.png",
+        "width": 480,
+        "height": 270,
+        "bytes": 1351,
+        "sha256": "4f6651d41b8d0f6da29bb4c8830d0e8fcfec10ed23379abd4ba7195a9e836ba0",
+        "format": "png",
+        "method": "lanczos3",
+        "sourceSha256": "03856d15774a8d4e3e73ceb5b6cde44576a7930f0fc0d927fed23870e9788bc0"
+      },
+      "preview": {
+        "path": "0-preview.png",
+        "width": 1280,
+        "height": 720,
+        "bytes": 5180,
+        "sha256": "6cf65b2bea1b1f985d5730a4c1beaed850b521af5c017f585c4b6d840edfd0a6",
+        "format": "png",
+        "method": "lanczos3",
+        "sourceSha256": "03856d15774a8d4e3e73ceb5b6cde44576a7930f0fc0d927fed23870e9788bc0"
+      },
+      "downloads": {
+        "qhd": {
+          "path": "0-qhd.png",
+          "width": 2560,
+          "height": 1440,
+          "bytes": 15462,
+          "sha256": "03856d15774a8d4e3e73ceb5b6cde44576a7930f0fc0d927fed23870e9788bc0",
+          "format": "png",
+          "method": "diffusion-premium"
+        },
+        "fullHd": {
+          "path": "0-fullHd.png",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 9809,
+          "sha256": "69dbc063a77299d08fcc53124126d1887666f7e4820b7d5c26c64fdc857ecac8",
+          "format": "png",
+          "method": "lanczos3",
+          "sourceSha256": "03856d15774a8d4e3e73ceb5b6cde44576a7930f0fc0d927fed23870e9788bc0"
+        }
+      },
+      "proof": {
+        "sourceKind": "generated",
+        "sourceWidth": 1280,
+        "sourceHeight": 720,
+        "sourceSha256": "b6f1addd4197f712ad1610b338a5a8630a6a4ce16272feb1981360713c7caaba",
+        "sourceGraphSha256": "b5f6ba4f5be8ea0737ed410077aa0605424554735db34bfb66f5488f214ca73f",
+        "retryOfSha256": null,
+        "profile": "gentle",
+        "refineGraphSha256": "856b97656bdebfffbb40268b1b30cabb5332446056dbac4727f3bc34f18fde0b",
+        "resultSha256": "637bc186179fced342658703f6784aabba21045aee6eae98e65c7bdc7ee96a3c",
+        "cleanedSha256": "03856d15774a8d4e3e73ceb5b6cde44576a7930f0fc0d927fed23870e9788bc0",
+        "pixelSha256": "298940c0546002198ee6f83eef3d6a0d28a0589ee3e1ea87cd2b3124ecddea88",
+        "scale": "2/1",
+        "pipeline": "lanczos-vae-diffusion-v1",
+        "cropped": false,
+        "expanded": false,
+        "sourceVerified": true,
+        "refineVerified": true,
+        "ownerApproval": "bb243e48a4dc397fd1f0911451cdf43c373cda3967227a953aac04dbd3096980"
+      }
+    }
+  ]
+}

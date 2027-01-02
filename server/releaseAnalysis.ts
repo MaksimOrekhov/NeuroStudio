@@ -1,9 +1,10 @@
+import { localSuggestions } from "./releaseSuggestions.ts";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import type { DatabaseSync } from "node:sqlite";
 import type { DraftPick, ReleaseDraft } from "../src/releaseDraft.ts";
 import type { Point, Value, WorkMeta } from "../src/releaseMetadata.ts";
-import { chunkSize, previewEdge, effective, themeIssue, releaseFields, workFields, type Field, type Catalog, type Metadata } from "../src/releaseMetadata.ts";
+import { chunkSize, previewEdge, effective, pinned, themeIssue, releaseFields, workFields, applicableFields, type Field, type Catalog, type Metadata } from "../src/releaseMetadata.ts";
 import { CodexError } from "../src/codex.ts";
 import { savedCapabilities } from "./publishing.ts";
 import { DraftError } from "./draftSources.ts";
@@ -13,10 +14,11 @@ import { validateThemeField,validateValue,validateVision,validateField,instructi
 export interface AnalysisCommand {
   target:number;
   field:string;
-  operation:"set"|"accept"|"reject";
+  operation:"set"|"accept"|"reject"|"unlock"|"restore"|"keep"|"local";
   value:unknown;
   consent:string;
   refresh:boolean;
+  onlyEmpty?:boolean;
 }
 export interface AnalysisContext {
   db:DatabaseSync;
@@ -27,23 +29,50 @@ export interface AnalysisContext {
   current:()=>boolean;
 }
 
-export function invalidate(d:ReleaseDraft) {
+function authorEdits(fields:Record<string,Field>,stale=false) {
+  const saved:Record<string,Field>={};
+  for (const [key,f] of Object.entries(fields)) if(f.manual!==undefined)
+    saved[key]={manual:f.manual,accepted:f.accepted,source:f.source,unlocked:f.unlocked,stale:stale||f.stale};
+  return saved;
+}
+
+export function invalidate(d:ReleaseDraft,previous?:DraftPick[]) {
   const m=d.metadata;
   if(!m) return;
+  if(previous && previous.length===d.picks.length &&
+     previous.every(p=>JSON.stringify(p)===JSON.stringify(d.picks.find(q=>q.frame===p.frame)))) {
+    // All values are bound to scene IDs. Only the ordered series cache needs refreshing.
+    delete m.localKey;
+    delete m.recommended;
+    assess(m,d);
+    return;
+  }
   for(const id of Object.keys(m.works).map(Number)) {
-    if(!d.picks.some(p=>p.frame===id && p.sha256===m.works[id].sha256)) delete m.works[id];
+    const current=d.picks.find(p=>p.frame===id);
+    if(!current || current.sha256!==m.works[id].sha256 ||
+      (previous && JSON.stringify(current)!==JSON.stringify(previous.find(p=>p.frame===id)))) {
+      const edits=authorEdits(m.works[id].fields,true);
+      if(Object.keys(edits).length) (m.savedEdits??={})[id]=edits;
+      delete m.works[id];
+    }
   }
   for(const field of Object.values(m.fields)) {
+    delete field.previous;
+    delete field.compare;
+    delete field.local;
     delete field.vision;
     delete field.suggestion;
     delete field.advice;
     delete field.staleVision;
   }
   if(m.fields.theme) delete m.fields.theme.local;
+  delete m.localKey;
+  delete m.localCover;
   delete m.recommended;
-  if(d.coverSource==="vision" || !d.picks.some(p=>p.frame===d.cover)) {
+  if((d.coverSource==="vision" && !d.coverPinned) || !d.picks.some(p=>p.frame===d.cover)) {
     d.cover=d.picks[0]?.frame??null;
     d.coverSource="local";
+    delete d.coverPinned;
   }
   delete m.error;
   assess(m,d);
@@ -63,13 +92,14 @@ function assess(m:Metadata,d:ReleaseDraft) {
   for(const p of d.picks) {
     const w=m.works[p.frame];
     if(!w) {partial=true;continue;}
-    w.warnings=warnings(w,c);
+    w.warnings=warnings(w,c,d.contentMode);
+    if(Object.values(w.fields).some(f=>f.stale)) w.warnings.push("Исходник изменился. Проверьте сохранённые правки");
     if (incompatible(w.fields)) w.warnings.push("Проверьте значения по каталогу сайта");
     const title=String(effective(w.fields.title) ?? "").toLowerCase();
     if(title && titles.has(title)) w.warnings.push("Название повторяется");
     titles.add(title);
     if(w.warnings.length) review=true;
-    if(missing(w.fields,workFields)) partial=true;
+    if(missing(w.fields,applicableFields(d.contentMode))) partial=true;
   }
   m.state=partial?"partial":review?"review":"complete";
 }
@@ -103,8 +133,8 @@ function reconcileTheme(previous: Field, catalog: Catalog): Field {
     typeof value === "string" && aliases && Object.hasOwn(aliases, value) ? aliases[value] : value;
 
   // Preserve even incompatible author decisions so the editor can explain and block them.
-  const next: Field = {};
-  if (previous.manual !== undefined) next.manual = canonical(previous.manual);
+  const next: Field = previous.rejected?{rejected:true}:{};
+  if (previous.manual !== undefined) Object.assign(next,{manual:canonical(previous.manual),accepted:previous.accepted,source:previous.source,unlocked:previous.unlocked});
 
   // Only the latest proposal owns the advice. A rejected one remains opt-in.
   const slot = previous.vision !== undefined ? "vision" : "suggestion";
@@ -123,38 +153,86 @@ function reconcileTheme(previous: Field, catalog: Catalog): Field {
   return next;
 }
 
-function applyTheme(fields: Metadata["fields"], proposal: ReturnType<typeof validateThemeField>) {
-  // Replace, rather than overlay, the previous proposal and any legacy fallback.
-  const manual = fields.theme?.manual;
-  fields.theme = manual === undefined ? proposal : { manual, ...proposal };
+function propose(fields:Record<string,Field>,key:string,proposal:Field,compare=false) {
+  const prior=fields[key]??{};
+  const next:Field=key==="theme"?{...authorEdits({theme:prior}).theme,...proposal}:{...prior,...proposal};
+  delete next.rejected;
+  delete next.previous;
+  delete next.compare;
+  if(prior.unlocked && !compare) {
+    delete next.manual;
+    delete next.accepted;
+    delete next.source;
+    delete next.unlocked;
+    delete next.stale;
+  }
+  // Store at most one rollback snapshot, even after several retries.
+  const baseline=prior.compare && prior.previous ? prior.previous : prior;
+  if(effective(baseline)!==undefined &&
+     (compare || prior.unlocked || (!pinned(prior) && prior.vision!==undefined && JSON.stringify(prior.vision)!==JSON.stringify(proposal.vision)))) {
+    const snapshot={...baseline};
+    delete snapshot.previous;
+    delete snapshot.compare;
+    next.previous=snapshot;
+    if(compare) next.compare=true;
+  }
+  fields[key]=next;
 }
 
 export async function localAnalysis(d:ReleaseDraft,ctx:AnalysisContext) {
   const start=Date.now();
   const old=d.metadata;
   const contract=await currentContract(ctx.publishingDir,old?.contract ?? null);
+  const localKey=createHash("sha256").update(JSON.stringify([
+    "mobile-v2",d.contentMode??"character",contract,
+    d.picks.map(p=>[p.frame,p.variant,p.sha256,p.premium?.profile,p.premium?.sourceSha256])
+  ])).digest("hex");
+  if(old?.localKey===localKey && old.fields.theme?.local===undefined &&
+      d.picks.every(p=>old.works[p.frame]?.sha256===p.sha256)) return;
   const works:Metadata["works"]={};
   // A new commit often changes only published content. Preserve compatible metadata and cover.
   const sameWorkContract=workContract(old?.contract?.catalog)===workContract(contract?.catalog);
   for(const p of d.picks) {
+    ctx.signal.throwIfAborted();
     const prior=old?.works[p.frame];
     if(prior?.sha256===p.sha256 && sameWorkContract) works[p.frame]=prior;
     else {
       const w=await pixels(await ctx.read(p),p.sha256,contract?.catalog);
-      if(prior?.sha256===p.sha256) for(const [key,f] of Object.entries(prior.fields)) {
-        if(f.manual!==undefined) (w.fields[key]??={}).manual=f.manual;
-      }
+      const edits=prior?authorEdits(prior.fields,prior.sha256!==p.sha256):old?.savedEdits?.[p.frame];
+      for(const [key,f] of Object.entries(edits??{})) Object.assign(w.fields[key]??={},f);
+      if(old?.savedEdits) delete old.savedEdits[p.frame];
       works[p.frame]=w;
     }
   }
-  const m:Metadata={schema:1,contract,works,fields:old?.fields ?? {},recommended:old?.recommended,state:"local",
+  const m:Metadata={schema:1,contract,works,savedEdits:old?.savedEdits,fields:old?.fields ?? {},recommended:old?.recommended,state:"local",
     stats:old?.stats ?? {at:new Date().toISOString(),ms:Date.now()-start,requests:0,tokens:null,cached:false}};
   d.metadata=m;
-  const theme = m.fields.theme && contract && reconcileTheme(m.fields.theme, contract.catalog);
+  const theme = m.fields.theme && contract && (JSON.stringify(old?.contract)!==JSON.stringify(contract) || m.fields.theme.local!==undefined)
+    ? reconcileTheme(m.fields.theme, contract.catalog) : undefined;
   if(old && !sameWorkContract) invalidate(d);
   if(theme) m.fields.theme=theme;
+  m.localKey=localKey;
+  const suggestions=localSuggestions(d.picks.map(p=>works[p.frame]),d.contentMode??"character",contract?.catalog);
+  const suggest=(fields:Record<string,Field>,key:string,value?:Value)=>{
+    if(!value?.length) return;
+    const field=fields[key]??={};
+    if(field.local===undefined && !field.rejectedLocal) field.local=value;
+  };
+  suggest(m.fields,"title",suggestions.title);
+  suggest(m.fields,"description",suggestions.description);
+  suggestions.works.forEach((item,index)=>{
+    const fields=works[d.picks[index].frame].fields;
+    suggest(fields,"title",item.title);
+    suggest(fields,"alt",item.alt);
+  });
+  const cover=d.picks[suggestions.cover];
+  if(cover) {
+    m.localCover={frame:cover.frame,reason:suggestions.coverReason};
+    if(!d.coverPinned && d.coverSource==="local" && (!old || (sameWorkContract && !old.localCover))) d.cover=cover.frame;
+  }
   assess(m,d);
-  if(!old) m.state="local";
+  if(!old || (old.state==="local" && sameWorkContract)) m.state="local";
+  if(old?.error) m.error=old.error;
 }
 
 function checkTarget(m:Metadata,cmd:AnalysisCommand) {
@@ -169,16 +247,57 @@ export function editMetadata(d:ReleaseDraft,cmd:AnalysisCommand) {
   checkTarget(m,cmd);
   const fields=cmd.target ? m.works[cmd.target].fields : m.fields;
   const f=fields[cmd.field]??={};
+  if(d.contentMode==="scenery" && cmd.field==="hair") throw new DraftError("Выберите доступное поле локации.");
   if(cmd.field==="theme") delete f.local;
-  if(cmd.operation==="reject") {
-    if(f.vision!==undefined) f.suggestion=f.vision;
+  if(cmd.operation==="unlock" && pinned(f)) {
+    f.unlocked=true;
+  } else if(cmd.operation==="keep" && f.stale && f.manual!==undefined) {
+    delete f.stale;
+  } else if(cmd.operation==="local" && f.local!==undefined && ["portrait","landscape"].includes(cmd.field)) {
+    f.manual=validateValue(cmd.field,f.local,m.contract?.catalog);
+    f.accepted=true;
+    f.source="local";
+    delete f.unlocked;
+    delete f.stale;
+    delete f.previous;
+    delete f.compare;
+  } else if(cmd.operation==="restore" && f.suggestion!==undefined) {
+    f.manual=validateValue(cmd.field,f.suggestion,m.contract?.catalog);
+    f.accepted=true;
+    f.source="vision";
+    delete f.previous;
+    delete f.compare;
+    delete f.rejected;
+    delete f.unlocked;
+    delete f.stale;
+  } else if(cmd.operation==="reject" && f.previous) {
+    fields[cmd.field]=f.previous;
+  } else if(cmd.operation==="reject") {
+    if(f.vision!==undefined) { f.suggestion=f.vision; f.rejected=true; }
+    else if(f.local!==undefined && ["title","description","alt","tags"].includes(cmd.field)) {
+      f.rejectedLocal=true;
+      delete f.local;
+    } else throw new DraftError("Предложение недоступно.");
     delete f.vision;
   }
-  else if(cmd.operation==="accept" && f.vision!==undefined) {
-    f.suggestion=f.vision;
-    f.manual=validateValue(cmd.field,f.vision,m.contract?.catalog);
+  else if(cmd.operation==="accept" && (f.vision??f.local)!==undefined) {
+    if(f.vision!==undefined) f.suggestion=f.vision;
+    f.manual=validateValue(cmd.field,f.vision??f.local,m.contract?.catalog);
+    f.accepted=true;
+    f.source=f.vision!==undefined?"vision":"local";
+    delete f.unlocked;
+    delete f.compare;
+    delete f.previous;
+    delete f.stale;
+    delete f.rejected;
     delete f.vision;
   } else if(cmd.operation==="set") {
+    delete f.accepted;
+    delete f.source;
+    delete f.unlocked;
+    delete f.compare;
+    delete f.previous;
+    delete f.stale;
     if(cmd.value===null) {
       if(cmd.field==="theme" && f.vision===undefined && f.suggestion!==undefined)
         f.vision=validateValue("theme",f.suggestion,m.contract?.catalog);
@@ -192,14 +311,26 @@ export function editMetadata(d:ReleaseDraft,cmd:AnalysisCommand) {
   assess(m,d);
 }
 
-export function acceptSuggestions(d:ReleaseDraft,target:number) {
+export function acceptSuggestions(d:ReleaseDraft,target:number,unlock=false) {
   const m=d.metadata;
   if(!m || !Number.isSafeInteger(target) || (target && !m.works[target])) throw new DraftError("Выберите работу.");
-  const groups=target?[m.works[target].fields]:[m.fields,...Object.values(m.works).map(w=>w.fields)];
+  const works=target?[m.works[target]]:Object.values(m.works);
+  if(!target) d.coverPinned=!unlock;
+  for(const w of works) if(w.regions) w.regionsPinned=!unlock;
+  const groups=works.map(w=>w.fields);
+  if(!target) groups.unshift(m.fields);
   for(const fields of groups) for(const [key,f] of Object.entries(fields)) {
-    if(f.manual!==undefined || f.vision===undefined) continue;
-    f.manual=validateValue(key,f.vision,m.contract?.catalog);
-    f.suggestion=f.vision;
+    if(unlock) {
+      if(pinned(f)) f.unlocked=true;
+      continue;
+    }
+    if(f.unlocked) { delete f.unlocked; continue; }
+    if(f.manual!==undefined || f.compare || !(f.vision??f.local)?.length || (key==="theme" && !f.vision)) continue;
+    f.manual=validateValue(key,f.vision??f.local,m.contract?.catalog);
+    f.accepted=true;
+    f.source=f.vision!==undefined?"vision":"local";
+    delete f.previous;
+    if(f.vision!==undefined) { f.suggestion=f.vision; delete f.rejected; }
     delete f.vision;
   }
   assess(m,d);
@@ -228,21 +359,33 @@ async function overview(picks:DraftPick[],ctx:AnalysisContext) {
     .composite(images).jpeg().toBuffer();
 }
 
-function applyLandscape(work:WorkMeta, raw:Point) {
+function applyLandscape(work:WorkMeta, raw:Point, compare=false) {
   work.rawLandscape=raw;
-  (work.fields.landscape??={}).vision=wideFocus(work,raw);
+  propose(work.fields,"landscape",{vision:wideFocus(work,raw)},compare);
 }
 
 export async function analyzeVision(d:ReleaseDraft,cmd:AnalysisCommand,ctx:AnalysisContext) {
   const m=d.metadata, c=m?.contract?.catalog;
   if(!m || !c) throw new DraftError("Проверьте подключение к сайту или заполните поля вручную.");
   checkTarget(m,cmd);
+  if(d.privacy==="private") throw new DraftError("Для частного заказа доступен только локальный анализ.",403);
+  if(d.contentMode==="scenery" && cmd.field==="hair") throw new DraftError("Выберите доступное поле локации.");
   if(cmd.consent!==(d.privacy==="public"?"selected":"sensitive") || typeof cmd.refresh!=="boolean")
     throw new DraftError("Подтвердите передачу выбранных копий в OpenAI.",403);
   if(cmd.field==="palette") throw new DraftError("Палитра определяется локально.");
   const picks=d.picks.filter(p=>!cmd.target || p.frame===cmd.target);
   if(!picks.length || picks.some(p=>m.works[p.frame]?.sha256!==p.sha256))
     throw new DraftError("Обновите локальный анализ.");
+  if(!cmd.field) {
+    const needs=(fields:Record<string,Field>,keys:string[])=>keys.some(key=>{
+      const f=fields[key];
+      return !pinned(f) && !(cmd.onlyEmpty && effective(f)?.length) && (!f?.rejected || cmd.refresh);
+    });
+    const editable=(!cmd.target && needs(m.fields,releaseFields)) ||
+      picks.some(p=>needs(m.works[p.frame].fields,applicableFields(d.contentMode).filter(k=>k!=="palette")));
+    if(!editable && cmd.onlyEmpty) return;
+    if(!editable) throw new DraftError("Все поля закреплены. Снимите закрепление или обновите отдельное поле.");
+  }
   const {db,signal}=ctx;
   const start=Date.now();
   let requests=0,total:number|null=0,completed=0;
@@ -250,6 +393,7 @@ export async function analyzeVision(d:ReleaseDraft,cmd:AnalysisCommand,ctx:Analy
   if(cmd.target) for(const [id,w] of Object.entries(m.works)) {
     if(Number(id)!==cmd.target) seen.add(String(effective(w.fields.title)??"").toLowerCase());
   }
+  const eligible=(f?:Field)=>!(cmd.onlyEmpty && effective(f)?.length) && (!f?.rejected || cmd.refresh) && !(f?.accepted && pinned(f));
   delete m.error;
   db.exec("CREATE TABLE IF NOT EXISTS vision_results (key TEXT PRIMARY KEY, result TEXT NOT NULL)");
   const fresh=()=>{
@@ -265,9 +409,9 @@ export async function analyzeVision(d:ReleaseDraft,cmd:AnalysisCommand,ctx:Analy
   for(let offset=0;offset<picks.length;offset+=step) {
     fresh();
     const part=picks.slice(offset,offset+step);
-    const scope={field:cmd.field,single:!!cmd.target,overview:large && offset===0?picks.length:undefined};
+    const scope={contentMode:d.contentMode??"character",field:cmd.field,single:!!cmd.target,overview:large && offset===0?picks.length:undefined};
     const key=createHash("sha256").update(JSON.stringify([m.schema,m.contract,previewEdge,chunkSize,process.env.CODEX_MODEL,
-      instructions(part.length,c,scope),picks.map(p=>cmd.target?p.sha256:[p.frame,p.variant,p.sha256]),offset])).digest("hex");
+      instructions(part.length,c,scope),"mobile-v2",scope.contentMode,picks.map(p=>[p.frame,p.variant,p.sha256,p.premium?.profile,p.premium?.sourceSha256]),offset])).digest("hex");
     try {
       const cache=!cmd.refresh && db.prepare("SELECT result FROM vision_results WHERE key=?").get(key);
       let json:unknown;
@@ -290,19 +434,19 @@ export async function analyzeVision(d:ReleaseDraft,cmd:AnalysisCommand,ctx:Analy
       };
       if(cmd.field) {
         const fields=cmd.target?m.works[cmd.target].fields:m.fields;
-        if(cmd.field==="theme") applyTheme(fields,validateThemeField(json,c));
+        if(cmd.field==="theme") propose(fields,"theme",validateThemeField(json,c),true);
         else {
           const value=validateField(json,cmd.field,c);
           if(cmd.target && cmd.field==="title" && seen.has(String(value).toLowerCase()))
             throw new DraftError("Vision повторил название. Проверьте работы.");
-          if(cmd.field==="landscape") applyLandscape(m.works[cmd.target],value as Point);
-          else (fields[cmd.field]??={}).vision=value;
+          if(cmd.field==="landscape") applyLandscape(m.works[cmd.target],value as Point,true);
+          else propose(fields,cmd.field,{vision:value},true);
         }
         store();
         completed=picks.length;
         break;
       }
-      const answer=validateVision(json,part.length,c,scope.overview);
+      const answer=validateVision(json,part.length,c,scope.overview,scope.contentMode);
       for(const work of answer.works) {
         const name=work.title.toLowerCase();
         if(seen.has(name)) throw new DraftError("Vision повторил название. Проверьте работы.");
@@ -310,21 +454,25 @@ export async function analyzeVision(d:ReleaseDraft,cmd:AnalysisCommand,ctx:Analy
       }
       store();
       if(!cmd.target && offset===0) {
-        applyTheme(m.fields,answer.theme);
+        if(eligible(m.fields.theme)) propose(m.fields,"theme",answer.theme);
         for(const field of ["title","description"] as const)
-          (m.fields[field]??={}).vision=answer[field];
-        m.recommended=picks[answer.cover-1].frame;
-        if(d.coverSource==="local" || d.coverSource==="vision") {
-          d.cover=m.recommended; d.coverSource="vision";
+          if(eligible(m.fields[field])) propose(m.fields,field,{vision:answer[field]});
+        if(!cmd.onlyEmpty || !m.recommended) m.recommended=picks[answer.cover-1].frame;
+        if(!cmd.onlyEmpty && d.coverPinned!==true && (d.coverPinned===false || d.coverSource==="local" || d.coverSource==="vision")) {
+          d.cover=m.recommended!; d.coverSource="vision";
         }
       }
       for(const item of answer.works) {
         const work=m.works[part[item.id-1].frame];
         for(const field of ["title","alt","tags","hair","light","portrait"] as const)
-          (work.fields[field]??={}).vision=item[field];
+          if(item[field] && eligible(work.fields[field])) propose(work.fields,field,{vision:item[field]});
         const {subject,center,uncertain,faces,cropRisk}=item;
-        Object.assign(work,{subject,center,uncertain,faces,cropRisk,regions:item.regions});
-        applyLandscape(work,item.landscape);
+        if(!cmd.onlyEmpty || !work.subject) Object.assign(work,{subject,center,uncertain,faces,cropRisk});
+        if(!work.regionsPinned && item.regions && (!cmd.onlyEmpty || !work.regions)) {
+          work.regions=item.regions;
+          work.regionsSource="vision";
+        }
+        if(eligible(work.fields.landscape)) applyLandscape(work,item.landscape);
       }
       completed+=part.length;
     } catch(e) {
