@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "orientation": "desktop",
+  "release": {
+    "id": "planes",
+    "slug": "planes",
+    "title": "Colored Planes",
+    "cover": 93001,
+    "members": [
+      93001
+    ]
+  },
+  "works": [
+    {
+      "orientation": "desktop",
+      "id": 93001,
+      "slug": "green-plane",
+      "title": "Green Plane",
+      "alt": "Mint rectangle on a violet field",
+      "content": "scenery",
+      "palette": [
+        "#391D58",
+        "#70D9BE"
+      ],
+      "thumb": {
+        "path": "0-thumb.png",
+        "width": 480,
+        "height": 270,
+        "bytes": 1351,
+        "sha256": "4f6651d41b8d0f6da29bb4c8830d0e8fcfec10ed23379abd4ba7195a9e836ba0",
+        "format": "png",
+        "method": "lanczos3",
+        "sourceSha256": "03856d15774a8d4e3e73ceb5b6cde44576a7930f0fc0d927fed23870e9788bc0"
+      },
+      "preview": {
+        "path": "0-preview.png",
+        "width": 1280,
+        "height": 720,
+        "bytes": 5180,
+        "sha256": "6cf65b2bea1b1f985d5730a4c1beaed850b521af5c017f585c4b6d840edfd0a6",
+        "format": "png",
+        "method": "lanczos3",
+        "sourceSha256": "03856d15774a8d4e3e73ceb5b6cde44576a7930f0fc0d927fed23870e9788bc0"
+      },
+      "downloads": {
+        "qhd": {
+          "path": "0-qhd.png",
+          "width": 2560,
+          "height": 1440,
+          "bytes": 15462,
+          "sha256": "03856d15774a8d4e3e73ceb5b6cde44576a7930f0fc0d927fed23870e9788bc0",
+          "format": "png",
+          "method": "original"
+        },
+        "fullHd": {
+          "path": "0-fullHd.png",
+          "width": 1920,
+          "height": 1080,
+          "bytes": 9809,
+          "sha256": "69dbc063a77299d08fcc53124126d1887666f7e4820b7d5c26c64fdc857ecac8",
+          "format": "png",
+          "method": "lanczos3",
+          "sourceSha256": "03856d15774a8d4e3e73ceb5b6cde44576a7930f0fc0d927fed23870e9788bc0"
+        }
+      }
+    }
+  ]
+}

@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFile, lstat } from "node:fs/promises";
 import { join } from "node:path";
+import { provePremium, siteProof } from "./qhdProof.ts";
+import { selection } from "./premium.ts";
 import sharp from "sharp";
 import {
   automaticVariant,
@@ -50,8 +52,21 @@ export function checkDraft(d: DesktopDraft) {
       d.works.length <= 32,
     error,
   );
-  const allowed = (item: object, names: string) => Object.keys(item).every((k) => names.split(" ").includes(k));
-  ensure(allowed(d, "id revision title description cover works"), error);
+  const allowed = (item: object, names: string) =>
+    Object.keys(item).every((k) => names.split(" ").includes(k));
+  const state = (v: DesktopDraft["suggestions"]) =>
+    v === undefined ||
+    (v &&
+      allowed(v, "key values vision note accepted") &&
+      typeof v.key === "string" &&
+      v.key.length <= 2200 &&
+      v.values &&
+      typeof v.values === "object" &&
+      Object.values(v.values).every((x) => typeof x === "string" && x.length <= 8192) &&
+      (v.note === undefined || (typeof v.note === "string" && v.note.length <= 2000)) &&
+      (v.vision === undefined || typeof v.vision === "boolean") &&
+      (v.accepted === undefined || typeof v.accepted === "boolean"));
+  ensure(allowed(d, "id revision title description cover works suggestions") && state(d.suggestions), error);
   const keys = new Set<string>();
   for (const w of d.works) {
     ensure(
@@ -59,13 +74,23 @@ export function checkDraft(d: DesktopDraft) {
         validId(w.collection) &&
         positive(w.frame) &&
         text(w.manual) &&
+        (w.version === undefined ||
+          (text(w.version) && /^(?:original|(?:retry-[12]-)?(?:balanced|gentle))$/.test(w.version))) &&
+        (w.approval === undefined || (text(w.approval) && /^[a-f0-9]{64}$/.test(w.approval))) &&
         text(w.title) &&
         text(w.alt) &&
         ["off", "ai", "classic"].includes(w.method) &&
         !keys.has(frameKey(w)),
       error,
     );
-    ensure(allowed(w, "collection frame manual title alt method focus palette protectedAreas"), error);
+    ensure(
+      state(w.suggestions) &&
+        allowed(
+          w,
+          "suggestions collection frame manual version approval title alt method focus palette protectedAreas",
+        ),
+      error,
+    );
     if (w.palette !== undefined)
       ensure(
         Array.isArray(w.palette) &&
@@ -98,7 +123,7 @@ export function checkDraft(d: DesktopDraft) {
   ensure(keys.size ? keys.has(d.cover) : d.cover === "", error);
 }
 
-export async function desktopSource(dir: string, batches: string, w: DesktopChoice) {
+export async function desktopFrame(dir: string, batches: string, w: DesktopChoice) {
   const folder = join(dir, w.collection);
   const invalid = "Выберите готовую работу Desktop из общедоступной коллекции.";
   ensure(
@@ -119,15 +144,32 @@ export async function desktopSource(dir: string, batches: string, w: DesktopChoi
   ensure(!c.privateSource && privacy !== "private", "Частные заказы нельзя добавлять в Desktop-выпуск.");
   const options = c.frames.filter((f) => f.frame === w.frame && f.image);
   const best = await loadSelections(dir, w.collection, c.frameCount);
-  const selected = w.manual ? options.find((o) => o.image === w.manual) : automaticVariant(options, best[w.frame]);
+  const selected = w.manual
+    ? options.find((o) => o.image === w.manual)
+    : automaticVariant(options, best[w.frame]);
   const file = selected?.image;
   ensure(file && safeImagePath(dir, w.collection, file), "Вариант недоступен. Перевыберите работу.");
   ensure((await lstat(join(folder, file))).isFile(), invalid);
-  await requireDesktopOriginal(dir, w.collection, file, c.generation);
+
   const match = /^scene-(\d+)(?:-v(\d+))?\.png$/.exec(file);
   ensure(match && +match[1] === w.frame && Number(match[2] ?? 1) === selected.variant, invalid);
   const content = c.generation?.contentMode === "scenery" ? "scenery" : "character";
-  return { file, content, privacy, variant: selected.variant } as const;
+  return { file, content, privacy, variant: selected.variant, generation: c.generation } as const;
+}
+
+export async function desktopSource(dir: string, batches: string, w: DesktopChoice, auto = false) {
+  const { generation, ...source } = await desktopFrame(dir, batches, w);
+  const version = w.version || (auto ? await selection(dir, w.collection, source.file) : "original");
+  if (!version || version === "original" || version === "reset") {
+    await requireDesktopOriginal(dir, w.collection, source.file, generation);
+    return { ...source, version: "original", premium: undefined, approval: undefined };
+  }
+  ensure(w.method === "off", "Для Premium QHD отключите 4K.");
+  const premium = await provePremium(dir, w.collection, source.file, version).catch(() => {
+    throw new DesktopError("Не удалось подтвердить происхождение Premium QHD. Проверьте выбранную версию.");
+  });
+  const approval = digest(JSON.stringify([w.collection, w.frame, source.file, version, premium.proof]));
+  return { ...source, version, premium, approval };
 }
 
 // Keep the original compressed pixels. Metadata never enters the public copy.
@@ -166,23 +208,40 @@ async function pixels(data: Buffer, width: number, height: number) {
 
 export async function proveQhd(original: Buffer, cleaned: Buffer): Promise<PixelProof> {
   // This is a QHD provenance constraint, independent from generic metadata stripping.
-  for(let i=8;i+12<=original.length;i+=original.readUInt32BE(i)+12){
-    const kind=original.toString("latin1",i+4,i+8);
-    if(kind==="gAMA") ensure(original.readUInt32BE(i)===4 && original.readUInt32BE(i+8)===45455,"Нестандартная гамма PNG.");
-    ensure(!["cICP","iCCP","mDCv","cLLi"].includes(kind),"Неоднозначный цветовой профиль PNG.");
+  for (let i = 8; i + 12 <= original.length; i += original.readUInt32BE(i) + 12) {
+    const kind = original.toString("latin1", i + 4, i + 8);
+    if (kind === "gAMA")
+      ensure(
+        original.readUInt32BE(i) === 4 && original.readUInt32BE(i + 8) === 45455,
+        "Нестандартная гамма PNG.",
+      );
+    ensure(!["cICP", "iCCP", "mDCv", "cLLi"].includes(kind), "Неоднозначный цветовой профиль PNG.");
   }
   const decode = async (data: Buffer) => {
-    const png = sharp(data, {limitInputPixels: 2560 * 1440, failOn: "warning", ignoreIcc:true});
+    const png = sharp(data, { limitInputPixels: 2560 * 1440, failOn: "warning", ignoreIcc: true });
     const m = await png.metadata();
-    ensure(m.format === "png" && m.width === 2560 && m.height === 1440 && (m.pages ?? 1) === 1 &&
-      data[24] === 8 && [2,6].includes(data[25]) && !m.hasProfile && (m.orientation ?? 1) === 1,
-      "Для QHD нужен PNG RGB8 или RGBA8 без поворота и неоднозначного профиля.");
-    return png.ensureAlpha().raw({depth:"uchar"}).toBuffer();
+    ensure(
+      m.format === "png" &&
+        m.width === 2560 &&
+        m.height === 1440 &&
+        (m.pages ?? 1) === 1 &&
+        data[24] === 8 &&
+        [2, 6].includes(data[25]) &&
+        !m.hasProfile &&
+        (m.orientation ?? 1) === 1,
+      "Для QHD нужен PNG RGB8 или RGBA8 без поворота и неоднозначного профиля.",
+    );
+    return png.ensureAlpha().raw({ depth: "uchar" }).toBuffer();
   };
   const rgba = await decode(original);
   ensure(rgba.length === 14745600 && rgba.equals(await decode(cleaned)), "Очистка изменила пиксели QHD.");
-  return {profile:"cleaned-qhd-v1", identical:true, rgbaBytes:rgba.length, publicSha256:digest(cleaned),
-    decoder:"sharp "+sharp.versions.sharp+" / libvips "+sharp.versions.vips};
+  return {
+    profile: "cleaned-qhd-v1",
+    identical: true,
+    rgbaBytes: rgba.length,
+    publicSha256: digest(cleaned),
+    decoder: "sharp " + sharp.versions.sharp + " / libvips " + sharp.versions.vips,
+  };
 }
 
 export type Package = Pick<DesktopReview, "sources" | "edition"> & { files: Map<string, Buffer> };
@@ -192,7 +251,7 @@ export async function prepareEdition(
   batches: string,
   d: DesktopDraft,
   signal: AbortSignal,
-  expected?: Pick<DesktopReview,"sources">,
+  expected?: Pick<DesktopReview, "sources">,
 ): Promise<Package> {
   checkDraft(d);
   ensure(d.works.length, "Добавьте хотя бы одну работу.");
@@ -209,10 +268,11 @@ export async function prepareEdition(
   const originals = new Set<string>();
   for (const [i, w] of d.works.entries()) {
     signal.throwIfAborted();
-    const { file, content, privacy, variant } = await desktopSource(store.dir, batches, w);
+    const { file, content, privacy, variant, premium, approval } = await desktopSource(store.dir, batches, w);
+    ensure(!premium || w.approval === approval, "Подтвердите выбранную версию Premium QHD.");
     const number = parseInt(digest(id + ":" + frameKey(w)).slice(0, 12), 16) + 1;
     const load = (kind: Format) => store.load(w.collection, file, kind, signal, expected?.sources[i]?.sha256);
-    const input = await load("qhd");
+    const input = premium ? { data: premium.bytes } : await load("qhd");
     const sha256 = digest(input.data);
     const add = async (
       bytes: Buffer,
@@ -239,7 +299,7 @@ export async function prepareEdition(
         ...(sourceSha256 ? { sourceSha256 } : {}),
       };
     };
-    const qhd = await add(input.data, "qhd", 2560, "original");
+    const qhd = await add(input.data, "qhd", 2560, premium ? "diffusion-premium" : "original");
     ensure(!originals.has(qhd.sha256), "Одна работа добавлена дважды.");
     originals.add(qhd.sha256);
     const proof = await proveQhd(input.data, files.get(qhd.path)!);
@@ -276,6 +336,7 @@ export async function prepareEdition(
       title: w.title,
       alt: w.alt,
       content,
+      ...(premium ? { proof: await siteProof(premium.proof, files.get(qhd.path)!) } : {}),
       ...(w.focus ? { focus: { x: w.focus.x, y: w.focus.y } } : {}),
       palette,
       ...(w.protectedAreas?.length ? { protectedAreas: w.protectedAreas } : {}),
@@ -283,7 +344,7 @@ export async function prepareEdition(
       preview: await resize("preview", 1280),
       downloads: {
         qhd,
-        fullHd: await derivative("fullHd"),
+        fullHd: premium ? await resize("fullHd", 1920) : await derivative("fullHd"),
         ...(w.method === "off" ? {} : { uhd: await derivative(w.method) }),
       },
     });
@@ -296,7 +357,7 @@ export async function prepareEdition(
     files,
     edition: {
       orientation: "desktop",
-      version: 1,
+      version: works.some((w) => w.proof) ? 2 : 1,
       release: { id, slug: id, title: d.title, cover, members },
       works,
     },

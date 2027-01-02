@@ -35,21 +35,8 @@ export function panelPrompt(text:string) {
  return corrected+" Continue the existing setting to every edge. Use soft tonal transitions, one perspective and consistent light.";
 }
 
-export async function recover(client:Client,dir:string,sources:Map<string,Source>,plan:Recovery,
- budget:{remaining:number},rows:Check[],profile:string,check:()=>void,review?:(file:string,bytes:Buffer)=>Promise<Check>){
- const passed=new Map<string,string>();
- for(const row of rows){
-  const source=sources.get(row.file);
-  if(!source||!/^scene-\d{2}(-v\d{2})?\.png$/.test(row.file))continue;
-  const seeds=new Set([source.graph["90:76"].inputs.seed]);
-  let current=row;
-  for(let n=1;n<=plan.attempts&&budget.remaining>0;n++){
-   const reason=retryReason(current,plan.mode);
-   if(!reason)break;
-   const graph=structuredClone(source.graph);
-   let seed=randomInt(2**46);
-   while(seeds.has(seed))seed=(seed+1)%2**46;
-   seeds.add(seed);
+export function recoveryGraph(source:Graph,reason:string,profile:string,n:number,seed:number){
+   const graph=structuredClone(source);
    graph["90:76"].inputs.seed=seed;
    graph["46"].inputs.filename_prefix+="-retry-"+n;
    if(reason==="panel"||reason==="portrait"){
@@ -61,6 +48,24 @@ export async function recover(client:Client,dir:string,sources:Map<string,Source
     const positive=graph["90:77"].inputs;
     positive.text=panelPrompt(String(positive.text));
    }
+   return graph;
+}
+
+export async function recover(client:Client,dir:string,sources:Map<string,Source>,plan:Recovery,
+ budget:{remaining:number},rows:Check[],profile:string,check:()=>void,review?:(file:string,bytes:Buffer)=>Promise<Check>){
+ const passed=new Map<string,string>();
+ for(const row of rows){
+  const source=sources.get(row.file);
+  if(!source||!/^scene-\d{2}(-v\d{2})?\.png$/.test(row.file))continue;
+  const seeds=new Set([source.graph["90:76"].inputs.seed]);
+  let current=row;
+  for(let n=1;n<=plan.attempts&&budget.remaining>0;n++){
+   const reason=retryReason(current,plan.mode);
+   if(!reason)break;
+   let seed=randomInt(2**46);
+   while(seeds.has(seed))seed=(seed+1)%2**46;
+   seeds.add(seed);
+   const graph=recoveryGraph(source.graph,reason,profile,n,seed);
    const name=row.file+".retry-"+n;
    const journal=join(dir,name+".json");
    const output=join(dir,name+".png");

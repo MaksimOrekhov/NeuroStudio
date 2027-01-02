@@ -1,0 +1,8 @@
+{
+  "desktopVersion": 2,
+  "orientation": "desktop",
+  "capability": "desktop.premiumQhd.v1",
+  "dryRun": true,
+  "provenance": "cleaned-qhd-v2",
+  "operations": ["capabilities", "status", "prepare", "review", "validate"]
+}

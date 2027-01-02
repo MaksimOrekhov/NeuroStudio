@@ -1,3 +1,4 @@
+import { premiumBlock } from "../src/desktopEdition.ts";
 import { isDeepStrictEqual as same } from "node:util";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -14,6 +15,20 @@ export const discovery = {
   methods: ["original", "lanczos3", "RealESRGAN_x4plus_anime_6B-x4-lanczos3"],
   provenance: "cleaned-qhd-v1",
   withdraw: false,
+};
+const premiumProtocol = {
+  orientation: "desktop",
+  desktopVersion: 2,
+  dryRun: true,
+  capability: "desktop.premiumQhd.v1",
+};
+export const premiumDiscovery = {
+  ...discovery,
+  ...premiumProtocol,
+  format: "Desktop Edition v2",
+  provenance: "cleaned-qhd-v2",
+  methods: ["diffusion-premium", ...discovery.methods],
+  operations: discovery.operations.filter((op) => op !== "activate"),
 };
 export const request = (operation: string, fields = {}) =>
   JSON.stringify({ version: 1, ...protocol, operation, ...fields });
@@ -40,6 +55,8 @@ const messages: Record<string, string> = {
   UNSAFE_METADATA: "Исключите приватные данные из публичных подписей.",
   UNSAFE_PNG: invalid,
   INVALID_MEDIA: invalid,
+  INVALID_PREMIUM_PROOF: "Проверьте происхождение Premium и заново подтвердите выбор.",
+  PREMIUM_PIXEL_MISMATCH: "Пиксели QHD не совпадают с подтверждением Premium.",
   HASH_MISMATCH: invalid,
   MISSING_FILE: invalid,
   UNRELATED_DERIVATIVE: invalid,
@@ -52,7 +69,7 @@ const messages: Record<string, string> = {
   STALE_BASE: "Изменилась main. Подготовьте выпуск заново.",
   STALE_REVIEW: "Подтверждение устарело. Повторите просмотр.",
 };
-export function response(raw: string) {
+export function response(raw: string, version: 1 | 2 = 1) {
   let reply;
   try {
     reply = JSON.parse(raw);
@@ -62,18 +79,32 @@ export function response(raw: string) {
   requireMatch(reply?.version === 1, update);
   if (reply.ok !== true) {
     const code = reply.error?.code;
+    if (
+      version === 2 &&
+      ["NOT_ENABLED", "UNSUPPORTED_VERSION", "UNKNOWN_OPERATION", "INVALID_REQUEST", "DRY_RUN_ONLY"].includes(
+        code,
+      )
+    )
+      throw new Changed(premiumBlock);
     if (code === "BUSY") throw new Stop("Папка сайта занята. Повторите проверку позже.");
     const reason =
       typeof code === "string" && Object.hasOwn(messages, code) ? messages[code] + " (" + code + ")" : update;
     throw new Changed(reason + (Number.isInteger(reply.error?.scene) ? " Работа №" + reply.error.scene : ""));
   }
   requireMatch(
-    reply.error == null && reply.data?.orientation === "desktop" && reply.data.desktopVersion === 1,
-    update,
+    reply.error == null &&
+      reply.data?.orientation === "desktop" &&
+      reply.data.desktopVersion === version &&
+      (version === 1 || (reply.data.dryRun === true && reply.data.capability === premiumProtocol.capability)),
+    version === 2 ? premiumBlock : update,
   );
   return reply.data;
 }
-export function checkDesktop(data: unknown) {
+export function checkDesktop(data: unknown, version: 1 | 2 = 1) {
+  if (version === 2) {
+    requireMatch(same(data, premiumDiscovery), premiumBlock);
+    return premiumDiscovery;
+  }
   requireMatch(same(data, discovery), update);
   return discovery;
 }
@@ -85,9 +116,14 @@ export async function desktopCommand(
   operation: string,
   signal: AbortSignal,
   fields = {},
+  version: 1 | 2 = 1,
 ) {
   signal.throwIfAborted();
   const env: NodeJS.ProcessEnv = {};
+  if (version === 2) {
+    requireMatch(premiumDiscovery.operations.includes(operation), premiumBlock);
+    if (process.env.NDV_DESKTOP_PREMIUM_DRY_RUN === "1") env.NDV_DESKTOP_PREMIUM_DRY_RUN = "1";
+  }
   for (const key of [
     "PATH",
     "SystemRoot",
@@ -121,9 +157,9 @@ export async function desktopCommand(
       });
       child.once("error", reject);
       child.once("close", () => reject(new Stop("CLI остановлен. Повторите проверку.")));
-      child.stdin.on("error", () => {}).end(request(operation, fields));
+      child.stdin.on("error", () => {}).end(request(operation, { ...fields, desktopVersion: version }));
     });
-    const data = response(raw);
+    const data = response(raw, version);
     if (operation !== "review") requireMatch((await closed) === 0);
     signal.throwIfAborted();
     return {
@@ -149,6 +185,8 @@ export function verifyAssignment(
 ) {
   const local: DesktopEdition = JSON.parse(manifest);
   const entry = actual.entry;
+  const negotiated = local.version === 2 ? premiumProtocol : protocol;
+  if (local.version === 2) for (const w of local.works) delete w.proof;
   const slug = /^desktop-[a-f0-9]{20}$/;
   requireMatch(
     entry?.release &&
@@ -181,10 +219,10 @@ export function verifyAssignment(
         editions: [...catalog.editions, entry],
       };
   const catalogSha256 = hash(serialize(next));
-  const reviewId = hash(JSON.stringify([1, protocol, base, hash(manifest), catalogSha256, entry]));
+  const reviewId = hash(JSON.stringify([1, negotiated, base, hash(manifest), catalogSha256, entry]));
   const paths = [catalogPath, ...new Set(assets(entry).map((f) => "desktop/" + f.path))];
   requireMatch(
-    same(actual, { ...protocol, base, reviewId, entry, catalogSha256, revision: next.revision, paths }),
+    same(actual, { ...negotiated, base, reviewId, entry, catalogSha256, revision: next.revision, paths }),
   );
   return { existing: !!prior, next };
 }

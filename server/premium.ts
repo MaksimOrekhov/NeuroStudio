@@ -50,7 +50,7 @@ export function memoryCheck(device:any){
 
 type Client=Pick<ComfyClient,"systemStats"|"submit"|"download"|"waitForImages"|"checkDependencies"> & Partial<Pick<ComfyClient,"uploadImage"|"queue"|"recentHistory"|"promptHistory">>;
 type RecordV1={source:string;sha:string;operation?:string;uploaded?:string;group?:string;preferred?:"original"|"premium";status:"running"|"cancelled"|"recover"|"queued"|"sending"|"submitted"|"done"|"failed";promptId?:string;
- graph:Graph;memory?:ReturnType<typeof memoryCheck>;started?:number;seconds?:number;result?:string;error?:string};
+ graph:Graph;history?:unknown;memory?:ReturnType<typeof memoryCheck>;started?:number;seconds?:number;result?:string;error?:string};
 function verifyExecution(graph:Graph,id:string|undefined,history:unknown){
  const prompt=(history as {prompt?:unknown[]})?.prompt;
  const executed=prompt?.[2] as Graph|undefined;
@@ -446,6 +446,7 @@ export async function improve(client:Client,root:string,id:string,files:string[]
    }
    const digest=hash(result);
    if(r.result&&r.result!==digest)throw Error(invalidResult);
+   r.history=history;
    r.result=digest;
    if(r.started)r.seconds??=(Date.now()-r.started)/1000;
    // Write the verified digest first. A crash on either side can now be reconciled.
