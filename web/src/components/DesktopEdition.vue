@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { desktopSuggestions } from "../desktopSuggestions";
+import { metadataIssues } from "../../../src/metadataIssues";
+import {
+  fieldsFor,
+  fieldNames,
+  locked,
+  markManual,
+  record,
+  setLock,
+  desktopSuggestions,
+} from "../desktopSuggestions";
 import { premiumBlock } from "../../../src/desktopEdition";
 import { refreshPublishing } from "../publishingConnection";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
@@ -60,6 +69,15 @@ const {
   cancel: stopAnalysis,
   mediaUrl,
 } = desktopSuggestions(draft, selected);
+const issues = computed(() => metadataIssues(draft.value.title, draft.value.description, draft.value.works));
+const progress = computed(() => {
+  const d = draft.value;
+  const values = [d.title, d.description, d.cover, ...d.works.flatMap((w) => [w.title, w.alt])];
+  return values.filter(Boolean).length + " / " + values.length;
+});
+function lockRelease(lock: boolean) {
+  for (const target of [draft.value, ...draft.value.works]) setLock(target, lock);
+}
 const currentInfo = computed(() => work.value && info.value[frameKey(work.value)]);
 const picture = computed(() => work.value && selected(work.value));
 const activeRow = computed(() => work.value && rowOf(work.value));
@@ -112,7 +130,9 @@ watch(index, () => {
   format.value = "qhd";
   zoom.value = false;
 });
+const removed = new Map<string, DesktopChoice>();
 function load(id: string) {
+  removed.clear();
   const found = saved.value.find((d) => d.id === id);
   draft.value = found ? JSON.parse(JSON.stringify(found)) : empty();
   if (!found && props.collectionId) {
@@ -126,11 +146,13 @@ function add(frame: number, collectionId: string) {
   const row = sourceRows.value.find((r) => r.collectionId === collectionId && r.frame === frame);
   if (!row || inDraft(collectionId, frame)) return;
   const d = draft.value;
-  const w = newChoice(row.collectionId, row.frame);
+  const fresh = newChoice(row.collectionId, row.frame);
+  const w = removed.get(frameKey(fresh)) ?? fresh;
+  removed.delete(frameKey(fresh));
   d.works.push(w);
   if (!d.cover) {
     d.cover = frameKey(w);
-    d.suggestions = { key: "", values: { cover: JSON.stringify(d.cover) } };
+    record(d, "cover", { source: "local" });
   }
   index.value = d.works.length - 1;
 }
@@ -143,7 +165,12 @@ function move(step: number) {
 function remove() {
   const d = draft.value;
   const [w] = d.works.splice(index.value, 1);
-  if (frameKey(w) === d.cover) d.cover = d.works.length ? frameKey(d.works[0]) : "";
+  delete w.approval;
+  removed.set(frameKey(w), w);
+  if (frameKey(w) === d.cover) {
+    d.cover = d.works.length ? frameKey(d.works[0]) : "";
+    record(d, "cover", { source: "local" });
+  }
   index.value = Math.max(0, index.value - 1);
 }
 function region(event: PointerEvent) {
@@ -163,8 +190,10 @@ function region(event: PointerEvent) {
     const u = Math.min(1, Math.max(0, (end.clientX - r.left) / r.width));
     const v = Math.min(1, Math.max(0, (end.clientY - r.top) / r.height));
     const box = { x: Math.min(x, u), y: Math.min(y, v), width: Math.abs(u - x), height: Math.abs(v - y) };
-    if (box.width > 0.001 && box.height > 0.001 && (target.protectedAreas?.length ?? 0) < 64)
+    if (box.width > 0.001 && box.height > 0.001 && (target.protectedAreas?.length ?? 0) < 64) {
       (target.protectedAreas ??= []).push(box);
+      markManual(target, "protectedAreas");
+    }
   };
 }
 function focus(event: MouseEvent) {
@@ -172,6 +201,7 @@ function focus(event: MouseEvent) {
   if (review.value || busy.value) return;
   const r = (event.currentTarget as HTMLElement).getBoundingClientRect();
   work.value.focus = { x: (event.clientX - r.left) / r.width, y: (event.clientY - r.top) / r.height };
+  markManual(work.value, "focus");
 }
 async function request(action: string) {
   const response = await fetch("/api/desktop-drafts", {
@@ -345,7 +375,10 @@ function open() {
               <button :disabled="index === draft.works.length - 1 || !!busy" @click="move(1)">Позже →</button>
               <button
                 :disabled="!!busy || draft.cover === frameKey(work)"
-                @click="draft.cover = frameKey(work)"
+                @click="
+                  draft.cover = frameKey(work);
+                  markManual(draft, 'cover');
+                "
               >
                 На обложку
               </button>
@@ -368,41 +401,58 @@ function open() {
         </main>
         <fieldset v-if="!review" :disabled="!!busy">
           <template v-if="work">
-            <small role="status">{{ status }}</small>
-            <button
-              v-if="loading"
-              @click="
-                stopAnalysis();
-                status = 'Отменено';
-              "
-            >
-              Отменить анализ
-            </button>
-            <details v-else>
-              <summary>Автозаполнение</summary>
-              <button @click="analyze(false, undefined, '', true)">Заполнить пустые поля</button>
-              <template v-if="canAnalyze">
-                <button @click="analyze(true)">
-                  {{ draft.suggestions?.vision ? "Предложить другой вариант" : "Заполнить автоматически" }} ·
-                  Codex Vision
-                </button>
-                <button @click="analyze(true, undefined, 'title')">Обновить название</button>
-                <button @click="analyze(true, undefined, 'description')">Обновить описание</button>
-                <button @click="analyze(true, work)">Обновить эту работу</button>
-                <button @click="analyze(true, work, 'alt')">Предложить Alt</button>
-              </template>
-              <small v-else>Для Vision обновите словарь сайта. Доступно ручное редактирование.</small>
+            <nav class="assist">
+              <button v-if="!loading" class="btn primary" :disabled="!canAnalyze" @click="analyze(true)">
+                Заполнить через Vision
+              </button>
               <button
-                v-if="draft.suggestions"
+                v-else
                 @click="
-                  draft.suggestions.accepted = true;
-                  draft.works.forEach((w) => {
-                    if (w.suggestions) w.suggestions.accepted = true;
-                  });
+                  stopAnalysis();
+                  status = 'Отменено';
                 "
               >
-                Принять и закрепить
+                Отменить анализ
               </button>
+              <small>Заполнено {{ progress }}</small>
+            </nav>
+            <small role="status">{{ status }}</small>
+            <small v-if="!canAnalyze && !loading">Для Vision нужны доступный QHD и словарь сайта.</small>
+            <small v-if="issues.length" class="hint">{{ issues.join(" · ") }}</small>
+            <details>
+              <summary>Автозаполнение и закрепление</summary>
+              <small
+                >Повторный анализ сохраняет ручные и закреплённые поля. Для замены одного текста сравните
+                варианты.</small
+              >
+              <button :disabled="loading" @click="analyze(false, undefined, '', true)">
+                Заполнить пустые поля
+              </button>
+              <nav v-if="canAnalyze && !loading">
+                <button @click="analyze(true, undefined, 'title')">Обновить название выпуска</button>
+                <button @click="analyze(true, undefined, 'description')">Обновить описание</button>
+                <button @click="analyze(true, work)">Обновить эту работу</button>
+                <button @click="analyze(true, work, 'title')">Другое название работы</button>
+                <button @click="analyze(true, work, 'alt')">Предложить Alt</button>
+              </nav>
+              <nav>
+                <button @click="lockRelease(true)">Принять и закрепить</button>
+                <button @click="lockRelease(false)">Снять все закрепления</button>
+                <button @click="setLock(work, false)">Снять у работы</button>
+              </nav>
+              <div v-for="(target, n) in [draft, work]" :key="n" class="locks">
+                <strong>{{ n ? "Текущая работа" : "Выпуск" }}</strong>
+                <button
+                  v-for="name in fieldsFor(target)"
+                  :key="name"
+                  :aria-pressed="locked(target, name)"
+                  :disabled="label(target, name) === 'Не заполнено'"
+                  @click="setLock(target, !locked(target, name), name)"
+                >
+                  {{ fieldNames[name] }} · {{ label(target, name) }} ·
+                  {{ locked(target, name) ? "Снять" : "Закрепить" }}
+                </button>
+              </div>
             </details>
             <small v-if="draft.suggestions?.note"
               >Темы · только в черновике · {{ draft.suggestions.note }}</small
@@ -416,11 +466,16 @@ function open() {
           </template>
           <label
             >Название выпуска · {{ label(draft, "title")
-            }}<input v-model.trim="draft.title" maxlength="300" placeholder="Desktop collection"
+            }}<input
+              v-model.trim="draft.title"
+              @input="markManual(draft, 'title')"
+              maxlength="300"
+              placeholder="Desktop collection"
           /></label>
           <label
             >Описание · {{ label(draft, "description") }} · только в черновике<textarea
               v-model="draft.description"
+              @input="markManual(draft, 'description')"
               maxlength="2000"
               rows="2"
             ></textarea>
@@ -488,11 +543,17 @@ function open() {
               />Одобряю Premium QHD · {{ work.version }} · 1280×720 → 2560×1440</label
             >
             <label
-              >Название работы · {{ label(work, "title") }}<input v-model.trim="work.title" maxlength="300"
+              >Название работы · {{ label(work, "title")
+              }}<input v-model.trim="work.title" @input="markManual(work, 'title')" maxlength="300"
             /></label>
             <label
               >Alt-текст · {{ label(work, "alt")
-              }}<textarea v-model.trim="work.alt" maxlength="300" rows="2"></textarea>
+              }}<textarea
+                v-model.trim="work.alt"
+                @input="markManual(work, 'alt')"
+                maxlength="300"
+                rows="2"
+              ></textarea>
             </label>
             <label
               >Full HD + QHD<select v-model="work.method" :disabled="!!currentInfo?.approval">
@@ -501,7 +562,15 @@ function open() {
                 <option value="classic">4K · Classic</option>
               </select></label
             >
-            <button v-if="work.focus" @click="delete work.focus">Сбросить фокус</button>
+            <button
+              v-if="work.focus"
+              @click="
+                delete work.focus;
+                markManual(work, 'focus');
+              "
+            >
+              Сбросить фокус
+            </button>
             <details @toggle="protect = false">
               <summary>Палитра и защищённые области</summary>
               <nav>
@@ -510,20 +579,37 @@ function open() {
                   :key="i"
                   type="color"
                   v-model="work.palette![i]"
+                  @input="markManual(work, 'palette')"
                   :aria-label="'Цвет ' + (i + 1)"
                 />
                 <button
                   :disabled="(work.palette?.length ?? 0) >= 8"
-                  @click="(work.palette ??= []).push('#7884cf')"
+                  @click="
+                    (work.palette ??= []).push('#7884cf');
+                    markManual(work, 'palette');
+                  "
                 >
                   + Цвет
                 </button>
-                <button @click="delete work.palette">Автоцвет</button>
+                <button
+                  @click="
+                    delete work.palette;
+                    markManual(work, 'palette');
+                  "
+                >
+                  Автоцвет
+                </button>
               </nav>
               <button :aria-pressed="protect" @click="protect = !protect">
                 {{ protect ? "Выделите область мышью" : "Защитить область" }}
               </button>
-              <button v-if="work.protectedAreas?.length" @click="work.protectedAreas.pop()">
+              <button
+                v-if="work.protectedAreas?.length"
+                @click="
+                  work.protectedAreas.pop();
+                  markManual(work, 'protectedAreas');
+                "
+              >
                 Убрать последнюю
               </button>
             </details>
@@ -631,6 +717,26 @@ function open() {
 </template>
 
 <style scoped>
+.locks {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+}
+.locks button {
+  white-space: normal;
+  text-align: left;
+}
+.hint {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.assist {
+  justify-content: space-between;
+}
+details nav {
+  flex-wrap: wrap;
+}
+
 aside a:not(.btn) {
   color: #b8adff;
   font-size: 12px;

@@ -17,6 +17,7 @@ type Body = {
   consent?: boolean;
   expected?: string[];
   field?: string;
+  single?: boolean;
   refresh?: boolean;
 };
 export function desktopMetadata(
@@ -104,15 +105,13 @@ export function desktopMetadata(
         signal.throwIfAborted();
         const resolved = await resolve(w, signal).catch(() => null);
         if (!resolved)
-          return reply
-            .code(409)
-            .send({
-              options,
-              error:
-                "Кадр " +
-                w.frame +
-                " · выберите доступный QHD. Проверьте происхождение Premium и отключите 4K.",
-            });
+          return reply.code(409).send({
+            options,
+            error:
+              "Кадр " +
+              w.frame +
+              " · выберите доступный QHD. Проверьте происхождение Premium и отключите 4K.",
+          });
         const { bytes, sha, source: s } = resolved;
         const key = digest(
           JSON.stringify([
@@ -168,7 +167,7 @@ export function desktopMetadata(
       const start = Date.now();
       const { json, tokens } = await vision(images, catalog, signal, {
         field,
-        single: field === "alt" || (field === "title" && works.length === 1),
+        single: field === "alt" || (field === "title" && req.body.single === true && works.length === 1),
         profile: "desktop",
         contentMode: mode,
       });
@@ -210,13 +209,11 @@ export function desktopMetadata(
         }),
       };
     } catch {
-      return reply
-        .code(409)
-        .send({
-          error: req.body?.consent
-            ? "Vision не завершён. Локальные данные сохранены."
-            : "Проверьте выбранные версии. Нужен Native QHD или подтверждённый результат Premium 2×.",
-        });
+      return reply.code(409).send({
+        error: req.body?.consent
+          ? "Vision не завершён. Локальные данные сохранены."
+          : "Проверьте выбранные версии. Нужен Native QHD или подтверждённый результат Premium 2×.",
+      });
     } finally {
       if (acquired) active = false;
       reply.raw.off("close", stop);

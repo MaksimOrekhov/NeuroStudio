@@ -5,7 +5,13 @@ export const desktopBlock =
 export type ProtectedArea = { x: number; y: number; width: number; height: number };
 export const premiumBlock =
   "Сайт пока не поддерживает публикацию Premium QHD. Вы можете сохранить черновик, скачать локальный ZIP или выбрать доступный Native QHD.";
+export type FieldOrigin = {
+  source: "local" | "vision" | "manual" | "unknown";
+  locked?: boolean;
+  stale?: boolean;
+};
 export type SuggestionState = {
+  fields?: Record<string, FieldOrigin>;
   key: string;
   values: Record<string, string>;
   vision?: boolean;

@@ -57,7 +57,19 @@ export function checkDraft(d: DesktopDraft) {
   const state = (v: DesktopDraft["suggestions"]) =>
     v === undefined ||
     (v &&
-      allowed(v, "key values vision note accepted") &&
+      allowed(v, "key values vision note accepted fields") &&
+      (v.fields === undefined ||
+        (v.fields &&
+          typeof v.fields === "object" &&
+          !Array.isArray(v.fields) &&
+          allowed(v.fields, "title description cover alt palette focus protectedAreas note") &&
+          Object.values(v.fields).every(
+            (f) =>
+              f &&
+              allowed(f, "source locked stale") &&
+              ["local", "vision", "manual", "unknown"].includes(f.source) &&
+              [f.locked, f.stale].every((x) => x === undefined || typeof x === "boolean"),
+          ))) &&
       typeof v.key === "string" &&
       v.key.length <= 2200 &&
       v.values &&
